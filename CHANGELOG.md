@@ -8,6 +8,7 @@ All notable changes to OGrid will be documented in this file.
 
 - Restore keyboard focus to the active cell when a virtual row remounts.
 - Show keyboard focus rings and handle native clipboard shortcuts on focused grid cells in Firefox without clipboard permission grants.
+- Match the height of the row checkbox focus outline to data cell outlines in Radix and Fluent.
 
 ## [2.21.2] - 2026-10-22
 

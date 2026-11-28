@@ -456,19 +456,19 @@
   background: var(--ogrid-active-cell-bg, rgba(0, 0, 0, 0.02));
 }
 
-// Roving focus: the focused gridcell <td> holds DOM focus. The active-cell
-// outline on its content is the focus indicator, so the td draws no ring of its
-// own (no doubled border). Keyboard focus on a cell whose content shows no
-// outline (the active cell inside a multi-cell range, or a cell left focused
-// after Escape cleared the active cell) gets the same active-cell outline.
+// Pointer selection keeps the outline on the active content. Keyboard focus
+// draws one ring on the cell itself so it spans the row even when the browser
+// sizes the checkbox and data content differently.
 .tableWrapper .dataTable tbody td:focus {
   outline: none;
 }
-// The row checkbox cell has no active-cell outline; keyboard focus on it gets the same one.
-.tableWrapper .dataTable tbody td:focus-visible > .cellContent,
-.tableWrapper .dataTable tbody td:focus-visible > .selectionCellInner {
+.tableWrapper .dataTable tbody td[tabindex]:focus-visible {
   outline: 2px solid var(--ogrid-selection-color, #217346);
-  outline-offset: -1px;
+  outline-offset: -2px;
+}
+
+.tableWrapper .dataTable tbody td:focus-visible > .activeCellContent {
+  outline: none;
 }
 
 // Elevate the td containing the active/editing cell so its outline paints above

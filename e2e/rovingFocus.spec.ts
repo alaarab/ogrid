@@ -29,6 +29,13 @@ async function tabStopCount(page: Page): Promise<number> {
   return page.locator('tbody td[tabindex="0"]').count();
 }
 
+async function focusedOutline(page: Page) {
+  return page.locator('td:focus').evaluate((cell) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(cell);
+    return { height: cell.getBoundingClientRect().height, outlineStyle, outlineWidth, outlineOffset };
+  });
+}
+
 /**
  * Scroll a virtual grid's focused row out of the DOM and wait for focus to
  * reach the wrapper. The click's scroll-to-index can land a few frames late
@@ -185,6 +192,13 @@ test.describe('Roving focus with a row checkbox column', () => {
 
     await page.keyboard.press('ArrowRight');
     expect(await focusedCell(page)).toBe(`r3c${firstCol}`);
+
+    const dataOutline = await focusedOutline(page);
+    expect(dataOutline.outlineStyle).toBe('solid');
+    expect(Number.parseFloat(dataOutline.outlineWidth)).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedCell(page)).toBe('r3c0');
+    expect(await focusedOutline(page)).toEqual(dataOutline);
   });
 });
 
