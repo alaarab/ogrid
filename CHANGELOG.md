@@ -4,6 +4,11 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Restore keyboard focus to the active cell when a virtual row remounts.
+- Show keyboard focus rings and handle native clipboard shortcuts on focused grid cells in Firefox without clipboard permission grants.
+
 ## [2.21.2] - 2026-10-22
 
 ### Fixed
