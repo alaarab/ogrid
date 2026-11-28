@@ -25,6 +25,8 @@ export function getKeyTargetKind(e: { target?: EventTarget | null; currentTarget
   if (target.closest(`[${CELL_EDITOR_ATTR}]`)) return 'editor';
   if (root != null && typeof root.contains === 'function' && !root.contains(target)) return 'outside';
   if (target.matches('[data-row-index][data-col-index]')) return 'grid';
-  if (target.closest(NON_CELL_REGION_SELECTOR) || target.matches(TEXT_ENTRY_SELECTOR)) return 'outside';
+  const editable = target.closest('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable="false"]');
+  if (target.closest(NON_CELL_REGION_SELECTOR) || target.matches(TEXT_ENTRY_SELECTOR) ||
+      (editable && !editable.matches('[contenteditable="false"]'))) return 'outside';
   return target.matches(CELL_CONTROL_SELECTOR) ? 'control' : 'grid';
 }

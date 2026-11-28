@@ -299,6 +299,21 @@ describe('useGridFocus range keyboard navigation', () => {
     expect(result.current.range.range).toBeNull();
   });
 
+  it('keeps navigation inside a descendant of a contenteditable cell', () => {
+    const { result, press } = setup();
+    const root = document.createElement('div');
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'plaintext-only');
+    const target = document.createElement('span');
+    editor.append(target);
+    root.append(editor);
+    const active = { row: 2, col: 2 };
+    act(() => result.current.focus.setActiveCell(active));
+
+    expect(press('ArrowRight', { target, currentTarget: root }).preventDefault).not.toHaveBeenCalled();
+    expect(result.current.focus.activeCell).toEqual(active);
+  });
+
   it('leaves navigation to an open editor and handles its Tab when a commit callback is supplied', () => {
     const onEditorTab = jest.fn();
     const { result, press } = setup({ isEditing: true, onEditorTab });
