@@ -239,3 +239,64 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 1
+
+  browser-firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26.10.0
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - name: Cache Bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build required packages for Radix
+        run: |
+          bunx turbo run build \
+            --filter=@alaarab/ogrid-mcp \
+            --filter=@alaarab/ogrid-core \
+            --filter=@alaarab/ogrid-react \
+            --filter=@alaarab/ogrid-react-radix \
+            --filter=@alaarab/ogrid-react-xlsx \
+            --filter=@alaarab/ogrid-inputs \
+            --filter=@alaarab/ogrid-react-inputs
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+      - name: Install Playwright Firefox
+        run: bunx playwright install --with-deps firefox
+
+      - name: Run Radix focus, keyboard, and clipboard tests on Firefox
+        env:
+          OGRID_PLAYWRIGHT_PROJECTS: react-radix-firefox
+        run: >-
+          bunx playwright test e2e/rovingFocus.spec.ts e2e/ogrid.spec.ts
+          --grep 'rovingFocus\.spec\.ts| (Keyboard navigation|Advanced keyboard shortcuts|Clipboard) '
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-report-firefox
+          path: playwright-report/
+          retention-days: 1
