@@ -4,6 +4,10 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Headless keyboard selection follows OGrid** (`@alaarab/ogrid-react`). Shift navigation keeps the active cell at the anchor, Enter and Tab cycle within a multi-cell range, and text-entry controls keep their navigation keys.
+
 ## [2.21.2] - 2026-10-22
 
 ### Fixed

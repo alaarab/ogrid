@@ -96,7 +96,7 @@ OGrid follows the [WAI-ARIA grid pattern](https://www.w3.org/WAI/ARIA/apg/patter
 - **Virtual scrolling.** If you scroll the focused row out of the DOM, focus moves to the grid's scroll container (`role="region"`) instead of falling back to the page body. That container becomes the tab stop (`tabindex="0"`) until the row renders again, and then focus returns to the cell. Keys pressed while the container has focus still navigate, and bring the active cell back into view.
 - **Focus indicator.** The focused cell shows the active-cell outline. There is no second focus ring on top of it. Keyboard focus on a cell that has no outline, such as the active cell inside a multi-cell range, gets the same outline. The scroll container shows a focus ring only when it holds keyboard focus.
 
-Using the headless hooks instead of `<OGrid>`? [`useGridFocus`](/docs/spreadsheet-hooks/use-grid-focus#roving-tabindex) gives you the same model through `getCellProps`.
+Using the headless hooks? [`useGridFocus`](/docs/spreadsheet-hooks/use-grid-focus#roving-tabindex) gives you roving tabindex through `getCellProps`. Shift range extension keeps focus on the active cell. Enter and Tab cycle focus inside a multi-cell selection, and Tab can leave at the row edge outside such a selection.
 
 ## ARIA markup
 
