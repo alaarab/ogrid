@@ -11,9 +11,10 @@ import UseGridFocusDemo from '@site/src/components/demos/headless/UseGridFocusDe
 Tracks the active cell and turns keyboard input into movement clamped to the
 rows and columns you render. Give it the result of
 [`useRangeSelection`](/docs/spreadsheet-hooks/use-range-selection) and
-Shift+Arrow, Shift+Home, and Shift+End extend the range while plain movement
-collapses it to the new cell. Pass `isCellEmpty` and Ctrl+Arrow jumps by data
-region exactly as `<OGrid>` does. The hook is state plus a keydown handler
+Shift+Arrow, Shift+Home/End, and Shift+PageUp/PageDown move the far corner
+while the active cell stays at the anchor. Enter and Tab cycle the active
+cell within a multi-cell selection. Pass `isCellEmpty` and Ctrl+Arrow jumps
+by data region exactly as `<OGrid>` does. The hook is state plus a keydown handler
 factory; you draw the highlight and choose how focus works: a focusable
 container, or the same roving tabindex `<OGrid>` uses through
 [`getCellProps`](#roving-tabindex).
@@ -116,7 +117,9 @@ the container focusable (`tabIndex={0}`), as in the quick example above.
 | `rowCount` | `number` | required | Visible row count (the current page). |
 | `colCount` | `number` | required | Visible column count. |
 | `pageSize` | `number` | `10` | Rows moved by PageUp / PageDown. |
-| `rangeSelection` | `UseRangeSelectionResult` | none | When provided, movement drives the range: plain keys call `startRange`, Shift+keys call `extendRange`. |
+| `rangeSelection` | `UseRangeSelectionResult` | none | Enables Shift range extension and Enter/Tab cycling. |
+| `isEditing` | `boolean` | `false` | Suspends grid navigation while a cell editor is open. |
+| `onEditorTab` | `() => void` | none | Commits and closes the editor before Tab navigation. Set `isEditing` and mark the editor or its wrapper with `data-ogrid-cell-editor`. |
 | `isCellEmpty` | `(row, col) => boolean` | none | Lets Ctrl+Arrow jump by data region (see below). Without it Ctrl+Arrow jumps to the grid edge. |
 
 ## Returns
@@ -131,7 +134,7 @@ the container focusable (`tabIndex={0}`), as in the quick example above.
 | `moveToRowStart` / `moveToRowEnd` | `() => void` | First / last column of the current row. |
 | `moveToStart` / `moveToEnd` | `() => void` | `(0, 0)` / `(lastRow, lastCol)`. |
 | `getCellProps` | `(row, col) => GridFocusCellProps` | Optional roving tabindex: `{ tabIndex, ref, onFocus, onBlur }` to spread on each cell. See [Roving tabindex](#roving-tabindex). |
-| `getKeyDownHandler` | `() => (e) => void` | Returns the handler to attach to your container's `onKeyDown`. It reads `key`, `shiftKey`, `ctrlKey`, `metaKey` and calls `preventDefault` for keys it consumes. |
+| `getKeyDownHandler` | `() => (e) => void` | Returns the handler to attach to your container's `onKeyDown`. Pass the keyboard event so the handler can inspect its target and call `preventDefault` for keys it consumes. |
 
 Ctrl+Arrow has no imperative counterpart; `moveUp(n)` and friends move by a
 fixed count, `moveToStart` / `moveToEnd` go to the corners.
@@ -140,21 +143,21 @@ fixed count, `moveToStart` / `moveToEnd` go to the corners.
 
 | Key | Action | With Shift |
 |---|---|---|
-| Arrow keys | Move one cell | Extend the range |
-| Ctrl+Arrow (Cmd on macOS) | Jump to the edge of the current data region along that axis, or to the grid edge without `isCellEmpty` | Extend the range to the same target |
-| Tab / Shift+Tab | Next / previous column in the row. At the row's first or last cell the event is left to the browser so focus can leave the grid | |
-| Enter / Shift+Enter | Move down / up one row | |
-| Home / End | First / last column of the row | Extend to the row edge, keeping the anchor |
-| Ctrl+Home / Ctrl+End (Cmd on macOS) | First / last cell of the grid | Extend to the grid corner |
-| PageUp / PageDown | Move `pageSize` rows | Extend by `pageSize` rows |
+| Arrow keys | Move one cell | Move the range's far corner one cell |
+| Ctrl+Arrow (Cmd on macOS) | Jump to the edge of the current data region, or to the grid edge without `isCellEmpty` | Jump from the range's far corner and extend or shrink the range |
+| Tab | Cycle right across rows in a multi-cell range and wrap. Otherwise move right in the row and let focus leave at the last column | Cycle left or move left. Outside a multi-cell range, let focus leave at the first column |
+| Enter | Cycle down columns in a multi-cell range and wrap. Otherwise move down one row | Cycle in reverse or move up one row |
+| Home / End | First / last column of the active row | Move the far corner to the first / last column of its row |
+| Ctrl+Home / Ctrl+End (Cmd on macOS) | First / last cell of the grid | Move the far corner to the first / last cell of the grid |
+| PageUp / PageDown | Move `pageSize` rows | Move the far corner up or down by `pageSize` rows |
 
 ## Behavior notes
 
 - **The first move focuses `(0, 0)`.** With no active cell, any movement key
   activates the top-left cell instead of moving relative to nothing.
-- **Movement is clamped**, never wrapped: ArrowRight at the last column stays
-  put. Tab is the exception by design: it falls through to the browser at the
-  row edge rather than trapping focus.
+- **Enter and Tab preserve the selected bounds while cycling.** The active
+  cell moves through the range and becomes the anchor of the next Shift
+  extension. Ordinary movement clamps to the grid edges.
 - **The active cell is not clamped when the grid shrinks.** Reset it with
   `setActiveCell(null)` when the page, filter, or sort changes if a stale
   coordinate would be visible.
@@ -162,11 +165,12 @@ fixed count, `moveToStart` / `moveToEnd` go to the corners.
   container focus, make the container focusable (`tabIndex={0}`); clicking a
   cell focuses it. With [`getCellProps`](#roving-tabindex) the cells take
   focus and their key events bubble to the container.
-- **Editing keys are not included.** F2, typing to edit, Delete, and the
-  clipboard and undo shortcuts are left for you to add around
-  `getKeyDownHandler()` (see the landing-page demo for a combined handler).
-  Skip the navigation handler while `edit.editingCell` is set so arrows move
-  the caret inside the editor.
+- **Text-entry controls own their keys.** The navigation handler leaves
+  events from text inputs, textareas, selects, and contenteditable targets
+  with those controls. Pass `isEditing: edit.editingCell != null` to suspend
+  navigation during an edit. Use `onEditorTab: edit.commitEdit` with a marked
+  editor to commit before advancing. Wire F2, typing to edit, Delete, and
+  clipboard and undo shortcuts in your own handler.
 - **Ctrl+Arrow follows Excel's rules**, computed by the same core helper
   `<OGrid>` uses (`findCtrlArrowTarget`), one axis at a time. From a
   non-empty cell whose neighbor in that direction is also non-empty, it stops
@@ -175,9 +179,9 @@ fixed count, `moveToStart` / `moveToEnd` go to the corners.
   non-empty one, or the edge when nothing else is filled. `<OGrid>` counts
   `null`, `undefined`, and `''` as empty; your `isCellEmpty` decides for this
   hook. Without `isCellEmpty` every cell counts as filled, so the jump lands
-  on the grid edge. With Shift, the active cell moves to the target and the
-  range extends to it, as with Shift+Arrow. A stale active cell outside the
-  grid is clamped before the jump.
+  on the grid edge. With Shift, the far corner moves to the jump target and
+  the active cell stays at the anchor. A stale starting coordinate outside
+  the grid is clamped before the jump.
 
 ## See also
 
