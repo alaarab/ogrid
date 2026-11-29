@@ -29,6 +29,13 @@ async function tabStopCount(page: Page): Promise<number> {
   return page.locator('tbody td[tabindex="0"]').count();
 }
 
+async function focusedOutline(page: Page) {
+  return page.locator('td:focus').evaluate((cell) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(cell);
+    return { height: cell.getBoundingClientRect().height, outlineStyle, outlineWidth, outlineOffset };
+  });
+}
+
 /**
  * Scroll a virtual grid's focused row out of the DOM and wait for focus to
  * reach the wrapper. The click's scroll-to-index can land a few frames late
@@ -117,13 +124,13 @@ test.describe('Roving focus', () => {
     expect(await focusVisible()).toBe(false);
   });
 
-  test('native copy and paste fire on the focused cell and go through the grid', async ({ page }) => {
-    // The shortcuts ride the browser's native copy/paste events, dispatched at the focused <td>.
+  test('native copy and paste go through the grid while a cell has focus', async ({ page }) => {
+    // At window the event has passed the React root and the clipboard fallback on document.
     await page.evaluate(() => {
       const w = window as unknown as { events: string[] };
       w.events = [];
       for (const type of ['copy', 'paste']) {
-        document.addEventListener(type, (e) => {
+        window.addEventListener(type, (e) => {
           w.events.push(`${type}:${(document.activeElement as HTMLElement).tagName}:${e.defaultPrevented}`);
         });
       }
@@ -185,6 +192,13 @@ test.describe('Roving focus with a row checkbox column', () => {
 
     await page.keyboard.press('ArrowRight');
     expect(await focusedCell(page)).toBe(`r3c${firstCol}`);
+
+    const dataOutline = await focusedOutline(page);
+    expect(dataOutline.outlineStyle).toBe('solid');
+    expect(Number.parseFloat(dataOutline.outlineWidth)).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedCell(page)).toBe('r3c0');
+    expect(await focusedOutline(page)).toEqual(dataOutline);
   });
 });
 
@@ -192,6 +206,23 @@ test.describe('Roving focus with virtual scrolling', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/?virtual');
     await waitForGrid(page);
+  });
+
+  test('focus stays on the active cell when the virtual window shifts and its row stays mounted', async ({ page }) => {
+    const region = getGridRegion(page);
+    const cell = getDataCell(page, 3, 'name');
+    await cell.click();
+    await expect(cell).toBeFocused();
+
+    const renderedRows = region.locator('tbody tr[data-row-id]');
+    const lastRow = await renderedRows.last().getAttribute('data-row-id');
+    const rowHeight = await cell.evaluate((el) => el.getBoundingClientRect().height);
+    await region.evaluate((el, distance) => { el.scrollTop += distance; }, rowHeight * 2);
+    await expect(renderedRows.last()).not.toHaveAttribute('data-row-id', lastRow ?? '');
+
+    await expect(cell).toBeFocused();
+    await expect(region).toHaveAttribute('tabindex', '-1');
+    expect(await tabStopCount(page)).toBe(1);
   });
 
   test('focus stays in the grid while the focused row is scrolled away, and returns to it', async ({ page }) => {

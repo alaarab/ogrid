@@ -32,12 +32,13 @@ export interface UseGridCellFocusResult {
 }
 
 /**
- * Focus options for a programmatic move. After a pointer press the move should
- * not draw a keyboard focus ring; Chrome would otherwise match :focus-visible,
- * because the grid prevents the native mousedown focus.
+ * Match the ring to the input that moved focus. Browser heuristics can guess
+ * differently when the grid prevents the native pointer and arrow-key actions.
  */
-export function cellFocusOptions(fromPointer: boolean): FocusOptions {
-  return fromPointer ? ({ preventScroll: true, focusVisible: false } as FocusOptions) : { preventScroll: true };
+export function cellFocusOptions(fromPointer: boolean | undefined): FocusOptions {
+  return fromPointer === undefined
+    ? { preventScroll: true }
+    : ({ preventScroll: true, focusVisible: !fromPointer } as FocusOptions);
 }
 
 /** A body cell of this grid that takes part in roving focus (data and checkbox cells render a tabindex). */
@@ -89,20 +90,17 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
         : null;
 
   const stopElRef = useRef<HTMLElement | null>(null);
-  const registerTabStop = useCallback((el: HTMLElement | null) => {
-    stopElRef.current = el;
-  }, []);
 
-  /** The last interaction in the grid was a pointer press (not a key). */
-  const pointerRef = useRef(false);
+  /** Whether the last interaction in the grid came from a pointer or a key. */
+  const pointerRef = useRef<boolean | undefined>(undefined);
   const onPointerDownCapture = useCallback(() => { pointerRef.current = true; }, []);
   const onKeyDownCapture = useCallback(() => { pointerRef.current = false; }, []);
 
   /** Focus was inside the grid (React tree, so portaled editors count) and has not left. */
   const focusWithinRef = useRef(false);
   const prevActiveRef = useRef<IActiveCell | null>(null);
-  const latest = useRef({ activeCell, tabStopCell, setActiveCell });
-  latest.current = { activeCell, tabStopCell, setActiveCell };
+  const latest = useRef({ activeCell, editingCell, tabStopCell, setActiveCell });
+  latest.current = { activeCell, editingCell, tabStopCell, setActiveCell };
 
   const onFocus = useCallback((e: React.FocusEvent) => {
     focusWithinRef.current = true;
@@ -128,13 +126,10 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     focusWithinRef.current = false;
   }, []);
 
-  // Runs after every grid render (rows mount/unmount with scrolling and data).
-  useLayoutEffect(() => {
+  const syncFocus = useCallback((activeMoved: boolean) => {
     const wrapper = wrapperRef.current;
-    const activeMoved = prevActiveRef.current !== activeCell;
-    prevActiveRef.current = activeCell;
-    if (activeCell) lastStopRef.current = activeCell;
     if (!wrapper) return;
+    const { activeCell, editingCell } = latest.current;
 
     const stopEl = stopElRef.current?.isConnected ? stopElRef.current : null;
     // The wrapper is a tab stop only while no cell is.
@@ -160,6 +155,22 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     if (!wrapper.contains(focused) || focused.closest(`[${CELL_EDITOR_ATTR}]`) || !focused.closest('tbody')) return;
     // Another cell, or a control inside a cell after the active cell moved.
     if (isBodyCell(focused, wrapper) || activeMoved) stopEl.focus(options);
+  }, [wrapperRef]);
+
+  const registerTabStop = useCallback((el: HTMLElement | null) => {
+    stopElRef.current = el;
+    // A virtual row can mount or unmount without a table render. Wait for
+    // React to finish attaching refs and updating the DOM before moving focus.
+    queueMicrotask(() => {
+      if (stopElRef.current === el) syncFocus(false);
+    });
+  }, [syncFocus]);
+
+  useLayoutEffect(() => {
+    const activeMoved = prevActiveRef.current !== activeCell;
+    prevActiveRef.current = activeCell;
+    if (activeCell) lastStopRef.current = activeCell;
+    syncFocus(activeMoved);
   });
 
   return { tabStopCell, registerTabStop, onFocus, onBlur, onPointerDownCapture, onKeyDownCapture };

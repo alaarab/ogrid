@@ -7,6 +7,9 @@ All notable changes to OGrid will be documented in this file.
 ### Fixed
 
 - **Headless keyboard selection follows OGrid** (`@alaarab/ogrid-react`). Shift navigation keeps the active cell at the anchor, Enter and Tab cycle within a multi-cell range, and text-entry controls keep their navigation keys.
+- Restore keyboard focus to the active cell when a virtual row remounts.
+- Show keyboard focus rings and handle native clipboard shortcuts on focused grid cells in Firefox without clipboard permission grants.
+- Match the height of the row checkbox focus outline to data cell outlines in Radix and Fluent.
 
 ## [2.21.2] - 2026-10-22
 

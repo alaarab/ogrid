@@ -58,9 +58,7 @@
   -webkit-overflow-scrolling: touch;
 }
 
-// Fluent's TableCell draws its own keyboard focus outline (tabster's
-// [data-fui-focus-visible]). The focused cell already shows the shared
-// active-cell outline, so drop Fluent's to avoid a doubled border.
+// Drop Fluent's extra Tabster outline while preserving the shared keyboard ring.
 .tableWrapper .dataTable tbody td:global([data-fui-focus-visible]) {
   outline: none;
 }
