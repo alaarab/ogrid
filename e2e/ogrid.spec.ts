@@ -902,11 +902,11 @@ test.describe('Clipboard', () => {
   });
 
   test('Ctrl+C fills the native copy event (no navigator.clipboard needed)', async ({ page }) => {
-    // Runs after the grid's handler (React listens on its root, below document).
+    // At window the event has passed the React root and the clipboard fallback on document.
     await page.evaluate(() => {
       const w = window as unknown as { copies: { prevented: boolean; text: string }[] };
       w.copies = [];
-      document.addEventListener('copy', (e) => {
+      window.addEventListener('copy', (e) => {
         w.copies.push({ prevented: e.defaultPrevented, text: e.clipboardData?.getData('text/plain') ?? '' });
       });
     });

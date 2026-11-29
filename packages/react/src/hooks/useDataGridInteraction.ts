@@ -1,4 +1,4 @@
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect } from 'react';
 import type { RefObject } from 'react';
 import type { RowId, IColumnDef, ICellValueChangedEvent } from '../types';
 import type { IFillFormulaOptions } from '../utils';
@@ -587,6 +587,36 @@ export function useDataGridInteraction<T>(
     handlers: { setActiveCell, setSelectionRange, setEditingCell, handleRowCheckboxChange, handleCopyEvent, handleCutEvent, handlePasteEvent, armPasteValues, setContextMenu: setContextMenuPosition, onUndo: undo, onRedo: redo, clearClipboardRanges, beginBatch, endBatch, setPendingEditorValue: params.setPendingEditorValue },
     features: { editable, onCellValueChanged, rowSelection: rowSelection ?? 'none', wrapperRef, scrollToIndexRef, onKeyDown, onRowReorderKeyDown: params.onRowReorderKeyDown, fillDown, fillRight },
   });
+
+  const editingCellRef = useLatestRef(editingCell);
+  useEffect(() => {
+    if (!cellSelection) return;
+    const doc = wrapperRef.current?.ownerDocument;
+    if (!doc) return;
+
+    // Firefox targets the body for native clipboard events when a focused
+    // grid cell has no text caret. Those events cannot bubble to the grid.
+    const onClipboard = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || event.target !== doc.body || editingCellRef.current != null) return;
+      const wrapper = wrapperRef.current;
+      const focused = doc.activeElement;
+      if (!wrapper || !focused) return;
+      if (focused !== wrapper && (!focused.matches('tbody td[tabindex]') || focused.closest('[data-ogrid-scroll-container]') !== wrapper)) return;
+
+      if (event.type === 'copy') handleCopyEvent(event);
+      else if (event.type === 'cut') handleCutEvent(event);
+      else handlePasteEvent(event);
+    };
+
+    doc.addEventListener('copy', onClipboard);
+    doc.addEventListener('cut', onClipboard);
+    doc.addEventListener('paste', onClipboard);
+    return () => {
+      doc.removeEventListener('copy', onClipboard);
+      doc.removeEventListener('cut', onClipboard);
+      doc.removeEventListener('paste', onClipboard);
+    };
+  }, [cellSelection, editingCellRef, handleCopyEvent, handleCutEvent, handlePasteEvent, wrapperRef]);
 
   const hasCellSelection = selectionRange != null || activeCell != null;
 
