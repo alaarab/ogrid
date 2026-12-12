@@ -172,7 +172,7 @@
 
 .dataTable tbody td {
   position: relative;
-  height: 1px; // CSS table trick: lets children use height: 100%
+  height: 100%; // with the table's 1px height, content fills the cell in Firefox too
 }
 
 /* Override position: relative for pinned body cells -- sticky must win. */

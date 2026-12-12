@@ -124,6 +124,9 @@
   border-spacing: 0;
   box-sizing: border-box;
   table-layout: auto;
+  // With body cells at height: 100%, a 1px table height lets cell content use
+  // height: 100% in every browser. The table still grows to fit its rows.
+  height: 1px;
   background-color: var(--ogrid-bg, #fff);
   color: var(--ogrid-fg, rgba(0, 0, 0, 0.87));
   font-family: var(--ogrid-font, inherit);
