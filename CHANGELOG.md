@@ -4,6 +4,8 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+## [2.21.3] - 2026-12-12
+
 ### Fixed
 
 - Restore keyboard focus to the active cell when a virtual row remounts.
