@@ -4,8 +4,9 @@
  * Manages the active cell coordinate and translates Arrow / Tab / Enter /
  * Home / End / PageUp / PageDown into cell movement scoped to the
  * currently rendered rows × columns. Pairs with `useRangeSelection` so
- * Shift+Arrow / Shift+Home / Shift+End extend the range. Tab at the first or
- * last column is left to the browser so focus can leave the grid.
+ * Shift+Arrow / Shift+Home / Shift+End / Shift+PageUp / Shift+PageDown extend
+ * the range around the active cell. Enter and Tab cycle inside a multi-cell
+ * range. Otherwise, Tab at the first or last column can leave the grid.
  *
  * Arrow keys move through core's `computeArrowNavigation`, the same function
  * `<OGrid>` uses. Ctrl+Arrow (Cmd on macOS) jumps like Excel: pass
@@ -61,7 +62,15 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type * as React from 'react';
-import { computeArrowNavigation } from '@alaarab/ogrid-core';
+import {
+  computeArrowNavigation,
+  computeRangeCycleStep,
+  getOppositeCorner,
+  isInSelectionRange,
+  normalizeSelectionRange,
+} from '@alaarab/ogrid-core';
+import type { RangeCycleDirection } from '@alaarab/ogrid-core';
+import { getKeyTargetKind } from './gridKeyTarget';
 import type { CellCoord, UseRangeSelectionResult } from './useRangeSelection';
 
 export interface UseGridFocusParams {
@@ -78,6 +87,14 @@ export interface UseGridFocusParams {
    * selection range; plain Arrow keys collapse the range to a single cell.
    */
   rangeSelection?: UseRangeSelectionResult;
+  /** Suspend grid navigation while a cell editor is open. */
+  isEditing?: boolean;
+  /**
+   * Commit and close the editor before Tab navigates. Applies while
+   * `isEditing` is true to events from an element marked
+   * `data-ogrid-cell-editor` or its descendants.
+   */
+  onEditorTab?: () => void;
   /**
    * Tells Ctrl+Arrow (Cmd+Arrow on macOS) which cells are empty so it can
    * jump by data region the way Excel and `<OGrid>` do: from a non-empty cell
@@ -123,12 +140,6 @@ export interface UseGridFocusResult {
   /** Move to (lastRow, lastCol). */
   moveToEnd: () => void;
   /**
-   * Returns a keydown handler to attach to the grid container. Translates
-   * Arrow/Tab/Enter/Home/End/PageUp/PageDown into cell movement, with
-   * Shift+Arrow extending the range when `rangeSelection` was provided and
-   * Ctrl/Cmd+Arrow jumping to the data-region or grid edge (see `isCellEmpty`).
-   */
-  /**
    * Optional roving tabindex. Spread on each cell element:
    * `<td {...getCellProps(row, col)} />`. Exactly one cell is a tab stop;
    * while a cell has focus, focus follows the active cell (keyboard moves,
@@ -136,13 +147,19 @@ export interface UseGridFocusResult {
    * container-focus model.
    */
   getCellProps: (row: number, col: number) => GridFocusCellProps;
-  getKeyDownHandler: () => (e: {
-    key: string;
-    shiftKey?: boolean;
-    ctrlKey?: boolean;
-    metaKey?: boolean;
-    preventDefault?: () => void;
-  }) => void;
+  /** Returns the navigation keydown handler to attach to the grid container. */
+  getKeyDownHandler: () => (e: GridFocusKeyEvent) => void;
+}
+
+interface GridFocusKeyEvent {
+  key: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  target?: EventTarget | null;
+  currentTarget?: EventTarget | null;
+  defaultPrevented?: boolean;
+  preventDefault?: () => void;
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -160,7 +177,7 @@ const NEVER_EMPTY = (): boolean => false;
  * tab-stop cell as the active cell moves).
  */
 export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
-  const { rowCount, colCount, pageSize = 10, rangeSelection, isCellEmpty } = params;
+  const { rowCount, colCount, pageSize = 10, rangeSelection, isCellEmpty, isEditing, onEditorTab } = params;
 
   const [activeCell, setActiveCellState] = useState<CellCoord | null>(null);
   // Mirror of activeCell, updated synchronously, so movement can compute the
@@ -178,53 +195,64 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
     commit(cell);
   }, [commit]);
 
-  /** Make `next` active; plain moves collapse the range to it, extending ones move its focus. */
-  const moveTo = useCallback(
-    (next: CellCoord, extendRange: boolean) => {
-      commit(next);
-      if (rangeSelection) {
-        if (extendRange) rangeSelection.extendRange(next.row, next.col);
-        else rangeSelection.startRange(next.row, next.col);
-      }
-    },
-    [rangeSelection, commit],
-  );
+  // Keep the normalized bounds current for consecutive moves before React
+  // renders. Mouse selections and other external changes arrive via the hook.
+  const rangeRef = useRef(rangeSelection?.range ?? null);
+  useLayoutEffect(() => {
+    rangeRef.current = rangeSelection?.range ?? null;
+  }, [rangeSelection]);
 
-  const moveBy = useCallback(
-    (drow: number, dcol: number, extendRange = false) => {
-      if (rowCount <= 0 || colCount <= 0) return;
-      const prev = activeCellRef.current;
-      // With no active cell yet, the first move focuses the first cell.
-      moveTo(
-        prev
-          ? { row: clamp(prev.row + drow, 0, rowCount - 1), col: clamp(prev.col + dcol, 0, colCount - 1) }
-          : { row: 0, col: 0 },
-        extendRange,
-      );
-    },
-    [rowCount, colCount, moveTo],
-  );
+  const moveTo = useCallback((next: CellCoord) => {
+    commit(next);
+    if (rangeSelection) {
+      rangeRef.current = { startRow: next.row, startCol: next.col, endRow: next.row, endCol: next.col };
+      rangeSelection.startRange(next.row, next.col);
+    }
+  }, [rangeSelection, commit]);
 
-  // Arrow keys go through core's computeArrowNavigation, the function <OGrid>
-  // uses, so steps and Ctrl/Cmd+Arrow data-region jumps match it. Without an
-  // isCellEmpty predicate every cell counts as filled, which makes a jump land
-  // on the grid edge. With Shift the active cell still moves and the range
-  // extends to it.
+  const extendTo = useCallback((anchor: CellCoord, end: CellCoord) => {
+    if (!rangeSelection) return;
+    rangeRef.current = normalizeSelectionRange({
+      startRow: anchor.row, startCol: anchor.col, endRow: end.row, endCol: end.col,
+    });
+    // The active cell can differ from the old anchor after a Tab or Enter
+    // cycle. Start from the active cell, preserving the direction of extension.
+    rangeSelection.startRange(anchor.row, anchor.col);
+    rangeSelection.extendRange(end.row, end.col);
+  }, [rangeSelection]);
+
+  const moveBy = useCallback((drow: number, dcol: number, extendRange = false) => {
+    if (rowCount <= 0 || colCount <= 0) return;
+    const active = activeCellRef.current;
+    if (!active) {
+      moveTo({ row: 0, col: 0 });
+      return;
+    }
+    const from = extendRange ? getOppositeCorner(rangeRef.current, active.row, active.col) : active;
+    const next = {
+      row: clamp(from.row + drow, 0, rowCount - 1),
+      col: clamp(from.col + dcol, 0, colCount - 1),
+    };
+    if (extendRange) extendTo(active, next);
+    else moveTo(next);
+  }, [rowCount, colCount, moveTo, extendTo]);
+
   const arrow = useCallback(
     (direction: ArrowKey, jump: boolean, extendRange: boolean) => {
       if (rowCount <= 0 || colCount <= 0) return;
-      const prev = activeCellRef.current;
-      if (!prev) {
-        moveTo({ row: 0, col: 0 }, extendRange);
+      const active = activeCellRef.current;
+      if (!active) {
+        moveTo({ row: 0, col: 0 });
         return;
       }
+      const from = extendRange ? getOppositeCorner(rangeRef.current, active.row, active.col) : active;
       const maxRow = rowCount - 1;
       const maxCol = colCount - 1;
-      // A cell left past the edge after the grid shrank: a jump starts from it
-      // clamped into the grid; a step is clamped after moving, landing on the edge.
-      const row = jump ? clamp(prev.row, 0, maxRow) : prev.row;
-      const col = jump ? clamp(prev.col, 0, maxCol) : prev.col;
-      const { newRowIndex, newColumnIndex } = computeArrowNavigation({
+      // Clamp a stale coordinate before a jump so isCellEmpty only sees cells
+      // within the grid. Plain steps are clamped after the move.
+      const row = jump ? clamp(from.row, 0, maxRow) : from.row;
+      const col = jump ? clamp(from.col, 0, maxCol) : from.col;
+      const { newRowIndex, newDataColIndex } = computeArrowNavigation({
         direction,
         rowIndex: row,
         columnIndex: col,
@@ -238,20 +266,11 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
         selectionRange: null,
         isEmptyAt: isCellEmpty ?? NEVER_EMPTY,
       });
-      moveTo({ row: clamp(newRowIndex, 0, maxRow), col: clamp(newColumnIndex, 0, maxCol) }, extendRange);
+      const next = { row: clamp(newRowIndex, 0, maxRow), col: clamp(newDataColIndex, 0, maxCol) };
+      if (extendRange) extendTo(active, next);
+      else moveTo(next);
     },
-    [rowCount, colCount, isCellEmpty, moveTo],
-  );
-
-  // Shift+Home/End: extend the range to a row or grid edge, keeping its anchor.
-  const extendTo = useCallback(
-    (row: number, col: number) => {
-      if (rowCount <= 0 || colCount <= 0) return;
-      const next = { row: clamp(row, 0, rowCount - 1), col: clamp(col, 0, colCount - 1) };
-      commit(next);
-      rangeSelection?.extendRange(next.row, next.col);
-    },
-    [rowCount, colCount, rangeSelection, commit],
+    [rowCount, colCount, isCellEmpty, moveTo, extendTo],
   );
 
   const moveUp = useCallback((n = 1) => moveBy(-n, 0), [moveBy]);
@@ -261,39 +280,35 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
 
   const moveToRowStart = useCallback(() => {
     const prev = activeCellRef.current;
-    const next = { row: prev?.row ?? 0, col: 0 };
-    commit(next);
-    if (prev) rangeSelection?.startRange(next.row, next.col);
-  }, [rangeSelection, commit]);
+    if (prev) moveTo({ row: prev.row, col: 0 });
+    else commit({ row: 0, col: 0 });
+  }, [moveTo, commit]);
 
   const moveToRowEnd = useCallback(() => {
     const prev = activeCellRef.current;
-    const next = { row: prev?.row ?? 0, col: Math.max(0, colCount - 1) };
-    commit(next);
-    if (prev) rangeSelection?.startRange(next.row, next.col);
-  }, [colCount, rangeSelection, commit]);
+    const col = Math.max(0, colCount - 1);
+    if (prev) moveTo({ row: prev.row, col });
+    else commit({ row: 0, col });
+  }, [colCount, moveTo, commit]);
 
-  const moveToStart = useCallback(() => {
-    commit({ row: 0, col: 0 });
-    rangeSelection?.startRange(0, 0);
-  }, [rangeSelection, commit]);
-
+  const moveToStart = useCallback(() => moveTo({ row: 0, col: 0 }), [moveTo]);
   const moveToEnd = useCallback(() => {
-    const last = { row: Math.max(0, rowCount - 1), col: Math.max(0, colCount - 1) };
-    commit(last);
-    rangeSelection?.startRange(last.row, last.col);
-  }, [rowCount, colCount, rangeSelection, commit]);
+    moveTo({ row: Math.max(0, rowCount - 1), col: Math.max(0, colCount - 1) });
+  }, [rowCount, colCount, moveTo]);
 
   const getKeyDownHandler = useCallback(() => {
-    return (e: {
-      key: string;
-      shiftKey?: boolean;
-      ctrlKey?: boolean;
-      metaKey?: boolean;
-      preventDefault?: () => void;
-    }) => {
+    return (e: GridFocusKeyEvent) => {
+      if (e.defaultPrevented) return;
+      const targetKind = getKeyTargetKind(e);
+      if (targetKind === 'outside' || (targetKind === 'control' && e.key === 'Enter')) return;
+
+      const active = activeCellRef.current;
+      const editorTab = targetKind === 'editor' && e.key === 'Tab' && isEditing && active && onEditorTab;
+      if (!editorTab && (targetKind === 'editor' || isEditing)) return;
+
       const shift = e.shiftKey === true;
       const mod = e.ctrlKey === true || e.metaKey === true;
+      const extendRange = shift && rangeSelection != null;
 
       switch (e.key) {
         case 'ArrowUp':
@@ -301,46 +316,64 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
         case 'ArrowLeft':
         case 'ArrowRight':
           e.preventDefault?.();
-          arrow(e.key, mod, shift);
+          arrow(e.key, mod, extendRange);
           break;
-        case 'Tab': {
-          // At the row's first/last cell (or before any cell is active) let Tab
-          // move focus out of the grid instead of trapping it.
-          const prev = activeCellRef.current;
-          if (!prev || (shift ? prev.col <= 0 : prev.col >= colCount - 1)) break;
-          e.preventDefault?.();
-          moveBy(0, shift ? -1 : 1, false);
+        case 'Tab':
+        case 'Enter': {
+          const tab = e.key === 'Tab';
+          const range = rangeSelection ? rangeRef.current : null;
+          const cycle = active && range && (range.startRow !== range.endRow || range.startCol !== range.endCol) &&
+            isInSelectionRange(range, active.row, active.col);
+          if (editorTab) {
+            e.preventDefault?.();
+            editorTab();
+          }
+          if (cycle) {
+            // An editor commit can collapse the selection before we advance.
+            if (editorTab) rangeSelection?.setRange(range);
+            else e.preventDefault?.();
+            const direction: RangeCycleDirection = tab ? (shift ? 'left' : 'right') : (shift ? 'up' : 'down');
+            const next = computeRangeCycleStep(range, active.row, active.col, direction);
+            commit({ row: next.rowIndex, col: next.dataColIndex });
+          } else if (!tab || (active && (shift ? active.col > 0 : active.col < colCount - 1))) {
+            if (!editorTab) e.preventDefault?.();
+            if (tab) moveBy(0, shift ? -1 : 1);
+            else moveBy(shift ? -1 : 1, 0);
+          }
           break;
         }
-        case 'Enter':
-          e.preventDefault?.();
-          moveBy(shift ? -1 : 1, 0, false);
-          break;
         case 'Home':
+        case 'End': {
           e.preventDefault?.();
-          if (shift) extendTo(mod ? 0 : (activeCellRef.current?.row ?? 0), 0);
-          else if (mod) moveToStart();
+          const toEnd = e.key === 'End';
+          if (extendRange) {
+            if (rowCount <= 0 || colCount <= 0) break;
+            if (!active) {
+              moveTo({ row: 0, col: 0 });
+              break;
+            }
+            const extent = getOppositeCorner(rangeRef.current, active.row, active.col);
+            extendTo(active, {
+              row: mod ? (toEnd ? rowCount - 1 : 0) : clamp(extent.row, 0, rowCount - 1),
+              col: toEnd ? colCount - 1 : 0,
+            });
+          } else if (mod) {
+            if (toEnd) moveToEnd();
+            else moveToStart();
+          } else if (toEnd) moveToRowEnd();
           else moveToRowStart();
           break;
-        case 'End':
-          e.preventDefault?.();
-          if (shift) extendTo(mod ? rowCount - 1 : (activeCellRef.current?.row ?? 0), colCount - 1);
-          else if (mod) moveToEnd();
-          else moveToRowEnd();
-          break;
+        }
         case 'PageUp':
-          e.preventDefault?.();
-          moveBy(-pageSize, 0, shift);
-          break;
         case 'PageDown':
           e.preventDefault?.();
-          moveBy(pageSize, 0, shift);
+          moveBy(e.key === 'PageUp' ? -pageSize : pageSize, 0, extendRange);
           break;
         default:
           break;
       }
     };
-  }, [moveBy, arrow, extendTo, moveToRowStart, moveToRowEnd, moveToStart, moveToEnd, pageSize, rowCount, colCount]);
+  }, [isEditing, onEditorTab, rangeSelection, arrow, commit, moveBy, extendTo, moveTo, moveToRowStart, moveToRowEnd, moveToStart, moveToEnd, pageSize, rowCount, colCount]);
 
   // --- Roving tabindex (opt-in through getCellProps) ---
   const tabStopElRef = useRef<HTMLElement | null>(null);
