@@ -9,6 +9,7 @@ All notable changes to OGrid will be documented in this file.
 - Restore keyboard focus to the active cell when a virtual row remounts.
 - Show keyboard focus rings and handle native clipboard shortcuts on focused grid cells in Firefox without clipboard permission grants.
 - Match the height of the row checkbox focus outline to data cell outlines in Radix and Fluent.
+- **Rows no longer collapse in Firefox** (`@alaarab/ogrid-react`, `-react-radix`, `-react-fluent`): body cells were 1px tall so their content could use `height: 100%`. Chrome and Edge stretch that content to the row, but Firefox took 100% of 1px, so rows without a fixed height shrank and cut their text in half. The table now has a 1px height and body cells `height: 100%`, which fills each cell in Chrome, Edge and Firefox alike, including rows with a manual height.
 
 ## [2.21.2] - 2026-10-22
 

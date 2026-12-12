@@ -84,6 +84,28 @@ test.describe('Grid rendering', () => {
     await expectRenderedPageSize(page, expectedRows, { totalCount: DEMO_PROJECT_COUNT });
   });
 
+  test('cell content fills its row instead of collapsing to the cell height', async ({ page }) => {
+    await waitForGrid(page);
+    await expect(getRows(page).first()).toBeVisible();
+    const cells = await page.locator('tbody tr').evaluateAll((rows) =>
+      rows.slice(0, 5).flatMap((row) =>
+        Array.from(row.querySelectorAll<HTMLElement>('td[data-column-id]')).map((td) => {
+          const content = td.firstElementChild as HTMLElement | null;
+          return {
+            cell: Math.round(td.getBoundingClientRect().height),
+            content: Math.round(content?.getBoundingClientRect().height ?? 0),
+            clipped: (content?.scrollHeight ?? 0) - (content?.clientHeight ?? 0),
+          };
+        }),
+      ),
+    );
+    expect(cells.length).toBeGreaterThan(0);
+    for (const { cell, content, clipped } of cells) {
+      expect(clipped).toBeLessThanOrEqual(1);
+      expect(content).toBeGreaterThanOrEqual(cell - 2);
+    }
+  });
+
   test('first row contains "Project A" as project name', async ({ page }) => {
     await waitForGrid(page);
     const names = await getColumnTexts(page, 'name');
