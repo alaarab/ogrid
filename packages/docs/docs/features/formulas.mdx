@@ -6,8 +6,6 @@ description: Excel-like formula support with dynamic arrays, live recalculation,
 
 import FormulasDemo from '@site/src/components/demos/FormulasDemo';
 import DynamicArraysDemo from '@site/src/components/demos/DynamicArraysDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Formulas
 
@@ -19,18 +17,13 @@ The engine is instantiated when `formulas` is enabled. For direct TypeScript use
 
 <FormulasDemo />
 
-:::tip Try it with Fluent UI
-The demo uses Radix UI styling. The formula engine itself is UI-agnostic — identical behavior in `@alaarab/ogrid-react-radix` and `@alaarab/ogrid-react-fluent`.
-:::
+Radix and Fluent UI use the same formula engine.
 
 ## Why bother with in-grid formulas?
 
 If you've ever had users copy grid data into Excel to calculate totals or derived fields — then paste it back — formulas solve that. Users can build their own calculations directly in the table, results stay live, and you don't have to build a calculator UI.
 
 ## Enable formulas
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -74,9 +67,6 @@ Same props across all React packages — just change the import:
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ## Dynamic arrays
 

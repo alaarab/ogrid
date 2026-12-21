@@ -5,8 +5,6 @@ description: Fetch pages of data from a server with sorting, filtering, and peop
 ---
 
 import ServerSideDemo from '@site/src/components/demos/ServerSideDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Server-Side Data
 
@@ -21,9 +19,6 @@ The demo above uses Radix UI for styling. To see this feature with the Fluent UI
 :::
 
 ## Quick Example
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -69,9 +64,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 The grid fetches the first page on mount and re-fetches whenever page, sort, or filters change.
 

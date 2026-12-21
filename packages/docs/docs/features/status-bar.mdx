@@ -5,8 +5,6 @@ description: Row counts, selection counts, and numeric aggregations at the botto
 ---
 
 import StatusBarDemo from '@site/src/components/demos/StatusBarDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Status Bar
 
@@ -21,9 +19,6 @@ The demo above uses Radix UI for styling. To see this feature with the Fluent UI
 :::
 
 ## Quick Example
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -46,9 +41,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 Set `statusBar={true}` and the bar appears at the bottom showing "Rows: 150".
 

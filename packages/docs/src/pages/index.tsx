@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react';
+import React, { useState, useMemo, useRef, useCallback } from 'react';
 import BrowserOnly from '@docusaurus/BrowserOnly';
 import Layout from '@theme/Layout';
 import CodeBlock from '@theme/CodeBlock';
@@ -6,7 +6,7 @@ import Link from '@docusaurus/Link';
 import styles from './index.module.scss';
 
 /* ──────────────────────────────────────────────
-   Hero Grid  -  Real OGrid with 10K rows
+   Hero grid: a real OGrid with 10,000 rows
    ────────────────────────────────────────────── */
 
 interface EmployeeRow {
@@ -27,32 +27,59 @@ interface EmployeeRow {
 const FIRST_NAMES = ['James','Emma','Liam','Olivia','Noah','Ava','William','Sophia','Benjamin','Isabella','Lucas','Mia','Henry','Charlotte','Alexander','Amelia','Daniel','Harper','Matthew','Evelyn','Sebastian','Abigail','Jack','Emily','Aiden','Elizabeth','Owen','Sofia','Samuel','Avery','Ryan','Ella','Nathan','Scarlett','Leo','Grace','Isaac','Lily','Ethan','Chloe','Mason','Penelope','Logan','Layla','Jacob','Riley','Michael','Zoey','Elijah','Nora'];
 const LAST_NAMES = ['Smith','Johnson','Williams','Brown','Jones','Garcia','Miller','Davis','Rodriguez','Martinez','Hernandez','Lopez','Gonzalez','Wilson','Anderson','Thomas','Taylor','Moore','Jackson','Martin','Lee','Perez','Thompson','White','Harris','Sanchez','Clark','Ramirez','Lewis','Robinson','Walker','Young','Allen','King','Wright','Scott','Torres','Nguyen','Hill','Flores','Green','Adams','Nelson','Baker','Hall','Rivera','Campbell','Mitchell','Carter','Roberts'];
 const DEPARTMENTS = ['Engineering','Product','Design','Marketing','Sales','Finance','HR','Legal','Operations','Support'];
-const TITLES = ['Software Engineer','Product Manager','UX Designer','Data Analyst','Sales Executive','Account Manager','HR Specialist','Legal Counsel','DevOps Engineer','Support Lead','Frontend Developer','Backend Developer','QA Engineer','Scrum Master','Tech Lead','Marketing Manager','Content Strategist','BD Manager','Recruiter','Finance Analyst'];
+const TITLES_BY_DEPARTMENT: Record<string, string[]> = {
+  Engineering: ['Software Engineer', 'Frontend Developer', 'Backend Developer', 'DevOps Engineer', 'Tech Lead'],
+  Product: ['Product Manager', 'Product Analyst', 'Group PM'],
+  Design: ['UX Designer', 'Product Designer', 'UX Researcher'],
+  Marketing: ['Marketing Manager', 'Content Strategist', 'SEO Specialist'],
+  Sales: ['Sales Executive', 'Account Manager', 'BD Manager'],
+  Finance: ['Finance Analyst', 'Controller', 'Accountant'],
+  HR: ['HR Specialist', 'Recruiter', 'People Partner'],
+  Legal: ['Legal Counsel', 'Paralegal'],
+  Operations: ['Operations Manager', 'Data Analyst', 'Program Manager'],
+  Support: ['Support Lead', 'Support Engineer', 'Customer Success'],
+};
 const STATUSES: string[] = ['Active','Active','Active','Active','Active','Active','Active','Remote','Remote','On Leave'];
 const STATUSES_UNIQUE = [...new Set(STATUSES)];
 const COLORS = ['#FF6B6B', '#4D96FF', '#6BCB77', '#FFD93D', '#A66DD4', '#FF8E72', '#00B894', '#0984E3', '#FD79A8', '#E17055'];
-const TAGS = ['React, TypeScript', 'Angular, Java', 'Vue, Python', 'React, Node', 'Python, ML', 'Go, Docker', 'React, AWS', 'Angular, Azure', 'Vue, GraphQL', 'TypeScript, Rust'];
+const TAGS = ['React, TypeScript', 'Go, Docker', 'Python, ML', 'React, Node', 'TypeScript, Rust', 'Vue, GraphQL', 'React, AWS', 'Java, Azure', 'Python, SQL', 'Node, GraphQL'];
 
 const ROW_COUNT = 10_000;
 
+/** Small seeded PRNG so the demo data is varied but identical on every load. */
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function generateData(): EmployeeRow[] {
+  const rand = mulberry32(20261221);
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
   const rows: EmployeeRow[] = [];
   for (let i = 0; i < ROW_COUNT; i++) {
-    const firstName = FIRST_NAMES[i % 50];
-    const lastName = LAST_NAMES[(i * 7 + 3) % 50];
+    const firstName = pick(FIRST_NAMES);
+    const lastName = pick(LAST_NAMES);
+    const department = pick(DEPARTMENTS);
+    const year = 2016 + Math.floor(rand() * 9);
     rows.push({
       id: i + 1,
       name: `${firstName} ${lastName}`,
-      department: DEPARTMENTS[i % 10],
-      title: TITLES[i % 20],
-      email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}@acme.co`,
-      salary: 52000 + ((i * 137) % 148) * 1000,
-      startDate: `${2019 + (i % 6)}-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + ((i * 3) % 28)).padStart(2, '0')}`,
-      status: STATUSES[i % 10],
-      rating: 1 + (i % 5),
-      remote: i % 5 === 0 || i % 7 === 0,
-      color: COLORS[i % 10],
-      tags: TAGS[i % 10],
+      department,
+      title: pick(TITLES_BY_DEPARTMENT[department]),
+      email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}${i > 2500 ? i % 97 : ''}@acme.co`,
+      salary: Math.round((58000 + rand() * 120000) / 500) * 500,
+      startDate: `${year}-${String(1 + Math.floor(rand() * 12)).padStart(2, '0')}-${String(1 + Math.floor(rand() * 28)).padStart(2, '0')}`,
+      status: pick(STATUSES),
+      rating: 1 + Math.floor(rand() * 5),
+      remote: rand() < 0.3,
+      color: pick(COLORS),
+      tags: pick(TAGS),
     });
   }
   return rows;
@@ -68,17 +95,11 @@ const toolbarBtnStyle: React.CSSProperties = {
   fontFamily: 'inherit',
   color: 'var(--ogrid-fg, #242424)',
   background: 'transparent',
-  border: '1px solid var(--ogrid-border, #e0e0e0)',
+  border: '1px solid var(--ogrid-border-strong, #888)',
   borderRadius: 4,
   cursor: 'pointer',
   whiteSpace: 'nowrap' as const,
 };
-
-const densityOptions: Array<{ value: 'compact' | 'normal' | 'comfortable'; label: string; icon: string }> = [
-  { value: 'compact', label: 'Compact', icon: '☰' },
-  { value: 'normal', label: 'Normal', icon: '≡' },
-  { value: 'comfortable', label: 'Comfortable', icon: '☷' },
-];
 
 function HeroGrid() {
   const { OGrid, exportToCsv } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
@@ -90,7 +111,6 @@ function HeroGrid() {
   const apiRef = useRef<ApiType>(null);
   const [data, setData] = useState<EmployeeRow[]>(() => generateData());
   const [filters, setFilters] = useState<IFilters>({});
-  const [density, setDensity] = useState<'compact' | 'normal' | 'comfortable'>('normal');
 
   const handleCellValueChanged = useCallback((e: CellChange) => {
     setData(prev => prev.map(row =>
@@ -99,78 +119,42 @@ function HeroGrid() {
   }, []);
 
   const columns = useMemo(() => [
-    { columnId: 'name', name: 'Name', sortable: true, editable: true, defaultWidth: 170 },
-    { columnId: 'department', name: 'Department', sortable: true, editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: 'richSelect' as const, cellEditorParams: { values: DEPARTMENTS }, defaultWidth: 145 },
+    { columnId: 'name', name: 'Name', sortable: true, editable: true, defaultWidth: 150 },
+    { columnId: 'salary', name: 'Salary', type: 'numeric' as const, sortable: true, editable: true, valueFormatter: (v: unknown) => v != null ? `$${Number(v).toLocaleString()}` : '', defaultWidth: 120 },
+    { columnId: 'department', name: 'Department', sortable: true, editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: 'richSelect' as const, cellEditorParams: { values: DEPARTMENTS }, defaultWidth: 160 },
+    { columnId: 'status', name: 'Status', editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: 'richSelect' as const, cellEditorParams: { values: STATUSES_UNIQUE }, defaultWidth: 120 },
     { columnId: 'title', name: 'Title', sortable: true, editable: true, filterable: { type: 'text' as const }, defaultWidth: 180 },
-    { columnId: 'email', name: 'Email', editable: true, defaultWidth: 200 },
-    { columnId: 'salary', name: 'Salary', type: 'numeric' as const, editable: true, valueFormatter: (v: unknown) => v != null ? `$${Number(v).toLocaleString()}` : '', defaultWidth: 110 },
+    { columnId: 'email', name: 'Email', editable: true, defaultWidth: 230 },
     { columnId: 'startDate', name: 'Start Date', type: 'date' as const, sortable: true, editable: true, defaultWidth: 130 },
     { columnId: 'remote', name: 'Remote', type: 'boolean' as const, editable: true, sortable: true, filterable: { type: 'multiSelect' as const }, defaultWidth: 110 },
-    { columnId: 'status', name: 'Status', editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: 'richSelect' as const, cellEditorParams: { values: STATUSES_UNIQUE }, defaultWidth: 120 },
-    { columnId: 'rating', name: 'Rating', sortable: true, editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: RatingEditor, cellEditorPopup: true, cellEditorParams: { maxStars: 5 }, defaultWidth: 120 },
+    { columnId: 'rating', name: 'Rating', sortable: true, editable: true, filterable: { type: 'multiSelect' as const }, cellEditor: RatingEditor, cellEditorPopup: true, cellEditorParams: { maxStars: 5 }, defaultWidth: 110 },
     { columnId: 'color', name: 'Color', editable: true, cellEditor: ColorPickerEditor, cellEditorPopup: true, defaultWidth: 110, valueFormatter: (v: unknown) => v ? String(v) : '' },
-    { columnId: 'tags', name: 'Skills', editable: true, cellEditor: TagsEditor, cellEditorPopup: true, cellEditorParams: { suggestions: ['React', 'Angular', 'Vue', 'TypeScript', 'Python', 'Java', 'Go', 'Rust', 'Node', 'Docker', 'AWS', 'Azure', 'GraphQL', 'ML'] }, defaultWidth: 160 },
+    { columnId: 'tags', name: 'Skills', editable: true, cellEditor: TagsEditor, cellEditorPopup: true, cellEditorParams: { suggestions: ['React', 'Vue', 'TypeScript', 'Python', 'Java', 'Go', 'Rust', 'Node', 'Docker', 'AWS', 'Azure', 'GraphQL', 'ML', 'SQL'] }, defaultWidth: 160 },
   ], [RatingEditor, ColorPickerEditor, TagsEditor]);
 
   const handleExportCsv = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
-    const rows = api.getDisplayedRows();
-    exportToCsv(rows, columns, (item, colId) => {
+    exportToCsv(api.getDisplayedRows(), columns, (item, colId) => {
       const val = item[colId as keyof EmployeeRow];
       return val != null ? String(val) : '';
     }, 'ogrid-employees.csv');
   }, [columns, exportToCsv]);
 
-  const handleClearFilters = useCallback(() => {
-    setFilters({});
-  }, []);
-
   const hasActiveFilters = Object.keys(filters).length > 0;
 
   const toolbar = useMemo(() => (
     <>
-      <button type="button" style={toolbarBtnStyle} onClick={handleExportCsv} title="Export to CSV">
+      <button type="button" style={toolbarBtnStyle} onClick={handleExportCsv}>
         Export CSV
       </button>
-      <button
-        type="button"
-        style={{
-          ...toolbarBtnStyle,
-          opacity: hasActiveFilters ? 1 : 0.5,
-          cursor: hasActiveFilters ? 'pointer' : 'not-allowed',
-        }}
-        onClick={handleClearFilters}
-        title="Clear all filters"
-        disabled={!hasActiveFilters}
-      >
-        Clear Filters
-      </button>
-      <div style={{ display: 'flex', gap: 0, border: '1px solid var(--ogrid-border, #e0e0e0)', borderRadius: 4, overflow: 'hidden' }}>
-        {densityOptions.map((opt, idx) => (
-          <button
-            type="button"
-            key={opt.value}
-            onClick={() => setDensity(opt.value)}
-            title={`${opt.label} density`}
-            aria-label={`${opt.label} density`}
-            aria-pressed={density === opt.value}
-            style={{
-              ...toolbarBtnStyle,
-              border: 'none',
-              borderRadius: 0,
-              borderRight: idx < densityOptions.length - 1 ? '1px solid var(--ogrid-border, #e0e0e0)' : 'none',
-              background: density === opt.value ? 'var(--ogrid-selection-color, #217346)' : 'transparent',
-              color: density === opt.value ? 'white' : 'var(--ogrid-fg, #242424)',
-              minWidth: 32,
-            }}
-          >
-            <span title={opt.label}>{opt.icon}</span>
-          </button>
-        ))}
-      </div>
+      {hasActiveFilters && (
+        <button type="button" style={toolbarBtnStyle} onClick={() => setFilters({})}>
+          Clear filters
+        </button>
+      )}
     </>
-  ), [handleExportCsv, handleClearFilters, hasActiveFilters, density]);
+  ), [handleExportCsv, hasActiveFilters]);
 
   return (
     <div className={styles.heroGridWrapper}>
@@ -187,84 +171,38 @@ function HeroGrid() {
         filters={filters}
         onFiltersChange={setFilters}
         onCellValueChanged={handleCellValueChanged}
-        density={density}
+        defaultSortModel={[]}
         defaultPageSize={100}
         entityLabelPlural="employees"
         formulas
         cellReferences
-        initialFormulas={[
-          { col: 4, row: 4, formula: '=SUM(E1:E4)' },
-          { col: 4, row: 5, formula: '=AVERAGE(E1:E4)' },
-          { col: 4, row: 6, formula: '=MAX(E1:E4)' },
-          { col: 4, row: 7, formula: '=MIN(E1:E4)' },
-          { col: 8, row: 4, formula: '=AVERAGE(I1:I4)' },
-        ]}
+        aria-label="Employee directory demo"
       />
     </div>
   );
 }
 
 /* ──────────────────────────────────────────────
-   Feature Ticker
+   Install command with copy button
    ────────────────────────────────────────────── */
 
-const tickerFeatures = [
-  'Virtual Scrolling', 'Cell Editing', 'Multi-Select Filters', 'Clipboard', 'Fill Handle',
-  'Undo / Redo', 'Column Pinning', 'Row Selection', 'Server-Side Data', 'CSV Export',
-  'Context Menu', 'Status Bar', 'Sidebar', 'Column Groups', 'Keyboard Nav',
-  'Formula Engine', 'Cell References', 'Sort', 'Pagination', 'Grid API',
-];
-
-function FeatureTicker() {
-  const items = [...tickerFeatures, ...tickerFeatures];
-  return (
-    <div className={styles.ticker} aria-hidden="true">
-      <div className={styles.tickerTrack}>
-        {items.map((f, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static decorative marquee (aria-hidden) that duplicates the feature list; items never reorder
-          <span key={i} className={styles.tickerItem}>
-            <span className={styles.tickerDot} />
-            {f}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ──────────────────────────────────────────────
-   Rotating Install Command
-   ────────────────────────────────────────────── */
-
-const installCommands = [
-  { pkg: '@alaarab/ogrid-react-radix', label: 'React + Radix' },
-  { pkg: '@alaarab/ogrid-react-fluent', label: 'React + Fluent UI' },
-];
-
-function RotatingInstallCommand() {
-  const [index, setIndex] = useState(0);
-  const [visible, setVisible] = useState(true);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setVisible(false);
-      setTimeout(() => {
-        setIndex((prev) => (prev + 1) % installCommands.length);
-        setVisible(true);
-      }, 200);
-    }, 2800);
-    return () => clearInterval(interval);
-  }, []);
+function InstallCommand({ pkg }: { pkg: string }) {
+  const [copied, setCopied] = useState(false);
+  const command = `npm i ${pkg}`;
+  const copy = useCallback(() => {
+    void navigator.clipboard?.writeText(command).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    });
+  }, [command]);
 
   return (
-    <div className={styles.heroInstall}>
-      <span className={styles.heroInstallPrompt}>$</span>
-      <span className={styles.heroInstallText} style={{ opacity: visible ? 1 : 0, transition: 'opacity 0.2s' }}>
-        npm i {installCommands[index].pkg}
-      </span>
-      <span className={styles.heroInstallBadge} style={{ opacity: visible ? 1 : 0, transition: 'opacity 0.2s' }}>
-        {installCommands[index].label}
-      </span>
+    <div className={styles.install}>
+      <span className={styles.installPrompt} aria-hidden="true">$</span>
+      <code className={styles.installText}>{command}</code>
+      <button type="button" className={styles.installCopy} onClick={copy} aria-label={`Copy "${command}"`}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
     </div>
   );
 }
@@ -273,186 +211,121 @@ function RotatingInstallCommand() {
    Hero
    ────────────────────────────────────────────── */
 
-function SpreadsheetBackground() {
-  const shimmerCells = useMemo(() => {
-    const cells: Array<{ col: number; row: number; delay: number; duration: number; type: 'shimmer' | 'select' | 'data' }> = [];
-    for (let i = 0; i < 18; i++) {
-      cells.push({ col: ((i * 7 + 3) % 20), row: ((i * 13 + 5) % 14), delay: (i * 0.8) % 6, duration: 2.5 + (i % 3) * 0.7, type: 'shimmer' });
-    }
-    for (let r = 3; r <= 6; r++) {
-      for (let c = 4; c <= 7; c++) {
-        cells.push({ col: c, row: r, delay: 0, duration: 4, type: 'select' });
-      }
-    }
-    for (let i = 0; i < 8; i++) {
-      cells.push({ col: 12, row: i + 2, delay: i * 0.3, duration: 3, type: 'data' });
-    }
-    return cells;
-  }, []);
-
-  return (
-    <div className={styles.spreadsheetBg} aria-hidden="true">
-      <div className={styles.gridLines}>
-        {Array.from({ length: 22 }).map((_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative grid lines; the index is the line's identity (position is derived from it)
-          <div key={`v${i}`} className={styles.gridLineV} style={{ left: `${(i + 1) * 4.76}%` }} />
-        ))}
-        {Array.from({ length: 16 }).map((_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative grid lines; the index is the line's identity (position is derived from it)
-          <div key={`h${i}`} className={styles.gridLineH} style={{ top: `${(i + 1) * 6.25}%` }} />
-        ))}
-      </div>
-      {shimmerCells.map((cell) => (
-        <div
-          key={`${cell.type}-${cell.col}-${cell.row}`}
-          className={`${styles.gridCell} ${styles[`gridCell--${cell.type}`]}`}
-          style={{ left: `${cell.col * 4.76}%`, top: `${cell.row * 6.25}%`, animationDelay: `${cell.delay}s`, animationDuration: `${cell.duration}s` }}
-        />
-      ))}
-    </div>
-  );
-}
+const GITHUB_ICON = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+);
 
 function Hero() {
-  const heroRef = useRef<HTMLElement>(null);
-  const glowRef = useRef<HTMLDivElement>(null);
-
-  const handleMouseMove = useCallback((e: ReactMouseEvent<HTMLElement>) => {
-    if (!glowRef.current || !heroRef.current) return;
-    const rect = heroRef.current.getBoundingClientRect();
-    glowRef.current.style.setProperty('--glow-x', `${e.clientX - rect.left}px`);
-    glowRef.current.style.setProperty('--glow-y', `${e.clientY - rect.top}px`);
-    glowRef.current.style.opacity = '1';
-  }, []);
-
-  const handleMouseLeave = useCallback(() => {
-    if (glowRef.current) glowRef.current.style.opacity = '0';
-  }, []);
-
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: mouse-move handlers only drive a decorative cursor-glow effect; no functionality is gated on them
-    // biome-ignore lint/a11y/noStaticElementInteractions: decorative cursor-glow hover effect only, no interactive behavior
-    <section className={styles.hero} ref={heroRef} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>
-      <SpreadsheetBackground />
-      <div className={styles.heroBg} />
-      <div className={styles.heroGlow} ref={glowRef} />
-      <div className={styles.heroVignette} />
-
+    <section className={styles.hero}>
       <div className={styles.heroInner}>
-        <div className={styles.heroLeft}>
-          <div className={styles.heroPill}>
-            <span className={styles.heroPillDot} />
-            MIT License · Free Forever
-          </div>
+        <div className={styles.heroCopy}>
+          <div className={styles.heroPill}>MIT licensed · No enterprise tier</div>
 
           <h1 className={styles.heroHeadline}>
-            The open-source<br />
-            <em className={styles.heroHeadlineEm}>data grid.</em>
+            A React data grid that feels like Excel.
           </h1>
 
           <p className={styles.heroLead}>
-            Range selection, fill handle, clipboard, formulas, Excel import and export.
-            The spreadsheet features other grids sell as add-ons, MIT licensed.
+            Edit cells, select ranges, drag the fill handle, write formulas, and import Excel
+            files. Built for React and TypeScript.
           </p>
 
           <div className={styles.heroCta}>
-            <Link className={styles.btnPrimary} to="/docs/getting-started/overview">
-              <span>Get started</span>
-              <span className={styles.btnArrow}>&rarr;</span>
+            <Link className={styles.btnPrimary} to="/docs/getting-started/quick-start">
+              Get started <span aria-hidden="true">&rarr;</span>
             </Link>
             <Link className={styles.btnGhost} href="https://github.com/alaarab/ogrid">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+              {GITHUB_ICON}
               <span>GitHub</span>
             </Link>
           </div>
 
-          <RotatingInstallCommand />
-
+          <InstallCommand pkg="@alaarab/ogrid-react-radix" />
         </div>
 
-        <div className={styles.heroRight}>
-          <div className={styles.heroGridGlow} />
+        <div className={styles.heroDemo}>
+          <p className={styles.heroHint}>
+            Live demo, 10,000 rows. Select a range, edit a salary, or type <code>=SUM(B1:B5)</code> in a cell.
+          </p>
           <BrowserOnly fallback={<div className={styles.heroGridPlaceholder} />}>
             {() => <HeroGrid />}
           </BrowserOnly>
         </div>
       </div>
-
-      <FeatureTicker />
     </section>
   );
 }
 
 /* ──────────────────────────────────────────────
-   Scroll Reveal Hook
+   Feature list
    ────────────────────────────────────────────── */
 
-function useScrollReveal<T extends HTMLElement = HTMLElement>(threshold = 0.15) {
-  const ref = useRef<T>(null);
-  const [visible, setVisible] = useState(false);
+const features: Array<{ title: string; body: string; to: string }> = [
+  { title: 'Spreadsheet selection', body: 'Ranges, fill handle, copy and paste with Excel and Sheets.', to: '/docs/features/spreadsheet-selection' },
+  { title: 'Formulas', body: 'A built-in engine with cell references and dependency tracking.', to: '/docs/features/formulas' },
+  { title: 'Editing', body: 'Inline editors, validation, undo, and redo.', to: '/docs/features/editing' },
+  { title: 'Sorting and filtering', body: 'Multi-column sort, text, multi-select and date filters.', to: '/docs/features/filtering' },
+  { title: 'Virtual scrolling', body: 'Smooth with hundreds of thousands of rows.', to: '/docs/features/virtual-scrolling' },
+  { title: 'Excel import and export', body: 'Read and write .xlsx and CSV files.', to: '/docs/features/xlsx-import' },
+  { title: 'Server-side data', body: 'Page, sort and filter on your API.', to: '/docs/features/server-side-data' },
+  { title: 'Headless hooks', body: 'Use the engine on your own table markup.', to: '/docs/getting-started/headless-or-component' },
+];
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => { if (entry.isIntersecting) { setVisible(true); observer.unobserve(el); } },
-      { threshold }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [threshold]);
-
-  return { ref, visible };
-}
-
-/* ──────────────────────────────────────────────
-   Noise Texture SVG Overlay
-   ────────────────────────────────────────────── */
-
-let noiseId = 0;
-function NoiseOverlay({ opacity = 0.03 }: { opacity?: number }) {
-  const id = useMemo(() => `noise-${++noiseId}`, []);
+function FeatureSection() {
   return (
-    <svg className={styles.noiseOverlay} style={{ opacity }} aria-hidden="true">
-      <filter id={id}>
-        <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch" />
-      </filter>
-      <rect width="100%" height="100%" filter={`url(#${id})`} />
-    </svg>
+    <section className={styles.section}>
+      <div className={styles.sectionInner}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Spreadsheet features, included</h2>
+          <p className={styles.sectionSub}>Every feature is available under the MIT license.</p>
+        </div>
+        <ul className={styles.featureGrid}>
+          {features.map(f => (
+            <li key={f.title}>
+              <Link className={styles.featureCard} to={f.to}>
+                <span className={styles.featureTitle}>{f.title}</span>
+                <span className={styles.featureBody}>{f.body}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   );
 }
 
 /* ──────────────────────────────────────────────
-   Code Preview (Framework Tabs)
+   Code preview: one API, two UI kits
    ────────────────────────────────────────────── */
 
-const frameworks = [
-  { id: 'radix', label: 'Radix' },
-  { id: 'fluent', label: 'Fluent UI' },
+const kits = [
+  { id: 'radix', label: 'Radix', pkg: '@alaarab/ogrid-react-radix', install: '@alaarab/ogrid-react-radix', note: 'Lightweight default. No UI framework required.' },
+  { id: 'fluent', label: 'Fluent UI', pkg: '@alaarab/ogrid-react-fluent', install: '@alaarab/ogrid-react-fluent @fluentui/react-components', note: 'Fluent UI v9 styling for Microsoft 365 and SPFx apps.' },
 ] as const;
 
-function getCodeExample(fw: typeof frameworks[number]) {
-  const importLine =
-    fw.id === 'radix'
-      ? "import { OGrid } from '@alaarab/ogrid-react-radix';"
-      : "import { OGrid } from '@alaarab/ogrid-react-fluent';";
+function getCodeExample(kit: typeof kits[number]) {
+  return `import { OGrid, type IColumnDef } from '${kit.pkg}';
 
-  return `${importLine}
+const employees = [
+  { id: 1, name: 'Alice', role: 'Engineer', salary: 95000 },
+  { id: 2, name: 'Bob', role: 'Designer', salary: 72000 },
+  { id: 3, name: 'Carol', role: 'Engineer', salary: 110000 },
+];
+type Employee = (typeof employees)[number];
 
-const columns = [
+const columns: IColumnDef<Employee>[] = [
   { columnId: 'name', name: 'Name', sortable: true },
   { columnId: 'role', name: 'Role', filterable: { type: 'multiSelect' } },
-  { columnId: 'salary', name: 'Salary', editable: true,
-    valueFormatter: (v) => \`$\${v.toLocaleString()}\` },
+  { columnId: 'salary', name: 'Salary', type: 'numeric', sortable: true },
 ];
 
-function App() {
+export default function App() {
   return (
     <OGrid
       columns={columns}
       data={employees}
-      getRowId={(e) => e.id}
-      editable
+      getRowId={(row) => row.id}
       cellSelection
       statusBar
     />
@@ -462,74 +335,58 @@ function App() {
 
 function CodePreviewSection() {
   const [active, setActive] = useState(0);
-  const { ref, visible } = useScrollReveal<HTMLElement>(0.1);
+  const kit = kits[active];
 
   return (
-    <section ref={ref} className={`${styles.codeSection} ${visible ? styles.revealed : ''}`}>
-      <NoiseOverlay opacity={0.025} />
-        <div className={styles.codeSectionInner}>
-          <div className={styles.codeSectionLabel}>One API. Two React UI flavors.</div>
-          <h2 className={styles.codeSectionTitle}>
-          One grid model.<br />Pick your design system.<br />One-line import to switch.
-          </h2>
-          <p className={styles.codeSectionSub}>
-          Radix and Fluent UI packages share the same hooks, props, and grid concepts.
+    <section className={`${styles.section} ${styles.sectionAlt}`}>
+      <div className={`${styles.sectionInner} ${styles.codeLayout}`}>
+        <div className={styles.codeCopy}>
+          <h2 className={styles.sectionTitle}>One API for Radix and Fluent UI</h2>
+          <p className={styles.sectionSub}>
+            The grid props, hooks and API are shared across both UI packages, so your columns and handlers carry over.
           </p>
+          <div className={styles.kitTabs} role="tablist" aria-label="UI package">
+            {kits.map((k, i) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={i === active}
+                key={k.id}
+                className={`${styles.kitTab} ${i === active ? styles.kitTabActive : ''}`}
+                onClick={() => setActive(i)}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <p className={styles.kitNote}>{kit.note}</p>
+          <InstallCommand pkg={kit.install} />
         </div>
-
-      <div className={styles.codeWindowFloat}>
         <div className={styles.codeWindow}>
-          <div className={styles.codeWindowChrome}>
-            <span className={styles.chromeDot} />
-            <span className={styles.chromeDot} />
-            <span className={styles.chromeDot} />
-            <div className={styles.codeWindowTabs}>
-              {frameworks.map((fw, i) => (
-                <button
-                  type="button"
-                  key={fw.id}
-                  className={`${styles.codeWindowTab} ${i === active ? styles.codeWindowTabActive : ''}`}
-                  onClick={() => setActive(i)}
-                >
-                  {fw.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={styles.codeWindowBody}>
-            <CodeBlock language="tsx">
-              {getCodeExample(frameworks[active])}
-            </CodeBlock>
-          </div>
+          <CodeBlock language="tsx" title="App.tsx">
+            {getCodeExample(kit)}
+          </CodeBlock>
         </div>
-        {/* Reflection */}
-        <div className={styles.codeReflection} aria-hidden="true" />
       </div>
     </section>
   );
 }
 
 /* ──────────────────────────────────────────────
-   Live Data
+   Live data
    ────────────────────────────────────────────── */
 
 function LiveDataSection() {
-  const { ref, visible } = useScrollReveal<HTMLElement>(0.08);
-
   return (
-    <section ref={ref} className={`${styles.liveDataSection} ${visible ? styles.revealed : ''}`}>
-      <div className={styles.liveDataInner}>
-        <div className={styles.liveDataHeader}>
-          <div className={styles.liveDataLabel}>Real-time</div>
-          <h2 className={styles.liveDataTitle}>
-            Live updates without the jank.
-          </h2>
-          <p className={styles.liveDataSub}>
-            Trading terminals, monitoring dashboards, and operational tables need constant updates.
-            OGrid keeps the grid responsive while the data keeps moving.
+    <section className={styles.section}>
+      <div className={styles.sectionInner}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Real-time updates</h2>
+          <p className={styles.sectionSub}>
+            Prices below change several times a second. Sorting, selection and scrolling stay responsive.
           </p>
         </div>
-        <BrowserOnly fallback={<div style={{ height: 500 }} />}>
+        <BrowserOnly fallback={<div style={{ height: 520 }} />}>
           {() => {
             const LiveDataDemo = require('../components/LiveDataDemo').default;
             return <LiveDataDemo />;
@@ -540,103 +397,22 @@ function LiveDataSection() {
   );
 }
 
-
 /* ──────────────────────────────────────────────
-   CTA
+   Closing call to action
    ────────────────────────────────────────────── */
 
-interface FrameworkCard {
-  name: string;
-  uiKits: Array<{ label: string; pkg: string }>;
-}
-
-const frameworkCards: FrameworkCard[] = [
-  {
-    name: 'Radix',
-    uiKits: [
-      { label: 'Lightweight default', pkg: '@alaarab/ogrid-react-radix' },
-    ],
-  },
-  {
-    name: 'Fluent UI',
-    uiKits: [
-      { label: 'Microsoft 365 / SPFx', pkg: '@alaarab/ogrid-react-fluent' },
-    ],
-  },
-];
-
 function CTASection() {
-  const { ref, visible } = useScrollReveal<HTMLElement>(0.1);
-  const [selectedFramework, setSelectedFramework] = useState(0);
-  const [selectedUiKit, setSelectedUiKit] = useState(0);
-
-  const activeFramework = frameworkCards[selectedFramework];
-  const activeUiKit = activeFramework.uiKits[Math.min(selectedUiKit, activeFramework.uiKits.length - 1)];
-
-  const handleFrameworkClick = useCallback((i: number) => {
-    setSelectedFramework(i);
-    setSelectedUiKit(0);
-  }, []);
-
   return (
-    <section ref={ref} className={`${styles.ctaSection} ${visible ? styles.revealed : ''}`}>
-      <div className={styles.ctaBg} />
-      <div className={styles.ctaVignette} />
+    <section className={`${styles.section} ${styles.cta}`}>
       <div className={styles.ctaInner}>
-        <h2 className={styles.ctaTitle}>
-          Pick your stack.<br />
-          <span className={styles.ctaTitleGlow}>Ship in minutes.</span>
-        </h2>
-        <p className={styles.ctaSub}>
-          Every package has the same API. Drop it in, configure columns, done.
-        </p>
-
-        <div className={styles.ctaFrameworks}>
-          {frameworkCards.map((fw, i) => (
-            <button
-              key={fw.name}
-              className={`${styles.ctaFrameworkCard} ${i === selectedFramework ? styles.ctaFrameworkCardActive : ''}`}
-              style={{ transitionDelay: visible ? `${200 + i * 80}ms` : '0ms' }}
-              onClick={() => handleFrameworkClick(i)}
-              type="button"
-            >
-              <div className={styles.ctaFrameworkName}>{fw.name}</div>
-              <div className={styles.ctaFrameworkDetail}>{fw.uiKits.map(k => k.label).join(' · ')}</div>
-              <div className={styles.ctaFrameworkCount}>{fw.uiKits.length === 1 ? '1 package' : `${fw.uiKits.length} UI kits`}</div>
-            </button>
-          ))}
-        </div>
-
-        {activeFramework.uiKits.length > 1 && (
-          <div className={styles.ctaUiKitPicker}>
-            {activeFramework.uiKits.map((kit, i) => (
-              <button
-                key={kit.pkg}
-                className={`${styles.ctaUiKitBtn} ${i === selectedUiKit ? styles.ctaUiKitBtnActive : ''}`}
-                onClick={() => setSelectedUiKit(i)}
-                type="button"
-              >
-                {kit.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className={styles.ctaInstallPulse}>
-          <div className={styles.heroInstall}>
-            <span className={styles.heroInstallPrompt}>$</span>
-            <span className={styles.heroInstallText}>
-              npm i {activeUiKit.pkg}
-            </span>
-          </div>
-        </div>
-
+        <h2 className={styles.sectionTitle}>Build your first grid</h2>
+        <p className={styles.sectionSub}>Install OGrid, define your columns, and pass in your data.</p>
         <div className={styles.ctaActions}>
-          <Link className={`${styles.btnPrimary} ${styles.btnPrimaryGlow}`} to="/docs/getting-started/overview">
-            Read the docs
+          <Link className={styles.btnPrimary} to="/docs/getting-started/quick-start">
+            Quick start <span aria-hidden="true">&rarr;</span>
           </Link>
-          <Link className={styles.btnGhost} href="https://github.com/alaarab/ogrid">
-            GitHub
+          <Link className={styles.btnGhost} to="/docs/api/ogrid-props">
+            API reference
           </Link>
         </div>
       </div>
@@ -651,13 +427,16 @@ function CTASection() {
 export default function Home() {
   return (
     <Layout
-      title="The open-source React data grid. Spreadsheet-grade. Zero compromises."
+      title="React data grid with spreadsheet features"
       description="Free open-source React data grid (Radix and Fluent UI). Sorting, filtering, editing, spreadsheet selection, clipboard, fill handle, formulas, and more. MIT licensed with no enterprise tier."
     >
-      <Hero />
-      <CodePreviewSection />
-      <LiveDataSection />
-      <CTASection />
+      <main>
+        <Hero />
+        <FeatureSection />
+        <CodePreviewSection />
+        <LiveDataSection />
+        <CTASection />
+      </main>
     </Layout>
   );
 }

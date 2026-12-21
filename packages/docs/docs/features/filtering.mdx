@@ -6,8 +6,6 @@ description: Column-level filtering with text, multi-select, date, people, and n
 
 import FilteringDemo from '@site/src/components/demos/FilteringDemo';
 import ConditionFilterDemo from '@site/src/components/demos/ConditionFilterDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Filtering
 
@@ -22,9 +20,6 @@ The demo uses React Radix styling. Each framework renders filter UI with its nat
 ## Add filters to any column
 
 Set `filterable` on a column definition. The `type` field picks the filter UI:
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -71,9 +66,6 @@ Same props across all React packages — just change the import:
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ## Filter types
 

@@ -5,8 +5,6 @@ description: Let users show and hide columns with a dropdown control
 ---
 
 import ColumnChooserDemo from '@site/src/components/demos/ColumnChooserDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Column Chooser
 
@@ -21,9 +19,6 @@ The live demo above shows **React Radix UI** styling (lightweight default). To s
 :::
 
 ## Quick Example
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -71,9 +66,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 In this example:
 - **Name** is always visible (cannot be unchecked because `required: true`).

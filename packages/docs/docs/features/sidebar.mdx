@@ -4,8 +4,6 @@ title: Side Bar
 description: Collapsible side panel with Columns and Filters panels for managing column visibility and filtering.
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 import SideBarDemo from '@site/src/components/demos/SideBarDemo';
 import SideBarLeftDemo from '@site/src/components/demos/SideBarLeftDemo';
 import SideBarColumnsOnlyDemo from '@site/src/components/demos/SideBarColumnsOnlyDemo';
@@ -21,9 +19,6 @@ The Side Bar adds a collapsible panel alongside the grid with two built-in panel
 :::tip Try it in your framework
 The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
 :::
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -43,9 +38,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 Set `sideBar` to `true` to enable both panels with default settings. Set `columnChooser="sidebar"` to move the column chooser from the toolbar into the sidebar's Columns panel.
 

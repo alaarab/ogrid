@@ -4,8 +4,6 @@ title: Mobile Touch Support
 description: Touch-friendly interactions using the Pointer Events API for cell selection, fill handle, column resize, and column reorder on mobile and tablet devices.
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 import MobileTouchDemo from '@site/src/components/demos/MobileTouchDemo';
 
@@ -49,9 +47,6 @@ Interactive drag surfaces apply `touch-action: none` to prevent the browser from
 
 No special props are needed  -  touch support is built in. The same code works on desktop and mobile:
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
 
@@ -73,9 +68,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ## CSS Custom Properties
 

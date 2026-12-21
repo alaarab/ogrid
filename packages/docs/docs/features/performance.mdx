@@ -4,8 +4,6 @@ title: Performance
 description: Automatic CSS containment, opt-in Web Worker sort/filter, and column virtualization for large datasets
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 import PerformanceDemo from '@site/src/components/demos/PerformanceDemo';
 
@@ -60,9 +58,6 @@ Sorting 50,000 rows on the main thread can freeze the UI for a visible moment. W
 
 ### Full example
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
 import type { IColumnDef } from '@alaarab/ogrid-react-radix';
@@ -100,9 +95,6 @@ Same props across all React packages — just change the import:
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ### Not sure about your data size? Use `'auto'`
 
@@ -151,9 +143,6 @@ Without it, the browser blocks the worker and the grid falls back to synchronous
 
 Row virtualization, column virtualization, and worker sort/filter stack together cleanly. For a 100-column, 100,000-row dataset, enable all three:
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
 
@@ -183,9 +172,6 @@ Same props across all React packages — just change the import:
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ---
 

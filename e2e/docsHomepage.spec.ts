@@ -10,7 +10,7 @@ test('docs homepage hero grid stays clipped and edit height stays stable', async
     const heroGridChild = heroGridWrapper?.firstElementChild ?? null;
     const heroGridGrandchild = heroGridChild?.firstElementChild ?? null;
     const heroInner = document.querySelector('[class*="heroInner"]');
-    const heroRight = document.querySelector('[class*="heroRight"]');
+    const heroDemo = document.querySelector('[class*="heroDemo"]');
     const tableWrapper = document.querySelector('[class*="tableWrapper"]');
 
     const rect = (element: Element | null) => {
@@ -41,29 +41,25 @@ test('docs homepage hero grid stays clipped and edit height stays stable', async
       heroGridChild: rect(heroGridChild),
       heroGridGrandchild: rect(heroGridGrandchild),
       heroInner: rect(heroInner),
-      heroRight: rect(heroRight),
+      heroDemo: rect(heroDemo),
       tableWrapper: rect(tableWrapper),
       heroGridOverflow: heroGridWrapper ? getComputedStyle(heroGridWrapper).overflow : null,
       heroGridRadius: radius(heroGridWrapper),
-      heroGridChildRadius: radius(heroGridChild),
       heroGridChildBottomGap: bottomGap(heroGridWrapper, heroGridChild),
       heroGridGrandchildBottomGap: bottomGap(heroGridWrapper, heroGridGrandchild),
     };
   });
 
   expect(heroMetrics.documentWidth).toBeLessThanOrEqual(heroMetrics.viewportWidth);
-  expect(heroMetrics.heroRight?.x ?? 0).toBeGreaterThanOrEqual(0);
-  expect((heroMetrics.heroRight?.x ?? 0) + (heroMetrics.heroRight?.width ?? 0)).toBeLessThanOrEqual(heroMetrics.viewportWidth);
+  expect(heroMetrics.heroDemo?.x ?? 0).toBeGreaterThanOrEqual(0);
+  expect((heroMetrics.heroDemo?.x ?? 0) + (heroMetrics.heroDemo?.width ?? 0)).toBeLessThanOrEqual(heroMetrics.viewportWidth);
   expect((heroMetrics.tableWrapper?.x ?? 0) + (heroMetrics.tableWrapper?.width ?? 0)).toBeLessThanOrEqual(heroMetrics.viewportWidth);
   expect(heroMetrics.heroGridOverflow).toBe('hidden');
   expect(heroMetrics.heroGridRadius).toBeGreaterThan(0);
-  expect(heroMetrics.heroGridChildRadius).toBeGreaterThan(0);
   expect(heroMetrics.heroGridChildBottomGap ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(2);
   expect(heroMetrics.heroGridGrandchildBottomGap ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(2);
 
-  await page.locator('button[title="Comfortable density"]').click();
-
-  const editableCell = page.getByRole('gridcell', { name: /Product Manager|Backend Developer/i }).first();
+  const editableCell = page.locator('[class*="heroGridWrapper"] tbody td[data-column-id="name"]').first();
   const before = await editableCell.boundingBox();
   expect(before).not.toBeNull();
 

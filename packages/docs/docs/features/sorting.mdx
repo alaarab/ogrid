@@ -6,8 +6,6 @@ description: Enable column sorting with click-to-toggle, custom comparators, and
 
 import SortingDemo from '@site/src/components/demos/SortingDemo';
 import MultiSortDemo from '@site/src/components/demos/MultiSortDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Sorting
 
@@ -24,9 +22,6 @@ The demo uses Radix UI styling. Switch the import to `@alaarab/ogrid-react-fluen
 ## Make a column sortable
 
 Add `sortable: true` to any column definition:
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -62,9 +57,6 @@ Same props across all React packages — just change the import:
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ## Set a default sort
 

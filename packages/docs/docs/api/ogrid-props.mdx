@@ -8,8 +8,9 @@ title: OGrid Props
 Complete reference for `IOGridProps<T>`, the props accepted by the `OGrid` component in all UI packages (`@alaarab/ogrid-react-radix`, `@alaarab/ogrid-react-fluent`).
 
 ```typescript
-import { OGrid } from '@alaarab/ogrid-react-radix'; // Radix (default)
-import { OGrid } from '@alaarab/ogrid-react-fluent';
+import { OGrid } from '@alaarab/ogrid-react-radix';
+// or, for Fluent UI v9:
+// import { OGrid } from '@alaarab/ogrid-react-fluent';
 ```
 
 :::info Headless alternative
@@ -19,10 +20,13 @@ sort / filter / page props as plain hook parameters, and the
 [spreadsheet hooks](/docs/headless) cover editing, selection, clipboard, and undo.
 :::
 
-:::caution v1.6.0 Breaking Changes
+<details>
+<summary>Upgrading from before v1.6.0</summary>
+
 - The `title` prop has been removed. Render your own heading outside `<OGrid>`.
 - `IFilters` values are now discriminated unions: `{ type: 'text', value: string }` instead of raw strings. See [Filtering](../features/filtering) for the new format.
-:::
+
+</details>
 
 ## Data
 

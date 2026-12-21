@@ -4,8 +4,6 @@ title: Toolbar & Layout
 description: Unified bordered container with configurable toolbar strip, sidebar, and column chooser placement.
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 import ToolbarDefaultDemo from '@site/src/components/demos/ToolbarDefaultDemo';
 import ToolbarCustomDemo from '@site/src/components/demos/ToolbarCustomDemo';
 import ToolbarBelowDemo from '@site/src/components/demos/ToolbarBelowDemo';
@@ -33,9 +31,6 @@ With no extra props, OGrid renders a toolbar strip containing only the column ch
 The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
 :::
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
 
@@ -53,9 +48,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 ## Custom Toolbar Content
 

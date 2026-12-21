@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useState, useCallback } from 'react';
 import { LiveDemo } from '../LiveDemo';
 
@@ -15,26 +16,23 @@ const initialData: Row[] = [
   { id: 'r4', revenue: 0, cost: 0, profit: 0 },
 ];
 
+const totalStyle = (row: Row): React.CSSProperties =>
+  row.id === 'r4'
+    ? { fontWeight: 700 }
+    : {};
+
 function Inner() {
   const { OGrid } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
   type ICellValueChangedEvent = import('@alaarab/ogrid-react-radix').ICellValueChangedEvent<Row>;
   type IColumnDef = import('@alaarab/ogrid-react-radix').IColumnDef<Row>;
-  type ISheetDef = import('@alaarab/ogrid-react').ISheetDef;
 
   const formulaColumns: IColumnDef[] = [
-    { columnId: 'revenue', name: 'Revenue', type: 'numeric', editable: true },
-    { columnId: 'cost', name: 'Cost', type: 'numeric', editable: true },
-    { columnId: 'profit', name: 'Profit', type: 'numeric', editable: true },
-  ];
-
-  const sheetDefs: ISheetDef[] = [
-    { id: 'sheet1', name: 'Sheet1' },
-    { id: 'sheet2', name: 'Sheet2' },
-    { id: 'sheet3', name: 'Sheet3' },
+    { columnId: 'revenue', name: 'Revenue', type: 'numeric', editable: true, cellStyle: totalStyle },
+    { columnId: 'cost', name: 'Cost', type: 'numeric', editable: true, cellStyle: totalStyle },
+    { columnId: 'profit', name: 'Profit', type: 'numeric', editable: true, cellStyle: totalStyle },
   ];
 
   const [data, setData] = useState<Row[]>(() => initialData.map((r) => ({ ...r })));
-  const [activeSheet, setActiveSheet] = useState('sheet1');
 
   const handleChange = useCallback((event: ICellValueChangedEvent) => {
     setData((prev) =>
@@ -53,16 +51,15 @@ function Inner() {
       formulas
       onCellValueChanged={handleChange}
       initialFormulas={[
-        { col: 2, row: 0, formula: '=A1+B1' },
-        { col: 2, row: 1, formula: '=A2+B2' },
-        { col: 2, row: 2, formula: '=A3+B3' },
+        { col: 2, row: 0, formula: '=A1-B1' },
+        { col: 2, row: 1, formula: '=A2-B2' },
+        { col: 2, row: 2, formula: '=A3-B3' },
         { col: 0, row: 3, formula: '=SUM(A1:A3)' },
         { col: 1, row: 3, formula: '=SUM(B1:B3)' },
         { col: 2, row: 3, formula: '=SUM(C1:C3)' },
       ]}
-      sheetDefs={sheetDefs}
-      activeSheet={activeSheet}
-      onSheetChange={setActiveSheet}
+      defaultSortModel={[]}
+      columnChooser={false}
       statusBar
     />
   );
@@ -70,7 +67,7 @@ function Inner() {
 
 export default function FormulasDemo() {
   return (
-    <LiveDemo height={380} title="Click a cell, then edit in the formula bar. Type =A1+B1 in C1 or =SUM(A1:A3) in A4.">
+    <LiveDemo height={380} title="Change A1 from 1,200 to 1,500 and watch Profit (C1) and the totals in row 4 update.">
       {() => <Inner />}
     </LiveDemo>
   );

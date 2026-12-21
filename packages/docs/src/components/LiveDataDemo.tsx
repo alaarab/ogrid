@@ -114,7 +114,7 @@ export default function LiveDataDemo() {
   }, []);
 
   const greenOrRed = useCallback((item: StockRow) => {
-    return { color: item.change >= 0 ? '#16a34a' : '#dc2626', fontWeight: 600, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties;
+    return { color: item.change >= 0 ? 'var(--ogrid-positive, #12663c)' : 'var(--ogrid-negative, #b4232b)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' } as React.CSSProperties;
   }, []);
 
   const priceStyle = useCallback((item: StockRow) => {

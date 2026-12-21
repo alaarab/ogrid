@@ -8,8 +8,6 @@ description: What is OGrid and why use it
 
 OGrid is a lightweight, open-source React data grid library that delivers spreadsheet-grade features without the enterprise paywall. It ships React UI implementations for Radix and Fluent UI, all powered by a shared TypeScript core.
 
-> **Note:** OGrid is React-first (Radix or Fluent). Angular, Vue, vanilla JS, and Material UI adapters were published earlier and remain on npm for existing installs, but are no longer actively developed.
-
 ## Why OGrid?
 
 Most production-grade React data grids fall into one of two camps: free but limited, or feature-rich but locked behind expensive licenses. OGrid bridges that gap.
@@ -20,6 +18,10 @@ Most production-grade React data grids fall into one of two camps: free but limi
 - **TypeScript-first.** Full strict-mode TypeScript with exported types for every prop, event, and API method.
 - **Lightweight.** The Radix package has no heavy framework dependency. Fluent uses `@fluentui/react-components` as a peer dependency.
 
+:::note[Older adapters]
+Angular, Vue, vanilla JS and Material UI adapters were published earlier and stay on npm for existing installs, but are no longer developed.
+:::
+
 ## Architecture
 
 OGrid is built on a **3-layer architecture**: a pure TypeScript core, a React adapter layer, and thin UI shells. No duplicated logic, no drift.
@@ -28,13 +30,13 @@ import { ArchitectureDiagram } from '@site/src/components/ArchitectureDiagram';
 
 <ArchitectureDiagram />
 
-### Core Layer  -  `@alaarab/ogrid-core`
+### Core
 
-Pure TypeScript with zero dependencies. Provides the type system (`IOGridProps`, `IColumnDef`, `IOGridApi`, `FilterValue`, etc.) and shared algorithms (`getCellValue`, `buildHeaderRows`, `parseValue`, `normalizeSelectionRange`, etc.) consumed by the React adapter.
+`@alaarab/ogrid-core` is pure TypeScript with zero dependencies. It provides the type system (`IOGridProps`, `IColumnDef`, `IOGridApi`, `FilterValue`, etc.) and shared algorithms (`getCellValue`, `buildHeaderRows`, `parseValue`, `normalizeSelectionRange`, etc.) consumed by the React adapter.
 
-### React Adapter  -  `@alaarab/ogrid-react`
+### React adapter
 
-Translates Core's algorithms into idiomatic React hooks.
+`@alaarab/ogrid-react` translates Core's algorithms into idiomatic React hooks.
 
 | Domain | Hooks |
 |---|---|
@@ -46,7 +48,7 @@ Translates Core's algorithms into idiomatic React hooks.
 | **Layout** | `useColumnResize` · `useSideBarState` · `useColumnChooserState` |
 | **Filtering** | `useColumnHeaderFilterState` · `useFilterOptions` |
 
-### UI Layer  -  Pick Your Design System
+### UI packages
 
 Each UI package is a thin shell (~1,500 lines) that calls the same core logic and renders into native components:
 
@@ -55,9 +57,9 @@ Each UI package is a thin shell (~1,500 lines) that calls the same core logic an
 | `@alaarab/ogrid-react-radix` | Radix primitives | Lightweight apps, custom design systems |
 | `@alaarab/ogrid-react-fluent` | Fluent UI v9 | Microsoft 365, SharePoint, Teams apps |
 
-Both packages export the same `OGrid` component with the same props. Switching design systems is a one-line import change  -  your column definitions, event handlers, data sources, and API calls stay identical.
+Both packages export the same `OGrid` component with the same props. Switching design systems is a one-line import change. Your column definitions, event handlers, data sources, and API calls stay identical.
 
-### Why This Matters
+### Why this matters
 
 - **Shared core, aligned behavior.** Most behavior is implemented once in core, with package-specific docs and tests calling out the remaining differences.
 - **Zero lock-in.** Migrate between React UI flavors without rewriting business logic.

@@ -4,8 +4,6 @@ title: Premium Inputs
 description: Optional premium cell editors with zero bundle impact when not installed
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 import PremiumInputsDemo from '@site/src/components/demos/PremiumInputsDemo';
 
@@ -17,17 +15,11 @@ OGrid's premium inputs are optional cell editor components distributed in a sepa
 
 ## Installation
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```bash
 npm install @alaarab/ogrid-react-inputs
 ```
 
 Works with any OGrid React UI package (Radix, Fluent).
-
-  </TabItem>
-</Tabs>
 
 All premium input packages depend only on `@alaarab/ogrid-core` and their framework peer dependency. They share calendar utilities via `@alaarab/ogrid-inputs` (headless, zero deps).
 
@@ -42,9 +34,6 @@ A full calendar-based date picker that renders as a popover cell editor. Feature
 - Auto-commit on date selection
 
 ### Usage
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -80,9 +69,6 @@ function App() {
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`
 :::
 
-  </TabItem>
-</Tabs>
-
 ## RatingEditor
 
 A star-based rating editor (1-5 stars) that renders as a popover cell editor. Features include:
@@ -94,9 +80,6 @@ A star-based rating editor (1-5 stars) that renders as a popover cell editor. Fe
 - Auto-commit on star click
 
 ### Usage
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { RatingEditor } from '@alaarab/ogrid-react-inputs';
@@ -113,9 +96,6 @@ const columns = [
 ];
 ```
 
-  </TabItem>
-</Tabs>
-
 ## ColorPickerEditor
 
 A color swatch grid with hex input that renders as a popover cell editor. Features include:
@@ -127,9 +107,6 @@ A color swatch grid with hex input that renders as a popover cell editor. Featur
 - Auto-commit on swatch click or hex input Enter
 
 ### Usage
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { ColorPickerEditor } from '@alaarab/ogrid-react-inputs';
@@ -146,9 +123,6 @@ const columns = [
 ];
 ```
 
-  </TabItem>
-</Tabs>
-
 ## SliderEditor
 
 A range slider for numeric values that renders as a popover cell editor. Features include:
@@ -160,9 +134,6 @@ A range slider for numeric values that renders as a popover cell editor. Feature
 - Auto-commit on drag end or input Enter
 
 ### Usage
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { SliderEditor } from '@alaarab/ogrid-react-inputs';
@@ -179,9 +150,6 @@ const columns = [
 ];
 ```
 
-  </TabItem>
-</Tabs>
-
 ## TagsEditor
 
 A multi-value tag/chip editor with suggestions that renders as a popover cell editor. Features include:
@@ -194,9 +162,6 @@ A multi-value tag/chip editor with suggestions that renders as a popover cell ed
 - Auto-commit on popover close
 
 ### Usage
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { TagsEditor } from '@alaarab/ogrid-react-inputs';
@@ -215,9 +180,6 @@ const columns = [
   },
 ];
 ```
-
-  </TabItem>
-</Tabs>
 
 ## Default vs Premium Editing
 

@@ -9,21 +9,19 @@ import TabItem from '@theme/TabItem';
 
 # Quick Start
 
-Here's a grid in 60 seconds — sorting, filtering, editing, pagination, and keyboard navigation, all working out of the box.
+Install OGrid and build an editable employee directory with sorting, filtering, pagination and keyboard navigation.
 
 ## Install
 
-Pick the React UI flavor that matches your design system:
-
 <Tabs groupId="react-ui">
-  <TabItem value="radix" label="React + Radix (Default)" default>
+  <TabItem value="radix" label="Radix (default)" default>
 
 ```bash
 npm install @alaarab/ogrid-react-radix
 ```
 
   </TabItem>
-  <TabItem value="fluent" label="React + Fluent UI">
+  <TabItem value="fluent" label="Fluent UI">
 
 ```bash
 npm install @alaarab/ogrid-react-fluent @fluentui/react-components
@@ -34,12 +32,11 @@ npm install @alaarab/ogrid-react-fluent @fluentui/react-components
 
 ## Your first grid
 
-This example renders an employee directory with sortable columns, a department filter, and an editable salary column. Copy it and it'll just work.
+<Tabs groupId="react-ui">
+  <TabItem value="radix" label="Radix (default)" default>
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
-```tsx
+```tsx title="App.tsx"
+import { useState } from 'react';
 import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-radix';
 
 interface Employee {
@@ -49,7 +46,7 @@ interface Employee {
   salary: number;
 }
 
-const data: Employee[] = [
+const initialData: Employee[] = [
   { id: 1, name: 'Alice Johnson', department: 'Engineering', salary: 95000 },
   { id: 2, name: 'Bob Smith', department: 'Marketing', salary: 72000 },
   { id: 3, name: 'Carol Williams', department: 'Engineering', salary: 110000 },
@@ -77,11 +74,19 @@ const columns: IColumnDef<Employee>[] = [
 ];
 
 export default function App() {
+  const [rows, setRows] = useState(initialData);
+
   return (
     <OGrid<Employee>
       columns={columns}
-      data={data}
+      data={rows}
       getRowId={(row) => row.id}
+      editable
+      onCellValueChanged={({ item, columnId, newValue }) =>
+        setRows((prev) =>
+          prev.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)),
+        )
+      }
       defaultPageSize={10}
       defaultSortBy="name"
       statusBar
@@ -91,19 +96,81 @@ export default function App() {
 }
 ```
 
-:::tip Switching UI libraries
-The `OGrid` component has identical props across all React UI packages. To switch, change one import:
+  </TabItem>
+  <TabItem value="fluent" label="Fluent UI">
 
-- **Radix** (lightweight, no peer deps): `from '@alaarab/ogrid-react-radix'`
-- **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
-:::
+```tsx title="App.tsx"
+import { useState } from 'react';
+import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-fluent';
+
+interface Employee {
+  id: number;
+  name: string;
+  department: string;
+  salary: number;
+}
+
+const initialData: Employee[] = [
+  { id: 1, name: 'Alice Johnson', department: 'Engineering', salary: 95000 },
+  { id: 2, name: 'Bob Smith', department: 'Marketing', salary: 72000 },
+  { id: 3, name: 'Carol Williams', department: 'Engineering', salary: 110000 },
+  { id: 4, name: 'David Brown', department: 'Sales', salary: 68000 },
+  { id: 5, name: 'Eva Martinez', department: 'Marketing', salary: 78000 },
+];
+
+const columns: IColumnDef<Employee>[] = [
+  { columnId: 'name', name: 'Name', sortable: true },
+  {
+    columnId: 'department',
+    name: 'Department',
+    sortable: true,
+    filterable: { type: 'multiSelect', options: ['Engineering', 'Marketing', 'Sales'] },
+  },
+  {
+    columnId: 'salary',
+    name: 'Salary',
+    type: 'numeric',
+    sortable: true,
+    editable: true,
+    valueFormatter: (value) =>
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value as number),
+  },
+];
+
+export default function App() {
+  const [rows, setRows] = useState(initialData);
+
+  return (
+    <FluentProvider theme={webLightTheme}>
+      <OGrid<Employee>
+        columns={columns}
+        data={rows}
+        getRowId={(row) => row.id}
+        editable
+        onCellValueChanged={({ item, columnId, newValue }) =>
+          setRows((prev) =>
+            prev.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)),
+          )
+        }
+        defaultPageSize={10}
+        defaultSortBy="name"
+        statusBar
+        aria-label="Employee directory"
+      />
+    </FluentProvider>
+  );
+}
+```
 
   </TabItem>
 </Tabs>
 
+Both packages take the same props, so switching later only changes the import (and, for Fluent UI, the `FluentProvider` wrapper).
+
 ## What you get for free
 
-Paste those ~40 lines and you have:
+Paste that in and you have:
 
 - **Sorting** — click any column header, ascending/descending, shift-click for multi-sort
 - **Filtering** — the Department column gets a multi-select dropdown filter
@@ -123,9 +190,6 @@ Paste those ~40 lines and you have:
 
 Need to interact with the grid from outside? Use the API:
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { useRef } from 'react';
 import { OGrid, type IOGridApi } from '@alaarab/ogrid-react-radix';
@@ -143,9 +207,6 @@ function App() {
   );
 }
 ```
-
-  </TabItem>
-</Tabs>
 
 ## What's next?
 

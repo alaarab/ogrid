@@ -178,7 +178,7 @@ const config: Config = {
       ],
     },
     footer: {
-      style: 'dark',
+      style: 'light',
       links: [
         {
           title: 'Docs',
@@ -197,7 +197,7 @@ const config: Config = {
           ],
         },
         {
-          title: 'More',
+          title: 'Project',
           items: [
             { label: 'GitHub', href: 'https://github.com/alaarab/ogrid' },
             { label: 'Changelog', href: 'https://github.com/alaarab/ogrid/blob/main/CHANGELOG.md' },
@@ -207,7 +207,20 @@ const config: Config = {
       copyright: `Copyright ${new Date().getFullYear()} Ala Arab. MIT License.`,
     },
     prism: {
-      theme: prismThemes.github,
+      theme: {
+        ...prismThemes.oneLight,
+        // oneLight's token colors sit below 4.5:1 on its background; darken them.
+        styles: [
+          ...prismThemes.oneLight.styles,
+          { types: ['comment', 'prolog', 'cdata'], style: { color: '#626c76', fontStyle: 'italic' } },
+          { types: ['string', 'char', 'attr-value', 'template-string'], style: { color: '#246b40' } },
+          { types: ['property', 'tag', 'symbol', 'deleted', 'attr-name'], style: { color: '#a33335' } },
+          { types: ['function', 'operator', 'url', 'entity'], style: { color: '#2457a7' } },
+          { types: ['number', 'boolean', 'constant', 'class-name', 'builtin'], style: { color: '#885300' } },
+          { types: ['keyword', 'atrule'], style: { color: '#8a2ba8' } },
+          { types: ['punctuation'], style: { color: '#454c56' } },
+        ],
+      },
       darkTheme: prismThemes.vsDark,
       additionalLanguages: ['bash', 'json'],
     },

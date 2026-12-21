@@ -23,7 +23,6 @@
 
   --ifm-background-color: #ffffff;
   --ifm-background-surface-color: #f8fafb;
-  --ifm-footer-background-color: #1a1a2e;
 
   --ogrid-accent: #217346;
   --ogrid-accent-bright: #3ab876;
@@ -31,6 +30,21 @@
   --ogrid-surface-glass: rgba(255, 255, 255, 0.7);
   --ogrid-border-glass: rgba(0, 0, 0, 0.08);
   --ogrid-hero-bg: #f0fdf4;
+
+  /* Semantic site colors (homepage + docs chrome) */
+  --ogrid-text-strong: #161b19;
+  --ogrid-text-secondary: #4d5862;
+  --ogrid-accent-text: #176b43;
+  --ogrid-accent-solid: #1d6b41;
+  --ogrid-accent-solid-hover: #175935;
+  --ogrid-accent-solid-fg: #ffffff;
+  --ogrid-accent-soft: rgba(33, 115, 70, 0.1);
+  --ogrid-accent-border: rgba(33, 115, 70, 0.35);
+  --ogrid-border-control: #d5dbd8;
+  --ogrid-hero-tint: rgba(33, 115, 70, 0.08);
+  --ogrid-demo-shadow: 0 1px 2px rgba(16, 24, 20, 0.06), 0 12px 32px -12px rgba(16, 24, 20, 0.18);
+  --ogrid-positive: #12663c;
+  --ogrid-negative: #b4232b;
 
   /* OGrid Component Theme — Light */
   --ogrid-bg: #ffffff;
@@ -79,7 +93,6 @@
   --ifm-background-color: #0a0a0f;
   --ifm-background-surface-color: #111118;
   --ifm-navbar-background-color: rgba(10, 10, 15, 0.8);
-  --ifm-footer-background-color: #06060a;
 
   --ogrid-accent: #3ab876;
   --ogrid-accent-bright: #4ec484;
@@ -87,6 +100,21 @@
   --ogrid-surface-glass: rgba(255, 255, 255, 0.03);
   --ogrid-border-glass: rgba(255, 255, 255, 0.08);
   --ogrid-hero-bg: #0a0a0f;
+
+  /* Semantic site colors (homepage + docs chrome) */
+  --ogrid-text-strong: #e9eeeb;
+  --ogrid-text-secondary: #a9b4ba;
+  --ogrid-accent-text: #5fd39b;
+  --ogrid-accent-solid: #2f9e63;
+  --ogrid-accent-solid-hover: #38b373;
+  --ogrid-accent-solid-fg: #06110b;
+  --ogrid-accent-soft: rgba(58, 184, 118, 0.14);
+  --ogrid-accent-border: rgba(58, 184, 118, 0.4);
+  --ogrid-border-control: #2f363b;
+  --ogrid-hero-tint: rgba(58, 184, 118, 0.07);
+  --ogrid-demo-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+  --ogrid-positive: #65d99e;
+  --ogrid-negative: #ff8585;
 
   /* OGrid Component Theme — Dark */
   --ogrid-bg: #111118;
@@ -169,7 +197,27 @@ body {
   font-size: 0.875rem;
   border-radius: 6px;
   transition: background-color 0.15s, color 0.15s;
-  font-weight: 500;
+  font-weight: 400;
+}
+
+.menu__list-item-collapsible .menu__link--sublist,
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
+  font-weight: 600;
+}
+
+.theme-doc-sidebar-item-category-level-1 + .theme-doc-sidebar-item-category-level-1 {
+  margin-top: 0.5rem;
+}
+
+/* Right-hand table of contents */
+.table-of-contents__link {
+  font-size: 0.8125rem;
+  color: var(--ogrid-text-secondary);
+}
+
+.table-of-contents__link--active {
+  color: var(--ogrid-accent-text);
+  font-weight: 600;
 }
 
 .menu__link--active:not(.menu__link--sublist) {
@@ -201,33 +249,63 @@ code {
 }
 
 /* ── Doc Content ── */
-article h1 {
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1.1;
-}
-
-article h2 {
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  margin-top: 2.5rem;
-}
-
-article h3 {
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-article p {
+.theme-doc-markdown {
+  font-size: 1rem;
   line-height: 1.7;
+
+  h1 {
+    font-size: clamp(2rem, 3vw, 2.625rem);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+  }
+
+  h2 {
+    font-size: 1.625rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    margin-top: 2.5rem;
+    margin-bottom: 0.875rem;
+  }
+
+  h3 {
+    font-size: 1.25rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    margin-top: 1.75rem;
+  }
+
+  /* Readable measure for prose; code, tables and demos keep full width. */
+  > p,
+  > ul,
+  > ol,
+  > blockquote {
+    max-width: 72ch;
+  }
+
+  blockquote {
+    color: var(--ogrid-text-secondary);
+    border-left-color: var(--ogrid-border-control);
+  }
 }
 
-/* ── Tables (Docusaurus markdown tables only — not OGrid grids) ── */
-.markdown table,
+@media (min-width: 997px) {
+  .theme-doc-markdown,
+  article .pagination-nav {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+}
+
+/* ── Tables (Docusaurus markdown tables only — not OGrid grids) ──
+   OGrid tables always carry a class, so `table:not([class])` never reaches
+   a live demo grid. Do not widen this to `.markdown table`. */
 table:not([class]) {
   display: table;
   width: 100%;
   font-size: 0.9rem;
+  border-collapse: collapse;
 
   /* Narrow screens: fall back to Infima's scrollable-block table so wide
      tables scroll inside the page instead of forcing horizontal overflow. */
@@ -236,19 +314,41 @@ table:not([class]) {
     overflow-x: auto;
     width: 100%;
   }
-}
 
-.markdown table:not([class]) th,
-table:not([class]) th {
-  font-weight: 600;
-  text-transform: uppercase;
-  font-size: 0.75rem;
-  letter-spacing: 0.05em;
-}
+  tr {
+    background: none;
+    border-top: 0;
+  }
 
-[data-theme='dark'] table:not([class]) {
-  tr:nth-child(2n) {
-    background: rgba(255, 255, 255, 0.02);
+  th,
+  td {
+    text-align: left;
+    vertical-align: top;
+    padding: 0.7rem 0.875rem;
+    border: 0;
+    border-bottom: 1px solid var(--ogrid-border-glass);
+  }
+
+  th {
+    font-size: 0.8125rem;
+    font-weight: 650;
+    color: var(--ogrid-text-strong);
+    background: var(--ifm-background-surface-color);
+    border-bottom-color: var(--ogrid-border-control);
+    white-space: nowrap;
+  }
+
+  td code {
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  /* Prop / option names never break mid-identifier. */
+  td:first-child code {
+    font-weight: 600;
+    color: var(--ogrid-text-strong);
+    white-space: nowrap;
   }
 }
 
@@ -270,11 +370,13 @@ table[class*='__dataTable'] {
 
 /* ── Footer ── */
 .footer {
+  background: var(--ifm-background-surface-color);
   border-top: 1px solid var(--ogrid-border-glass);
+  padding: 3rem 1.5rem 2rem;
 }
 
 .footer__links {
-  max-width: 960px;
+  max-width: 1104px;
   margin: 0 auto;
 }
 
@@ -283,22 +385,40 @@ table[class*='__dataTable'] {
 }
 
 .footer__title {
-  font-weight: 700;
-  text-transform: uppercase;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
+  font-weight: 650;
+  font-size: 0.8125rem;
+  color: var(--ogrid-text-strong);
+}
+
+.footer__link-item {
+  font-size: 0.9rem;
+  color: var(--ogrid-text-secondary);
+
+  &:hover {
+    color: var(--ogrid-accent-text);
+  }
 }
 
 .footer__bottom {
+  max-width: 1104px;
+  margin: 1.5rem auto 0;
+  padding-top: 1rem;
   border-top: 1px solid var(--ogrid-border-glass);
-  margin-top: 2rem;
-  padding-top: 1.25rem;
   text-align: center;
-  opacity: 0.4;
-  font-family: var(--ifm-font-family-base);
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  color: var(--ogrid-text-secondary);
+}
+
+@media (max-width: 600px) {
+  .footer__links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+
+  .footer__col {
+    margin-bottom: 0;
+  }
 }
 
 /* ── Tabs (Framework Tabs) ── */
@@ -313,9 +433,16 @@ table[class*='__dataTable'] {
 }
 
 /* ── Admonitions ── */
-.admonition {
-  border-radius: 10px;
-  border-left-width: 4px;
+.admonition,
+.theme-admonition {
+  border-radius: 8px;
+  border-left-width: 3px;
+  box-shadow: none;
+  font-size: 0.95rem;
+}
+
+[data-theme='dark'] .theme-admonition {
+  background-color: rgba(255, 255, 255, 0.03);
 }
 
 /* ── Hide default hero for landing ── */

@@ -19,7 +19,7 @@ const headerStyle: React.CSSProperties = {
 const titleStyle: React.CSSProperties = {
   fontSize: '0.8rem',
   fontWeight: 600,
-  color: 'var(--ifm-color-emphasis-600)',
+  color: 'var(--ogrid-text-secondary)',
 };
 
 const HEADER_HEIGHT = 34;

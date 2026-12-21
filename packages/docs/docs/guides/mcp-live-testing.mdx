@@ -3,8 +3,6 @@ title: MCP Live Testing Bridge
 description: Connect your editor (Claude Code, Cursor, etc.) to a running OGrid instance for real-time testing and inspection.
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # MCP Live Testing Bridge
 
@@ -44,9 +42,6 @@ claude mcp add ogrid -- npx -y @alaarab/ogrid-mcp --bridge
 
 ### 2. Connect your dev app
 
-<Tabs groupId="framework">
-<TabItem value="react" label="React">
-
 ```tsx
 import { useEffect, useRef } from 'react';
 import { OGrid, type IOGridApi } from '@alaarab/ogrid-react-radix';
@@ -79,9 +74,6 @@ export function MyGrid() {
   return <OGrid ref={apiRef} data={data} columns={columns} />;
 }
 ```
-
-</TabItem>
-</Tabs>
 
 ---
 

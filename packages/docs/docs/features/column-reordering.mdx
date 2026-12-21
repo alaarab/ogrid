@@ -5,8 +5,6 @@ description: Rearrange columns by dragging their headers to a new position
 ---
 
 import ColumnReorderingDemo from '@site/src/components/demos/ColumnReorderingDemo';
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
 # Column Reordering
 
@@ -21,9 +19,6 @@ The demo above uses Radix UI for styling. To see this feature with the Fluent UI
 :::
 
 ## Quick Example
-
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -66,9 +61,6 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Radix** (lightweight, default): `from '@alaarab/ogrid-react-radix'`
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
-
-  </TabItem>
-</Tabs>
 
 Drag any column header to rearrange it. A vertical indicator line shows where the column will be placed.
 
@@ -117,9 +109,6 @@ Columns missing from a saved order (for example, columns added in a later releas
 
 ### Controlled Column Order
 
-<Tabs groupId="framework">
-  <TabItem value="react" label="React" default>
-
 ```tsx
 import { useState } from 'react';
 import { OGrid } from '@alaarab/ogrid-react-radix';
@@ -142,9 +131,6 @@ function App() {
   );
 }
 ```
-
-  </TabItem>
-</Tabs>
 
 ### With Pinned Columns
 

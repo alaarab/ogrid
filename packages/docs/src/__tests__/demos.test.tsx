@@ -18,9 +18,13 @@ beforeAll(() => {
 });
 afterAll(() => { stylesheet.remove(); document.body.style.fontFamily = ''; });
 
-test('the formulas demo sorts Revenue by its computed total', async () => {
+test('the formulas demo starts in sheet order and sorts Revenue by its computed total', async () => {
   const { container } = render(<FormulasDemo />);
   const revenues = () => Array.from(container.querySelectorAll('tbody td[data-column-id="revenue"]')).map(cell => cell.textContent);
+  const profits = () => Array.from(container.querySelectorAll('tbody td[data-column-id="profit"]')).map(cell => cell.textContent);
+  await waitFor(() => expect(revenues()).toEqual(['1200', '3400', '2100', '6700']));
+  expect(profits()).toEqual(['400', '1900', '1200', '3500']);
+  fireEvent.click(container.querySelector('th[data-column-id="revenue"] [data-header-label]')!);
   await waitFor(() => expect(revenues()).toEqual(['1200', '2100', '3400', '6700']));
   expect(container.querySelector('th[data-column-id="revenue"]')).toHaveAttribute('aria-sort', 'ascending');
 });
