@@ -124,6 +124,9 @@
   border-spacing: 0;
   box-sizing: border-box;
   table-layout: auto;
+  // Pin table layout: page styles such as Docusaurus/Infima set
+  // `table { display: block }`, and a block with height: 1px collapses to 1px.
+  display: table;
   // With body cells at height: 100%, a 1px table height lets cell content use
   // height: 100% in every browser. The table still grows to fit its rows.
   height: 1px;
