@@ -4,6 +4,8 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+## [2.21.4] - 2026-12-22
+
 ### Fixed
 
 - The grid no longer collapses to an empty box on pages whose CSS sets `table { display: block }` (for example Docusaurus/Infima). This regressed in 2.21.3 and hid the grid on the docs homepage.
