@@ -49,18 +49,18 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '516 kB',
-    ignore: ['@alaarab/ogrid-core/formula/assist', './streamingReader.js', './DataValidationDialog-*.js'],
+    limit: '325 kB',
+    ignore: ['@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
-    name: 'react-xlsx streaming reader (lazy)',
-    path: 'packages/react-xlsx/dist/esm/streamingReader.js',
-    limit: '14 kB',
+    name: 'react-xlsx workbook engine only',
+    path: 'packages/react-xlsx/dist/esm/workbook.js',
+    limit: '59.5 kB',
   },
   {
     name: 'react-xlsx-browser',
     path: 'packages/react-xlsx-browser/dist/ogrid-xlsx.js',
-    limit: '517.5 kB',
+    limit: '323.5 kB',
     ignore: ['./DataValidationDialog-*.js'],
   },
   {

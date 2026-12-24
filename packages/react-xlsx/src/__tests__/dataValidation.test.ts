@@ -5,10 +5,13 @@ import { createDataValidator } from '@alaarab/ogrid-core';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { readDataValidations, validationSourceResolver } from '../dataValidation';
 import type { IDataValidationRule } from '@alaarab/ogrid-core';
-import { sheetToGridData, workbookFromBlob, type SheetRow } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData, type SheetRow } from '../sheetMapper';
+import { readXlsx, Workbook, type Worksheet, writeXlsx } from '../workbook';
 import { diskRoundTrip } from './fixtures/xlsxFile';
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
-  const out = new ExcelJS.Workbook(); await out.xlsx.load(await wb.xlsx.writeBuffer()); return out;
+/** A file made by ExcelJS as this package reads it, or a workbook saved and read again. */
+async function reload(wb: ExcelJS.Workbook | Workbook): Promise<Workbook> {
+  return readXlsx(wb instanceof Workbook ? writeXlsx(wb) : await wb.xlsx.writeBuffer() as ArrayBuffer);
 }
 function source() {
   const wb = new ExcelJS.Workbook(), sheet = wb.addWorksheet('Data');
@@ -29,14 +32,14 @@ function source() {
   return wb;
 }
 describe('XLSX data validation', () => {
-  it('imports every ExcelJS validation type, bounds, messages and per-cell targets from a real file', async () => {
+  it('imports every validation type, bounds, messages and per-cell targets from a real file', async () => {
     const wb = await reload(source()), doc = new XlsxWorkbookDocument(wb), state = doc.sheet('Data');
     expect(state?.dataValidations.map((r) => r.type).sort()).toEqual(['custom', 'date', 'decimal', 'list', 'list', 'list', 'textLength', 'time', 'whole']);
     expect(state?.dataValidations.find((r) => r.type === 'whole')).toMatchObject({ columnIds: ['A'], rows: { start: 0, end: 0 }, value: 1, value2: 10, allowBlank: true, inputMessage: { title: 'Count', text: '1 to 10', show: true }, errorAlert: { style: 'stop', title: 'Count', message: 'Bad count', show: true } });
     expect(state?.dataValidations.find((r) => r.type === 'custom')).toMatchObject({ formula: '=G1<=A1' });
     expect(state?.dataValidations.find((r) => r.type === 'date')).toMatchObject({ value: 46023, value2: 46387 });
     expect(state?.columns[5]?.cellEditor).toBeUndefined();
-    const resolve = validationSourceResolver(wb.getWorksheet('Data') as ExcelJS.Worksheet, doc.sheetAccessors(), 1);
+    const resolve = validationSourceResolver(wb.getWorksheet('Data') as Worksheet, doc.sheetAccessors(), 1);
     expect(resolve('$H$2:$H$3')).toEqual(['Open', 'Closed']); expect(resolve('Statuses')).toEqual(['Open', 'Closed']);
     expect(resolve('OFFSET($H$2,0,0,2,1)')).toEqual(['Open', 'Closed']);
     expect(resolve('OFFSET($H$2,0,0,ROW()-1,1)', { col: 5, row: 0 }, { col: 5, row: 1 })).toEqual(['Open', 'Closed']);
@@ -47,15 +50,15 @@ describe('XLSX data validation', () => {
   it('exports untouched original rules and every edited type, then imports the saved file', async () => {
     const doc = new XlsxWorkbookDocument(await reload(source()));
     const initial = doc.sheet('Data')?.dataValidations ?? [];
-    const out1 = await reload(await doc.toWorkbook());
+    const out1 = await reload(doc.toWorkbook());
     expect(out1.getWorksheet('Data')?.getCell('A2').dataValidation).toMatchObject({ type: 'whole', prompt: '1 to 10' });
     const edited = initial.map((r) => ({ ...r, errorAlert: { style: 'stop' as const, title: 'Edited', message: 'Use an allowed value.' } }));
     doc.setDataValidations('Data', edited);
-    const out = await reload(await doc.toWorkbook()), ws = out.getWorksheet('Data') as ExcelJS.Worksheet;
+    const out = await reload(doc.toWorkbook()), ws = out.getWorksheet('Data') as Worksheet;
     expect(ws.getCell('G2').dataValidation).toMatchObject({ type: 'custom', formulae: ['G2<=A2'], errorTitle: 'Edited' });
-    expect(ws.getCell('D2').dataValidation).toMatchObject({ type: 'time', formulae: ['0.75'] });
+    expect(ws.getCell('D2').dataValidation).toMatchObject({ type: 'time', formulae: [0.75] });
     const imported = readDataValidations(ws, { headerPromoted: true, rowCount: 3, columnCount: 8 });
-    for (const [address, formulae] of Object.entries({ A2: [1, 10], B2: [0.1], C2: [new Date('2026-01-01'), new Date('2026-12-31')], D2: ['0.75'], E2: [5, 10], F2: ['"Open,Closed"'], F3: ['$H$2:$H$3'], F4: ['Statuses'], G2: ['G2<=A2'] })) {
+    for (const [address, formulae] of Object.entries({ A2: [1, 10], B2: [0.1], C2: [new Date('2026-01-01'), new Date('2026-12-31')], D2: [0.75], E2: [5, 10], F2: ['"Open,Closed"'], F3: ['$H$2:$H$3'], F4: ['Statuses'], G2: ['G2<=A2'] })) {
       expect(ws.getCell(address).dataValidation.formulae).toEqual(formulae);
     }
     expect(imported.every((r) => r.errorAlert?.title === 'Edited')).toBe(true);
@@ -68,7 +71,7 @@ describe('XLSX data validation', () => {
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'header', maxRows: 3 });
     const added: IDataValidationRule<SheetRow>[] = [{ type: 'whole', columnIds: ['A', 'B'], rows: { start: 0, end: 1 }, operator: 'greaterThanOrEqual', value: 5, allowBlank: false, errorAlert: { style: 'warning', message: 'Try five.' } }];
     doc.setDataValidations('Data', added); await Promise.resolve();
-    let out = (await reload(await doc.toWorkbook())).getWorksheet('Data') as ExcelJS.Worksheet;
+    let out = (await reload(doc.toWorkbook())).getWorksheet('Data') as Worksheet;
     expect(out.getCell('A2').dataValidation).toMatchObject({ type: 'whole', formulae: [5], errorStyle: 'warning' });
     expect(out.getCell('B3').dataValidation).toMatchObject({ type: 'whole', formulae: [5] });
     expect(out.getCell('F2').dataValidation?.type).toBeUndefined();
@@ -77,7 +80,7 @@ describe('XLSX data validation', () => {
     doc.undo('Data'); expect(doc.sheet('Data')?.dataValidations.some((r) => r.type === 'list')).toBe(true);
     doc.redo('Data'); expect(doc.sheet('Data')?.dataValidations).toEqual(added);
     doc.setDataValidations('Data', []); await Promise.resolve();
-    out = (await reload(await doc.toWorkbook())).getWorksheet('Data') as ExcelJS.Worksheet;
+    out = (await reload(doc.toWorkbook())).getWorksheet('Data') as Worksheet;
     expect(out.getCell('A2').dataValidation?.type).toBeUndefined();
     expect(out.getCell('A8').dataValidation?.type).toBe('list');
   });
@@ -85,7 +88,7 @@ describe('XLSX data validation', () => {
     const wb = source(), ws = wb.getWorksheet('Data') as ExcelJS.Worksheet;
     ws.getCell('A2').dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0] };
     ws.getCell('A3').dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0] };
-    const mapped = readDataValidations((await reload(wb)).getWorksheet('Data') as ExcelJS.Worksheet, { headerPromoted: true, rowCount: 3, columnCount: 8 });
+    const mapped = readDataValidations((await reload(wb)).getWorksheet('Data') as Worksheet, { headerPromoted: true, rowCount: 3, columnCount: 8 });
     expect(mapped.find((r) => r.type === 'whole')).toMatchObject({ rows: { start: 0, end: 1 }, columnIds: ['A'] });
     expect(mapped.filter((r) => r.type === 'list').map((r) => r.rows)).toEqual([{ start: 0, end: 0 }, { start: 1, end: 1 }, { start: 2, end: 2 }]);
   });
@@ -96,13 +99,13 @@ describe('XLSX data validation', () => {
     const initial = doc.sheet('Data')?.dataValidations ?? [];
     expect(initial.find((r) => r.type === 'custom' && r.rows?.start === 1)).toMatchObject({ formula: "=AND(G2<=A2,LEN('Data'!$H$1)>0)" });
     doc.setDataValidations('Data', initial.map((r) => ({ ...r, allowBlank: true })));
-    const out = (await reload(await doc.toWorkbook())).getWorksheet('Data') as ExcelJS.Worksheet;
+    const out = (await reload(doc.toWorkbook())).getWorksheet('Data') as Worksheet;
     expect(out.getCell('G3').dataValidation).toMatchObject({ type: 'custom', formulae: ["AND(G3<=A3,LEN('Data'!$H$1)>0)"], allowBlank: true });
   });
   it('exports row predicates as only the currently matching cells', async () => {
     const doc = new XlsxWorkbookDocument(await reload(source()));
     doc.setDataValidations('Data', [{ type: 'list', columnIds: ['F'], values: ['Open', 'Closed'], rowFilter: (row) => row.A === 3 }]);
-    const out = (await reload(await doc.toWorkbook())).getWorksheet('Data') as ExcelJS.Worksheet;
+    const out = (await reload(doc.toWorkbook())).getWorksheet('Data') as Worksheet;
     expect(out.getCell('F2').dataValidation?.type).toBeUndefined();
     expect(out.getCell('F3').dataValidation).toMatchObject({ type: 'list', formulae: ['"Open,Closed"'] });
     expect(out.getCell('F4').dataValidation?.type).toBeUndefined();
@@ -110,7 +113,7 @@ describe('XLSX data validation', () => {
   it('exports list references relative to the original rule anchor for each column', async () => {
     const doc = new XlsxWorkbookDocument(await reload(source()));
     doc.setDataValidations('Data', [{ type: 'list', columnIds: ['F', 'G'], rows: { start: 1, end: 2 }, source: '=H2:H3', anchor: { columnId: 'F', row: 0 } }]);
-    const out = (await reload(await doc.toWorkbook())).getWorksheet('Data') as ExcelJS.Worksheet;
+    const out = (await reload(doc.toWorkbook())).getWorksheet('Data') as Worksheet;
     expect(out.getCell('F3').dataValidation).toMatchObject({ type: 'list', formulae: ['H3:H4'] });
     expect(out.getCell('G3').dataValidation).toMatchObject({ type: 'list', formulae: ['I3:I4'] });
   });
@@ -250,22 +253,20 @@ describe('validation review regressions', () => {
     out = await saved(doc);
     expect(out.workbook.getWorksheet('Data')!.getCell('A2').dataValidation.formulae).toEqual(['A2>0']);
   });
-  it('keeps legacy mapper dropdowns and exposes per-cell validation rules', async () => {
+  it('exposes the rules of a sheet mapped without a document', async () => {
     const original = source(), sheet = original.getWorksheet('Data')!;
     for (let row = 2; row <= 4; row++) {
       sheet.getCell(`F${row}`).value = null;
       sheet.getCell(`F${row}`).dataValidation = { type: 'list', formulae: ['"Open,Closed"'] };
     }
     const ws = (await reload(original)).getWorksheet('Data')!, data = sheetToGridData(ws);
-    expect(data.columns[5]).toMatchObject({ cellEditor: 'select', cellEditorParams: { values: ['Open', 'Closed'] } });
-    expect(data.formatting.listValidations.F).toEqual(['Open', 'Closed']);
     expect(data.dataValidations).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'list', columnIds: ['F'], rows: { start: 0, end: 2 }, values: ['Open', 'Closed'] })]));
   });
 });
 
 describe('files written by Excel', () => {
   /** A one-rule sheet whose XML is rewritten the way Excel saves it. */
-  async function excelFile(edit: (xml: string) => string): Promise<ExcelJS.Workbook> {
+  async function excelFile(edit: (xml: string) => string): Promise<Workbook> {
     const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
     ws.addRows([['Status'], ['Open']]);
     ws.getCell('A2').dataValidation = { type: 'list', formulae: ['"Open,Closed"'] };
@@ -282,7 +283,9 @@ describe('files written by Excel', () => {
       .replace('<worksheet ', `<worksheet ${REVISION} `)
       .replace('<dataValidation type="list"', '<dataValidation xr:uid="{7B1C5C0E-0000-4000-8000-000000000001}" type="list"'));
     const out = await saved(new XlsxWorkbookDocument(input));
-    expect(out.xml).not.toContain('xr:uid');
+    // The file is only readable if the prefix is still declared.
+    expect(out.xml).toContain(REVISION);
+    expect(out.xml).toContain('xr:uid');
     expect(out.workbook.getWorksheet('Data')!.getCell('A2').dataValidation).toMatchObject({ type: 'list', formulae: ['"Open,Closed"'] });
   });
 
@@ -294,7 +297,7 @@ describe('files written by Excel', () => {
   });
 
   it('one rule over many rows stays one rule', async () => {
-    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
+    const wb = new Workbook(), ws = wb.addWorksheet('Data');
     ws.addRows(Array.from({ length: 25 }, (_, i) => [i, i]));
     for (let row = 2; row <= 25; row++) {
       for (const column of ['A', 'B']) ws.getCell(`${column}${row}`).dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0], allowBlank: true };

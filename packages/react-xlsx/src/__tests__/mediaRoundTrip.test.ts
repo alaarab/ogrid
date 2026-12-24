@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { SaxesParser } from 'saxes';
-import { workbookFromBlob } from '../sheetMapper';
-import { xlsxBlobFromWorkbook } from '../exportToXlsx';
+import { workbookFromBlob } from '../loadWorkbook';
+import { saveXlsx, type Workbook } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { mediaWorkbookBlob, PNG } from './fixtures/mediaWorkbook';
 
@@ -81,7 +81,7 @@ async function assertValidPackage(zip: JSZip) {
 }
 
 describe('XLSX images, charts and pivots', () => {
-  async function roundTrips(blob: Blob, inspect: (zip: JSZip, workbook: ExcelJS.Workbook) => Promise<void>) {
+  async function roundTrips(blob: Blob, inspect: (zip: JSZip, workbook: Workbook) => Promise<void>) {
     const directory = await mkdtemp(join(tmpdir(), 'ogrid-media-'));
     try {
       for (let i = 0; i < 2; i++) {
@@ -107,7 +107,8 @@ describe('XLSX images, charts and pivots', () => {
   test('external pivot refresh connections and their dependency graph survive saved-file round trips', async () => {
     await roundTrips(await mediaWorkbookBlob({ externalConnection: true }), async (zip) => {
       const cache = await part(zip, 'xl/pivotCache/pivotCacheDefinition1.xml');
-      expect(cache.documentElement.getAttribute('refreshOnLoad')).toBe('1');
+      // The edited cells aren't its source, and a refresh would query the database.
+      expect(cache.documentElement.getAttribute('refreshOnLoad')).toBe('0');
       const source = nodes(cache, 'cacheSource')[0]!;
       const relationship = nodes(await part(zip, 'xl/_rels/workbook.xml.rels'), 'Relationship').find((r) => r.getAttribute('Type')?.endsWith('/connections'));
       expect(relationship).toBeDefined();
@@ -200,7 +201,7 @@ describe('XLSX images, charts and pivots', () => {
     // A new image must coexist with original chart anchors in the drawing.
     wb.getWorksheet('Charts')!.addImage(wb.addImage({ base64: PNG, extension: 'png' }), { tl: { col: 3, row: 1 }, ext: { width: 30, height: 40 } });
     const doc = new XlsxWorkbookDocument(wb);
-    const once = await xlsxBlobFromWorkbook(await doc.toWorkbook());
+    const once = await saveXlsx(await doc.toWorkbook());
     const reopened = await workbookFromBlob(once);
     const second = await new XlsxWorkbookDocument(reopened).toBlob();
     const zip = await JSZip.loadAsync(await second.arrayBuffer());
@@ -210,7 +211,7 @@ describe('XLSX images, charts and pivots', () => {
     expect(Object.keys(zip.files).filter((p) => /^xl\/pivotTables\/[^/]+\.xml$/.test(p))).toHaveLength(1);
   });
 
-  test('structure edits and undo preserve media parts at their documented original anchors and ranges', async () => {
+  test('images, charts and pivots follow structure edits, and come back with undo', async () => {
     const wb = await workbookFromBlob(await mediaWorkbookBlob());
     const doc = new XlsxWorkbookDocument(wb);
     doc.insertRows('Sales', 0);
@@ -221,15 +222,20 @@ describe('XLSX images, charts and pivots', () => {
     const out = await workbookFromBlob(blob);
     expect(out.getWorksheet('Sales')!.getCell('C3').value).toBe(10);
     const image = out.getWorksheet('Sales')!.getImages()[0]!;
-    expect(image.range.tl.nativeCol).toBe(0);
-    expect(image.range.tl.nativeRow).toBe(1);
-    expect(Buffer.from(out.getImage(Number(image.imageId)).buffer!).toString('base64')).toBe(PNG);
-    expect(nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$A$2:$A$4', 'Sales!$B$2:$B$4']);
-    expect(nodes(await part(zip, 'xl/pivotTables/pivotTable1.xml'), 'location')[0]!.getAttribute('ref')).toBe('D8:E11');
+    // It was over A2 to B4, and starts a quarter into its first cell.
+    expect(Math.floor(image.range.tl.col)).toBe(1);
+    expect(Math.floor(image.range.tl.row)).toBe(2);
+    expect(Buffer.from(out.getImage(image.imageId)!.buffer!).toString('base64')).toBe(PNG);
+    expect(nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$B$3:$B$5', 'Sales!$C$3:$C$5']);
+    expect(nodes(await part(zip, 'xl/pivotTables/pivotTable1.xml'), 'location')[0]!.getAttribute('ref')).toBe('E9:F12');
+    expect(nodes(await part(zip, 'xl/pivotCache/pivotCacheDefinition1.xml'), 'worksheetSource')[0]!.getAttribute('ref')).toBe('B1:C5');
     doc.undo('Sales');
     doc.undo('Sales');
     const restoredBlob = await doc.toBlob();
-    await assertValidPackage(await JSZip.loadAsync(await restoredBlob.arrayBuffer()));
+    const restored = await JSZip.loadAsync(await restoredBlob.arrayBuffer());
+    await assertValidPackage(restored);
+    expect(nodes(await part(restored, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$A$2:$A$4', 'Sales!$B$2:$B$4']);
+    expect(nodes(await part(restored, 'xl/pivotTables/pivotTable1.xml'), 'location')[0]!.getAttribute('ref')).toBe('D8:E11');
     expect((await workbookFromBlob(restoredBlob)).getWorksheet('Sales')!.getCell('B2').value).toBe(10);
   });
 });

@@ -1,7 +1,7 @@
 // Reading and writing data validation. Rules that look at another sheet can
 // sit in Excel 2010's extension block instead of the main list.
 
-import { dateToSerial } from '../numFmt';
+import { dateToSerial, serialToDate } from '../numFmt';
 import { parseRanges } from './address';
 import { XM_NS } from './conditionalFormatting';
 import type { DataValidations } from './sheetContent';
@@ -12,19 +12,20 @@ export const VALIDATIONS_EXT = '{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}';
 const FLAGS = ['allowBlank', 'showDropDown', 'showInputMessage', 'showErrorMessage'] as const;
 const WORDS = ['errorStyle', 'imeMode', 'errorTitle', 'error', 'promptTitle', 'prompt'] as const;
 
-export function readValidations(xml: string, validations: DataValidations, extended: boolean): void {
+export function readValidations(xml: string, validations: DataValidations, date1904: boolean, extended = false): void {
   for (const node of descendants(parseXml(xml), 'dataValidation')) {
     const sqref = node.attrs.sqref ?? textOf(child(node, 'sqref')).trim();
-    validations.load(parseRanges(sqref), readRule(node), extended);
+    validations.load(parseRanges(sqref), readRule(node, date1904), extended);
   }
 }
 
-function readRule(node: XmlElement): DataValidation {
+function readRule(node: XmlElement, date1904: boolean): DataValidation {
   const { attrs } = node;
   const type = (attrs.type && attrs.type !== 'none' ? attrs.type : 'any') as DataValidationType;
   const bounds = kids(node).filter((item) => /^formula[12]$/.test(localName(item))).map((item) => {
     const text = textOf(item).trim();
-    return type !== 'list' && type !== 'custom' && text !== '' && Number.isFinite(Number(text)) ? Number(text) : text;
+    if (type === 'list' || type === 'custom' || text === '' || !Number.isFinite(Number(text))) return text;
+    return type === 'date' ? serialToDate(Number(text), date1904) : Number(text);
   });
   const compares = type !== 'any' && type !== 'list' && type !== 'custom';
   return Object.fromEntries(Object.entries({

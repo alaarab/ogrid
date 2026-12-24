@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
-import { streamWorkbook } from '../streamingClient';
-import { sheetToGridData, workbookFromBlob } from '../sheetMapper';
+import { saveXlsx, Workbook } from '../workbook';
+import { streamWorkbook } from '../streamWorkbook';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData } from '../sheetMapper';
 import { noteText } from '../cellNotes';
 
 async function fixture() {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.properties.date1904 = true;
   const ws = wb.addWorksheet('Values');
   ws.addRows([
@@ -20,20 +21,25 @@ async function fixture() {
   ws.getCell('A5').value = 'merged'; ws.mergeCells('A5:B5');
   ws.addConditionalFormatting({ ref: 'B2:B3', rules: [{ type: 'cellIs', operator: 'greaterThan', formulae: ['0'], priority: 1, style: { font: { italic: true } } }] });
   wb.addWorksheet('Unopened').getCell('D4').value = 'keep me';
-  return new Blob([await wb.xlsx.writeBuffer()]);
+  return await saveXlsx(wb);
 }
 
 describe('streaming XLSX import', () => {
-  test('Worker-unavailable chunks match the full loader for shared strings, dates, caches, blanks and merges', async () => {
-    expect(typeof Worker).toBe('undefined');
+  test('streamed rows match the full loader for shared strings, dates, caches, blanks and merges', async () => {
     const blob = await fixture();
     const progress: number[] = [];
-    const deliveries: number[] = [];
-    const streamed = await streamWorkbook(blob, { chunkSize: 1, headerRow: 'none', onProgress: value => { progress.push(value); }, onChunk: chunk => { deliveries.push(chunk.rows.length); } });
+    const delivered = new Map<string, unknown[]>();
+    const streamed = await streamWorkbook(blob, {
+      headerRow: 'none', onProgress: value => { progress.push(value); },
+      onChunk: ({ sheet, rows }) => { delivered.set(sheet.name, [...(delivered.get(sheet.name) ?? []), ...rows]); },
+    });
     const full = await workbookFromBlob(blob);
-    for (const [name, sheet] of streamed.sheets) expect(sheet.rows).toEqual(sheetToGridData(full.getWorksheet(name), { headerRow: 'none' }).rows);
-    expect(deliveries.filter(count => count > 0).length).toBeGreaterThan(3);
-    expect(Math.max(...deliveries)).toBe(1);
+    expect([...streamed.sheets.keys()]).toEqual(['Values', 'Unopened']);
+    for (const [name, sheet] of streamed.sheets) {
+      expect(sheet.complete).toBe(true);
+      expect(sheet.rows).toEqual(sheetToGridData(full.getWorksheet(name), { headerRow: 'none' }).rows);
+      expect(delivered.get(name)).toEqual(sheet.rows);
+    }
     expect(progress[0]).toBe(0); expect(progress.at(-1)).toBe(100);
     expect(progress.every((value, i) => i === 0 || value >= progress[i - 1]!)).toBe(true);
   });
@@ -43,7 +49,7 @@ describe('streaming XLSX import', () => {
     let deliveries = 0;
     const progress: number[] = [];
     await expect(streamWorkbook(await fixture(), {
-      signal: controller.signal, chunkSize: 1, onProgress: value => { progress.push(value); },
+      signal: controller.signal, onProgress: value => { progress.push(value); },
       onChunk: async () => { deliveries++; await Promise.resolve(); controller.abort(); },
     })).rejects.toMatchObject({ name: 'AbortError' });
     expect(deliveries).toBe(1); expect(progress).not.toContain(100);
@@ -80,19 +86,13 @@ describe('streaming XLSX import', () => {
     expect(await streamed.loadDocument()).toBe(doc);
   });
 
-  test('rejects byte and decoded shared-string budgets before delivering rows', async () => {
+  test('rejects files over the byte limits before delivering rows', async () => {
     const blob = await fixture();
     await expect(streamWorkbook(blob, { maxFileBytes: 1 })).rejects.toThrow('maxFileBytes');
     await expect(streamWorkbook(blob, { maxUncompressedBytes: 100 })).rejects.toThrow('maxUncompressedBytes');
-    await expect(streamWorkbook(blob, { maxSharedStringsBytes: 1 })).rejects.toThrow('maxSharedStringsBytes');
   });
 
   test('a failing chunk consumer rejects the load', async () => {
     await expect(streamWorkbook(await fixture(), { onChunk: () => { throw new Error('consumer failed'); } })).rejects.toThrow('consumer failed');
-  });
-
-  test('a blocked Worker constructor uses the cooperative fallback', async () => {
-    const streamed = await streamWorkbook(await fixture(), { workerFactory: () => { throw new Error('CSP'); } });
-    expect(streamed.sheets.get('Values')?.rows[1]?.B).toBe(12.5);
   });
 });

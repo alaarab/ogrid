@@ -1,13 +1,14 @@
 import '@testing-library/jest-dom';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook, type Worksheet } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { cellKey, workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { cellKey } from '../sheetMapper';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function wrapWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function wrapWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Notes');
   ws.addRows([
     ['Title', 'Notes'],
@@ -16,11 +17,11 @@ async function wrapWorkbook(): Promise<ExcelJS.Workbook> {
   ]);
   ws.getCell('B2').alignment = { wrapText: true, vertical: 'top' };
   ws.getRow(2).height = 45;
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+async function reload(wb: Workbook): Promise<Workbook> {
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
 // happy-dom has no layout; give elements a size so the virtualized grid renders rows.
@@ -63,7 +64,7 @@ describe('react-xlsx wrap text and row heights', () => {
     doc.setCellValues('Notes', [{ rowId: 1, columnId: 'B', value: 'a\nb' }]);
     await act(async () => { await Promise.resolve(); });
     const out = await reload(await doc.toWorkbook());
-    const ws = out.getWorksheet('Notes') as ExcelJS.Worksheet;
+    const ws = out.getWorksheet('Notes') as Worksheet;
     expect(ws.getRow(3).height).toBe(30);
     expect(ws.getRow(2).height).toBe(45);
     expect(ws.getCell('B3').value).toBe('a\nb');
@@ -76,6 +77,7 @@ describe('react-xlsx wrap text and row heights', () => {
       <XlsxWorkbookGrid workbook={await wrapWorkbook()} height={400} editable onDocument={(d) => { doc = d; }} />,
     );
     await waitFor(() => expect(bodyRow(container, 1)).toBeInTheDocument());
+    await act(async () => {});
     const cell = bodyRow(container, 1).querySelector('td[data-column-id="A"] [data-row-index]') as HTMLElement;
     fireEvent.pointerDown(cell);
     const grid = container.querySelector('[role="region"]') as HTMLElement;

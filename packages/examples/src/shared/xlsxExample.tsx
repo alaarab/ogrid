@@ -1,13 +1,12 @@
 // XLSX example mode (?xlsx=1): builds a two-sheet workbook in the browser
-// with ExcelJS and renders it through XlsxWorkbookGrid — exercising the
-// same parse/map path an uploaded .xlsx file takes.
+// and renders it through XlsxWorkbookGrid. With `&streaming` it is saved to a
+// Blob first, which loads as an uploaded .xlsx file does.
 
 import React from 'react';
-import ExcelJS from 'exceljs';
-import { XlsxWorkbookGrid, xlsxBlobFromWorkbook } from '@alaarab/ogrid-react-xlsx';
+import { saveXlsx, Workbook, XlsxWorkbookGrid } from '@alaarab/ogrid-react-xlsx';
 
-function buildDemoWorkbook(): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook();
+function buildDemoWorkbook(): Workbook {
+  const wb = new Workbook();
   const orders = wb.addWorksheet('Orders');
   orders.addRow(['Order', 'Customer', 'Amount', 'Status']);
   for (let i = 1; i <= 30; i++) {
@@ -29,7 +28,7 @@ export function XlsxExample() {
   const workbook = React.useMemo(buildDemoWorkbook, []);
   const streaming = new URLSearchParams(window.location.search).has('streaming');
   const [blob, setBlob] = React.useState<Blob | null>(null);
-  React.useEffect(() => { if (streaming) void xlsxBlobFromWorkbook(workbook).then(setBlob); }, [streaming, workbook]);
+  React.useEffect(() => { if (streaming) void saveXlsx(workbook).then(setBlob); }, [streaming, workbook]);
   return (
     <div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }} data-testid="xlsx-example">
       <h1>OGrid - XLSX Example</h1>

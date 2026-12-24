@@ -1,22 +1,21 @@
-// Multi-sheet wrapper. Accepts either a Blob (parsed lazily on mount)
-// or a pre-parsed WorkBook. Renders a sheet-tab strip across the top
-// and the active sheet's grid below.
+// Multi-sheet wrapper. Accepts either a Blob (read on mount) or a workbook
+// that is already there. Renders a sheet-tab strip across the top and the
+// active sheet's grid below.
 
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type ExcelJS from 'exceljs';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { WorkbookSheetTabs } from './WorkbookSheetTabs';
 import { XlsxGrid, type XlsxGridProps } from './XlsxGrid';
-import { tabColorOf, workbookFromBlob, type SheetToGridDataOptions } from './sheetMapper';
+import { workbookFromBlob } from './loadWorkbook';
+import { tabColorOf, type SheetToGridDataOptions } from './sheetMapper';
+import type { StreamedXlsxWorkbook } from './streamWorkbook';
+import type { Workbook, Worksheet } from './workbook';
 import { XlsxWorkbookDocument } from './xlsxDocument';
-import type { StreamedXlsxWorkbook, XlsxStreamOptions } from './streamingClient';
 
-type Source = { blob: Blob } | { workbook: ExcelJS.Workbook };
+type Source = { blob: Blob } | { workbook: Workbook };
 
 export type XlsxWorkbookGridProps = Source & {
-  /** Progressive worker preview. Defaults to true for Blobs of at least 1 MiB without onDocument. */
+  /** Show rows while the file is still being read. Defaults to true for Blobs of at least 1 MiB without onDocument. */
   streaming?: boolean;
-  /** Custom worker hosting, chunk size and shared-string budget. */
-  streamOptions?: Pick<XlsxStreamOptions, 'workerFactory' | 'chunkSize' | 'maxSharedStringsBytes'>;
   /** Receives the completed preview and its lazy document/export methods. */
   onStreamedWorkbook?: (workbook: StreamedXlsxWorkbook) => void;
   onLoadProgress?: (percent: number) => void;
@@ -24,7 +23,7 @@ export type XlsxWorkbookGridProps = Source & {
   document?: XlsxWorkbookDocument;
   /** CSS height of the whole component. Defaults to '100%'. */
   height?: number | string;
-  /** Initial sheet to display. Defaults to the first sheet. */
+  /** Initial sheet to display. Defaults to the first one. Naming a hidden sheet shows it. */
   initialSheet?: string;
   density?: 'compact' | 'normal' | 'comfortable';
   /** Called when the user switches sheets. */
@@ -64,7 +63,7 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
   const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp } = props;
   const sourceBlob = 'blob' in props ? props.blob : null;
   const sourceWorkbook = 'workbook' in props ? props.workbook : null;
-  const [workbook, setWorkbook] = useState<ExcelJS.Workbook | null>(sourceWorkbook);
+  const [workbook, setWorkbook] = useState<Workbook | null>(sourceWorkbook);
   const [error, setError] = useState<string | null>(null);
   const { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes } = limits ?? {};
 
@@ -79,21 +78,19 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
       setError('A workbook or blob is required');
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setError(null);
     // Drop the previous file's workbook so it isn't shown (and editable)
     // while the new one parses.
     setWorkbook(null);
-    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes })
-      .then((wb) => { if (!cancelled) setWorkbook(wb); })
-      .catch((e) => { if (!cancelled) setError(String(e?.message ?? e)); });
-    return () => { cancelled = true; };
+    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes }, signal)
+      .then((loaded) => { if (!signal.aborted) setWorkbook(loaded); })
+      .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
+    return () => controller.abort();
   }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes]);
 
-  const sheetNames = useMemo(
-    () => workbook?.worksheets.map((w) => w.name) ?? [],
-    [workbook],
-  );
+  const sheetNames = useMemo(() => shownSheets(workbook?.worksheets ?? [], initialSheet), [workbook, initialSheet]);
   // One document per loaded workbook and mapping options: edits survive sheet switches.
   const doc = useMemo(
     () => documentProp ?? (workbook ? new XlsxWorkbookDocument(workbook, { headerRow, maxRows, maxCols, maxCells }) : null),
@@ -122,6 +119,19 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
     setActive(wanted);
   }, [sheetNames, initialSheet]);
 
+  // A sheet is read when it is first shown, in pieces, so that a large one doesn't hold up the page.
+  const [ready, setReady] = useState<{ doc: XlsxWorkbookDocument; sheet: string } | null>(null);
+  // Before the browser paints, so that a small sheet appears at once.
+  useLayoutEffect(() => {
+    if (!doc || !active) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    doc.loadSheet(active, signal)
+      .then(() => { if (!signal.aborted) setReady({ doc, sheet: active }); })
+      .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
+    return () => controller.abort();
+  }, [doc, active]);
+
   if (error) {
     return <div style={errorStyle}>Could not parse workbook: {error}</div>;
   }
@@ -142,7 +152,7 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
           ? { role: 'tabpanel', 'aria-labelledby': `${idBase}-tab-${sheetNames.indexOf(active)}` }
           : {})}
       >
-        <XlsxGrid
+        {ready?.doc !== doc || ready.sheet !== active ? <div style={loadingStyle}>Loading sheet…</div> : <XlsxGrid
           key={active}
           workbook={workbook}
           document={doc}
@@ -155,15 +165,19 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
           circleInvalidData={circleInvalidData}
           toolbar={toolbar}
           exportFileName={exportFileName}
-        />
+        />}
       </div>
     </div>
   );
 }
 
-// Inline styles inherit halo-explorer's CSS vars when available; fall
-// back to neutral colors. Keeping styles inline so consumers don't need
-// to import a separate stylesheet.
+/** Tabs to show: the sheets that aren't hidden, and one that was asked for. */
+export function shownSheets(sheets: readonly Worksheet[], wanted?: string): string[] {
+  const shown = sheets.filter(({ state, name }) => state === 'visible' || name === wanted);
+  return (shown.length ? shown : sheets).map(({ name }) => name);
+}
+
+// Inline, so that consumers don't need to import a separate stylesheet.
 const rootStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',

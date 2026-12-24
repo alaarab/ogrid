@@ -2,7 +2,8 @@
 // breaks, and in whatever encoding their Excel saved it.
 
 import { displayText } from './cells';
-import type { CellErrorValue, CellInput, CellValue } from './types';
+import { runThrough, type Steps } from './steps';
+import { ERROR_CODES, type CellErrorValue, type CellInput, type CellValue } from './types';
 import { Workbook } from './workbook';
 import type { Worksheet } from './worksheet';
 
@@ -14,7 +15,11 @@ export interface ParseCsvOptions {
 }
 
 /** Split CSV text into rows of fields. */
-export function parseCsv(text: string, { delimiter, quote = '"' }: ParseCsvOptions = {}): string[][] {
+export function parseCsv(text: string, options?: ParseCsvOptions): string[][] {
+  return [...csvRows(text, options)];
+}
+
+function* csvRows(text: string, { delimiter, quote = '"' }: ParseCsvOptions = {}): Iterable<string[]> {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   // Excel's own way to name the delimiter: a first line that says "sep=;".
   const named = /^sep=(.)\r?\n/i.exec(text.slice(pos, pos + 8));
@@ -22,7 +27,6 @@ export function parseCsv(text: string, { delimiter, quote = '"' }: ParseCsvOptio
   const split = delimiter ?? named?.[1] ?? detectDelimiter(text.slice(pos, pos + 65536), quote);
   if (!split || split === quote) throw new Error('A CSV delimiter must be a character other than the quote');
 
-  const rows: string[][] = [];
   let row: string[] = [];
   const { length } = text;
   /** The next place one of these is at, looked up again only once it has been passed. */
@@ -55,10 +59,9 @@ export function parseCsv(text: string, { delimiter, quote = '"' }: ParseCsvOptio
       row.push('');
     } else if (text.startsWith('\r\n', pos)) pos += 2;
     else pos++;
-    rows.push(row);
+    yield row;
     row = [];
   }
-  return rows;
 }
 
 /** The candidate that splits the first lines most evenly. */
@@ -86,18 +89,36 @@ export interface ReadCsvOptions extends ParseCsvOptions {
   dateOrder?: 'mdy' | 'dmy';
   /** Turn a field into a value yourself. `column` and `row` start at 0. */
   map?: (text: string, column: number, row: number) => CellInput;
+  /** Leave out what is beyond these. The sheet's `fullSize` then says how large the file is. */
+  maxRows?: number;
+  maxColumns?: number;
+  /** Stop after about this many cells, at the end of a row. */
+  maxCells?: number;
 }
 
 /** Read CSV text or a CSV file's bytes as a workbook with one sheet. */
-export function readCsv(data: string | ArrayBuffer | Uint8Array, { workbook = new Workbook(), sheetName, dateOrder, map, ...format }: ReadCsvOptions = {}): Workbook {
+export function readCsv(data: string | ArrayBuffer | Uint8Array, options?: ReadCsvOptions): Workbook {
+  return runThrough(readingCsv(data, options));
+}
+
+export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: ReadCsvOptions = {}): Steps<Workbook> {
+  const { workbook = new Workbook(), sheetName, dateOrder, map, maxRows = Number.POSITIVE_INFINITY, maxColumns = Number.POSITIVE_INFINITY, maxCells = Number.POSITIVE_INFINITY, ...format } = options;
   const sheet = workbook.addWorksheet(sheetName);
   const convert = map ?? ((text: string) => csvValue(text, dateOrder));
-  parseCsv(typeof data === 'string' ? data : decodeCsv(data), format).forEach((fields, row) => {
-    fields.forEach((text, column) => {
-      const value = convert(text, column, row);
+  let [rowCount, columnCount, cells, cut] = [0, 0, 0, false];
+  for (const fields of csvRows(typeof data === 'string' ? data : decodeCsv(data), format)) {
+    const row = rowCount++;
+    if (row % 256 === 0) yield;
+    if (fields.length > columnCount) columnCount = fields.length;
+    const wanted = row < maxRows && cells < maxCells ? Math.min(fields.length, maxColumns, maxCells) : 0;
+    if (wanted < fields.length) cut = true;
+    cells += wanted;
+    for (let column = 0; column < wanted; column++) {
+      const value = convert(fields[column] as string, column, row);
       if (value !== null && value !== undefined && value !== '') sheet.getCell(row + 1, column + 1).value = value;
-    });
-  });
+    }
+  }
+  if (cut) sheet.fullSize = { rowCount, columnCount };
   return workbook;
 }
 
@@ -114,7 +135,6 @@ function decodeCsv(data: ArrayBuffer | Uint8Array): string {
 }
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d{1,3})?$/i;
-const ERRORS: ReadonlySet<string> = new Set(['#N/A', '#REF!', '#NAME?', '#DIV/0!', '#NULL!', '#VALUE!', '#NUM!', '#SPILL!', '#CALC!']);
 const DATE = /^(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3})\d*)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
 const LOCAL_DATE = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4})$/;
 
@@ -126,7 +146,7 @@ function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
     return /^[+-]?0\d/.test(trimmed) || digits.length > 15 ? text : Number(trimmed);
   }
   if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
-  if (ERRORS.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
+  if (ERROR_CODES.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
   return dateOf(trimmed, order) ?? text;
 }
 

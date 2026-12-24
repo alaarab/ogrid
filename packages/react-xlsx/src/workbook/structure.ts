@@ -9,7 +9,7 @@ import { shiftDrawing } from './drawing';
 import { mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type ReferenceEnd } from './references';
 import type { SheetContent } from './sheetContent';
 import type { ConditionalFormattingRule } from './types';
-import { isElement, localName, parseXml, textOf, xmlOf, type XmlElement, type XmlNode } from './xml';
+import { decodeXml, isElement, localName, parseXml, textOf, xmlOf, type XmlElement, type XmlNode } from './xml';
 
 export interface ShiftMove { kind: 'shift'; sheetId: number; sheet: string; axis: Axis; at: number; count: number }
 export type Move =
@@ -284,9 +284,25 @@ export function moveMarkup(node: XmlElement, owner: number | undefined, move: Mo
   return { ...node, attrs, children: node.children.map((item) => isElement(item) ? moveMarkup(item, owner, move) : item) };
 }
 
+/** Source text to look for sheet names in. Programs differ in what they escape: O'Brien may be O&apos;Brien or O&#39;Brien. */
+const readable = (xml: string) => decodeXml(xml).toLowerCase();
+
+/**
+ * Whether formulas in source text refer to one of these sheets, as in One!A1,
+ * 'One more'!A1 or One:Two!A1. A sheet called "One" isn't found in "standalone".
+ */
+export function mentionsSheet(xml: string, names: Iterable<string>): boolean {
+  const text = readable(xml);
+  return [...names].some((name) => ['!', "'!", ':'].some((end) => text.includes(escaped(name) + end)));
+}
+
 /** The same for source text, which stays exactly as it is when nothing in it moves. */
 export function moveXml(xml: string, owner: number | undefined, move: Move): string {
-  if (move.sheetId !== owner && !xml.toLowerCase().includes(escaped(move.sheet))) return xml;
+  if (move.sheetId !== owner) {
+    // In a formula, or by itself as in a pivot table's source.
+    const text = readable(xml);
+    if (!text.includes(move.sheet.toLowerCase()) && !text.includes(escaped(move.sheet))) return xml;
+  }
   const before = parseXml(xml);
   const after = moveMarkup(before, owner, move);
   return xmlOf(before) === xmlOf(after) ? xml : xmlOf(after);

@@ -1,9 +1,9 @@
 // Excel conditional formats → OGrid's conditional format rules.
 //
 // Read-only mapping: the workbook keeps its own conditional formats, which
-// export writes back exactly as ExcelJS read them (see xlsxDocument.ts).
-// Rules OGrid can't model (unknown icon sets, formula-valued scale ends,
-// ExcelJS-unparsed kinds) are skipped, not approximated.
+// export writes back as they were (see xlsxDocument.ts). Rules OGrid can't
+// model (unknown icon sets, formula-valued scale ends) are skipped, not
+// approximated.
 //
 // Coordinates: an Excel rule covers `ref` ranges in worksheet rows; the grid
 // shows data rows, one row lower when row 1 was promoted to the header. Rule
@@ -11,7 +11,6 @@
 // grid's A1 rows (row 1 = first data row), which is what the grid's formula
 // engine evaluates.
 
-import type ExcelJS from 'exceljs';
 import type {
   ConditionalFormatDatePeriod,
   ConditionalFormatIconSet,
@@ -21,11 +20,13 @@ import type {
   IConditionalFormatStyle,
   IConditionalFormatValueBound,
 } from '@alaarab/ogrid-core';
-import { adjustFormulaReferences, columnLetterToIndex } from '@alaarab/ogrid-core/formula';
+import { adjustFormulaReferences } from '@alaarab/ogrid-core/formula';
 import { indexToColumnLetter } from '@alaarab/ogrid-core';
 import { colorToCss, DEFAULT_THEME_PALETTE, type ThemePalette } from './cellStyles';
 import { normalizeFormula, rebaseFormulaRows } from './formulaReferences';
 import type { SheetRow } from './sheetMapper';
+import type { CellStyle, ConditionalFormattingRule, ConditionalValue, Worksheet } from './workbook';
+import { parseRanges } from './workbook/address';
 
 /** Where the sheet's grid sits in the worksheet. */
 export interface ConditionalFormatLayout {
@@ -37,47 +38,10 @@ export interface ConditionalFormatLayout {
   rowCount: number;
 }
 
-/** ExcelJS's parsed cfRule (its typings miss several fields it reads). */
-interface RawRule {
-  type: string;
-  operator?: string;
-  priority?: number;
-  stopIfTrue?: boolean;
-  formulae?: Array<string | number>;
-  style?: Partial<ExcelJS.Style>;
-  rank?: number;
-  percent?: boolean;
-  bottom?: boolean;
-  aboveAverage?: boolean;
-  timePeriod?: string;
-  text?: string;
-  cfvo?: Array<{ type: string; value?: number }>;
-  color?: Partial<ExcelJS.Color> | Array<Partial<ExcelJS.Color>>;
-  gradient?: boolean;
-  iconSet?: string;
-  reverse?: boolean;
-  showValue?: boolean;
-}
-
-interface Box { top: number; left: number; bottom: number; right: number }
-
-const RANGE_RE = /^\$?([A-Z]{1,3})(?:\$?(\d+))?(?::\$?([A-Z]{1,3})(?:\$?(\d+))?)?$/i;
-
-/** Parse one sqref range ("B2:D9", "C5", "B:B") into 1-based worksheet coordinates. */
-function parseRange(ref: string): Box | null {
-  const m = RANGE_RE.exec(ref.trim());
-  if (!m) return null;
-  const left = columnLetterToIndex((m[1] as string).toUpperCase()) + 1;
-  const right = m[3] ? columnLetterToIndex(m[3].toUpperCase()) + 1 : left;
-  const top = m[2] ? Number(m[2]) : 1;
-  const bottom = m[4] ? Number(m[4]) : m[3] && !m[4] ? 1048576 : top;
-  return { top: Math.min(top, bottom), left: Math.min(left, right), bottom: Math.max(top, bottom), right: Math.max(left, right) };
-}
-
-function styleOf(style: Partial<ExcelJS.Style> | undefined, palette: ThemePalette): IConditionalFormatStyle {
+function styleOf(style: CellStyle | undefined, palette: ThemePalette): IConditionalFormatStyle {
   const out: IConditionalFormatStyle = {};
-  const fill = style?.fill as (ExcelJS.FillPattern & { bgColor?: Partial<ExcelJS.Color> }) | undefined;
-  if (fill && fill.type === 'pattern' && fill.pattern !== 'none') {
+  const fill = style?.fill;
+  if (fill?.type === 'pattern' && fill.pattern !== 'none') {
     // Differential fills keep a solid fill's color in bgColor.
     const bg = colorToCss(fill.bgColor, palette) ?? colorToCss(fill.fgColor, palette);
     if (bg) out.background = bg;
@@ -88,7 +52,7 @@ function styleOf(style: Partial<ExcelJS.Style> | undefined, palette: ThemePalett
     if (color) out.color = color;
     if (font.bold !== undefined) out.bold = !!font.bold;
     if (font.italic !== undefined) out.italic = !!font.italic;
-    if (font.underline) out.underline = true;
+    if (font.underline && font.underline !== 'none') out.underline = true;
     if (font.strike) out.strikethrough = true;
   }
   const border = style?.border;
@@ -101,17 +65,20 @@ function styleOf(style: Partial<ExcelJS.Style> | undefined, palette: ThemePalett
   return out;
 }
 
-function boundOf(cfvo: { type: string; value?: number } | undefined, fallback: 'min' | 'max'): IConditionalFormatValueBound | null {
+function boundOf(cfvo: ConditionalValue | undefined, fallback: 'min' | 'max'): IConditionalFormatValueBound | null {
   if (!cfvo) return { type: fallback };
+  const value = cfvo.value ?? (cfvo.type === 'percentile' ? 50 : 0);
+  // Ends given by a formula are not modeled.
+  if (typeof value !== 'number') return null;
   switch (cfvo.type) {
     case 'min':
     case 'autoMin': return { type: 'min' };
     case 'max':
     case 'autoMax': return { type: 'max' };
-    case 'num': return { type: 'number', value: cfvo.value ?? 0 };
-    case 'percent': return { type: 'percent', value: cfvo.value ?? 0 };
-    case 'percentile': return { type: 'percentile', value: cfvo.value ?? 50 };
-    default: return null; // formula-valued ends are not modeled
+    case 'num': return { type: 'number', value };
+    case 'percent':
+    case 'percentile': return { type: cfvo.type, value };
+    default: return null;
   }
 }
 
@@ -150,21 +117,19 @@ function literalOf(f: string | number | undefined): number | string | null {
  * order. Multi-range rules ("A2:A9 C2:C9") become one OGrid rule per range.
  */
 export function conditionalFormatsOf(
-  sheet: ExcelJS.Worksheet | undefined,
+  sheet: Worksheet | undefined,
   layout: ConditionalFormatLayout,
   palette: ThemePalette = DEFAULT_THEME_PALETTE,
 ): IConditionalFormatRule<SheetRow>[] {
-  const formattings = (sheet as unknown as { conditionalFormattings?: Array<{ ref: string; rules: RawRule[] }> } | undefined)?.conditionalFormattings;
-  if (!formattings?.length || layout.columnCount === 0) return [];
+  if (!sheet || layout.columnCount === 0) return [];
   const offset = layout.headerPromoted ? 1 : 0;
   const out: IConditionalFormatRule<SheetRow>[] = [];
 
-  for (const cf of formattings) {
-    const refs = String(cf.ref ?? '').split(/\s+/).filter(Boolean);
-    const first = parseRange(refs[0] ?? '');
-    for (const ref of refs) {
-      const box = parseRange(ref);
-      if (!box || !first) continue;
+  for (const cf of sheet.conditionalFormattings) {
+    const boxes = parseRanges(cf.ref);
+    const [first] = boxes;
+    for (const box of boxes) {
+      if (!first) continue;
       // Grid rows / columns the range covers.
       const right = Math.min(box.right, layout.columnCount);
       const start = Math.max(0, box.top - 1 - offset);
@@ -181,7 +146,7 @@ export function conditionalFormatsOf(
         rebaseFormulaRows(adjustFormulaReferences(normalizeFormula(formula), box.left - first.left, firstSheetRow - first.top), -offset);
       const anchor = `${indexToColumnLetter(box.left - 1)}${firstSheetRow}`;
 
-      for (const raw of cf.rules ?? []) {
+      for (const raw of cf.rules) {
         const rule = mapRule(raw, anchor, toGrid, palette);
         if (!rule) continue;
         out.push({
@@ -198,7 +163,7 @@ export function conditionalFormatsOf(
 
 type MappedRule = IConditionalFormatRule<SheetRow> extends infer R ? R extends unknown ? Omit<R, 'columnIds'> : never : never;
 
-function mapRule(raw: RawRule, anchor: string, toGrid: (formula: string) => string, palette: ThemePalette): MappedRule | null {
+function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formula: string) => string, palette: ThemePalette): MappedRule | null {
   const style = () => styleOf(raw.style, palette);
   switch (raw.type) {
     case 'cellIs': {
@@ -216,7 +181,7 @@ function mapRule(raw: RawRule, anchor: string, toGrid: (formula: string) => stri
       return { type: 'formula', formula: toGrid(`=${anchor}${COMPARISONS[op]}(${f1})`), style: style() };
     }
     case 'containsText': {
-      // ExcelJS folds the blank/error kinds into containsText with the kind as operator.
+      // The model keeps the blank/error kinds as containsText with the kind as operator.
       switch (raw.operator) {
         case 'containsBlanks': return { type: 'blanks', style: style() };
         case 'notContainsBlanks': return { type: 'noBlanks', style: style() };
@@ -281,15 +246,13 @@ function mapRule(raw: RawRule, anchor: string, toGrid: (formula: string) => stri
       const iconSet = ICON_SETS[raw.iconSet ?? '3TrafficLights1'];
       const cfvo = raw.cfvo ?? [];
       if (!iconSet || cfvo.length !== 3) return null;
-      const t1 = cfvo[1] as { type: string; value?: number };
-      const t2 = cfvo[2] as { type: string; value?: number };
-      const kind = t1.type === 'num' ? 'number' : t1.type;
-      if (t1.type !== t2.type || !['percent', 'num', 'percentile'].includes(t1.type)) return null;
+      const [low, high] = [boundOf(cfvo[1], 'min'), boundOf(cfvo[2], 'max')];
+      if (!low || !high || low.type !== high.type || low.type === 'min' || low.type === 'max') return null;
       return {
         type: 'iconSet',
         iconSet,
-        thresholds: [t1.value ?? 33, t2.value ?? 67],
-        thresholdType: kind as 'percent' | 'number' | 'percentile',
+        thresholds: [low.value ?? 33, high.value ?? 67],
+        thresholdType: low.type,
         ...(raw.reverse ? { reverse: true } : {}),
         ...(raw.showValue === false ? { iconOnly: true } : {}),
       };

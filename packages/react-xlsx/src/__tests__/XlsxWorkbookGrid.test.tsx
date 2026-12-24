@@ -1,14 +1,14 @@
 import '@testing-library/jest-dom';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { XlsxGrid } from '../XlsxGrid';
 import { mount } from '../index';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 
-function buildWorkbook(): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook();
+function buildWorkbook(): Workbook {
+  const wb = new Workbook();
   const orders = wb.addWorksheet('Orders');
   orders.addRow(['id', 'total']);
   orders.addRow([1, 99]);
@@ -21,12 +21,12 @@ function buildWorkbook(): ExcelJS.Workbook {
 
 describe('XlsxGrid', () => {
   test('wide sheets render a viewport of columns', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     wb.addWorksheet('Wide').addRows([
       Array.from({ length: 150 }, (_, i) => `Column ${i}`),
       Array.from({ length: 150 }, (_, i) => i + 1000),
     ]);
-    const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const parsed = await workbookFromBlob(await saveXlsx(wb));
     const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 600 });
     try {
@@ -44,7 +44,7 @@ describe('XlsxGrid', () => {
   });
 
   test('cross-sheet refs and modern functions calculate while unsupported formulas retain caches', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([
       ['cross', 'quoted', 'modern', 'unsupported', 'missing', 'dependent'],
@@ -59,7 +59,7 @@ describe('XlsxGrid', () => {
     ]);
     wb.addWorksheet('Sheet2').addRow([42]);
     wb.addWorksheet('My Sheet').addRow([43]);
-    const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const parsed = await workbookFromBlob(await saveXlsx(wb));
     render(<XlsxGrid workbook={parsed} sheetName="Calc" height={400} />);
     for (const value of ['42', '43', 'ab', '123', '456', '124']) {
       await waitFor(() => expect(screen.getByText(value)).toBeInTheDocument());
@@ -68,14 +68,14 @@ describe('XlsxGrid', () => {
   });
 
   test('formulas over a promoted header row keep their cached results', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     wb.addWorksheet('Calc').addRows([
       ['Name', 'Qty', 'Count'],
       ['a', 1, { formula: 'COUNTA(A1:A4)*100', result: 400 }],
       ['b', 2],
       ['c', 3],
     ]);
-    const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const parsed = await workbookFromBlob(await saveXlsx(wb));
     render(<XlsxGrid workbook={parsed} sheetName="Calc" height={400} />);
     await waitFor(() => expect(screen.getByText('400')).toBeInTheDocument());
     expect(screen.queryByText('300')).not.toBeInTheDocument();
@@ -94,10 +94,10 @@ describe('XlsxGrid', () => {
 
 describe('XlsxWorkbookGrid', () => {
   test('switching sheets replaces formulas and clears previous formula coordinates', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     wb.addWorksheet('One').addRow([1, { formula: 'A1*10', result: 111 }]);
     wb.addWorksheet('Two').addRows([[5], [6, { formula: 'A2*1000', result: 666 }]]);
-    const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const parsed = await workbookFromBlob(await saveXlsx(wb));
     render(<XlsxWorkbookGrid workbook={parsed} headerRow="none" height={400} />);
     await waitFor(() => expect(screen.getByText('10')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('tab', { name: 'Two' }));
@@ -111,9 +111,9 @@ describe('XlsxWorkbookGrid', () => {
 
   test('a new workbook with the same sheet name loads its own formulas', async () => {
     const book = async (formula: string) => {
-      const wb = new ExcelJS.Workbook();
+      const wb = new Workbook();
       wb.addWorksheet('Sheet1').addRow([2, { formula, result: 999 }]);
-      return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+      return workbookFromBlob(await saveXlsx(wb));
     };
     const { rerender } = render(<XlsxWorkbookGrid workbook={await book('A1*10')} headerRow="none" height={400} />);
     await waitFor(() => expect(screen.getByText('20')).toBeInTheDocument());
@@ -123,7 +123,7 @@ describe('XlsxWorkbookGrid', () => {
   });
 
   test('empty workbook and missing source render explicit states', async () => {
-    const { rerender } = render(<XlsxWorkbookGrid workbook={new ExcelJS.Workbook()} />);
+    const { rerender } = render(<XlsxWorkbookGrid workbook={new Workbook()} />);
     await waitFor(() => expect(screen.getByText(/Workbook has no sheets/)).toBeInTheDocument());
     rerender(<XlsxWorkbookGrid blob={undefined as unknown as Blob} />);
     await waitFor(() => expect(screen.getByText(/A workbook or blob is required/)).toBeInTheDocument());
@@ -144,8 +144,7 @@ describe('XlsxWorkbookGrid', () => {
   });
 
   test('parses a blob source lazily and honors initialSheet', async () => {
-    const buf = await buildWorkbook().xlsx.writeBuffer();
-    const blob = new Blob([buf]);
+    const blob = await saveXlsx(buildWorkbook());
     render(<XlsxWorkbookGrid blob={blob} initialSheet="Summary" height={400} />);
     await waitFor(() => expect(screen.getByText('orders')).toBeInTheDocument());
     expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
@@ -189,7 +188,7 @@ describe('XlsxWorkbookGrid sheet tabs keyboard', () => {
   test.each(['workbook', 'streamed Blob'])('arrow/Home/End keys activate %s tabs and label the panel', async (source) => {
     const changes: string[] = [];
     const workbook = buildWorkbook();
-    const input = source === 'workbook' ? { workbook } : { blob: new Blob([await workbook.xlsx.writeBuffer()]), streaming: true };
+    const input = source === 'workbook' ? { workbook } : { blob: await saveXlsx(workbook), streaming: true };
     render(<XlsxWorkbookGrid {...input} height={400} onSheetChange={(n) => changes.push(n)} />);
     if (source === 'streamed Blob') await screen.findByText('2 rows loaded');
     else await screen.findByText('99');

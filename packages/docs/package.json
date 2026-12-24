@@ -29,7 +29,6 @@
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "^3.10.2",
-    "exceljs": "^4.4.0",
     "@docusaurus/tsconfig": "^3.10.2",
     "docusaurus-plugin-sass": "^0.2.7",
     "sass": "^1.105.1",

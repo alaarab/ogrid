@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import ExcelJS from 'exceljs';
+import { Workbook, writeXlsx } from '../workbook';
 import JSZip from 'jszip';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 const NAMES = [
@@ -18,10 +18,10 @@ const NAMES = [
 
 /** A two-sheet workbook whose `definedNames` are exactly the given XML. */
 async function workbookBlob(names = NAMES): Promise<Blob> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Data').addRows([['Item', 'Price'], ['Apples', 1], ['Pears', 2], ['Plums', 3]]);
   wb.addWorksheet('Rate card').addRow(['x']);
-  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const zip = await JSZip.loadAsync(writeXlsx(wb));
   const xml = await zip.file('xl/workbook.xml')?.async('string') ?? '';
   zip.file('xl/workbook.xml', xml.replace(/<definedNames\s*\/>|<definedNames>.*?<\/definedNames>/s, '').replace('</sheets>', `</sheets><definedNames>${names.join('')}</definedNames>`));
   return new Blob([await zip.generateAsync({ type: 'arraybuffer' })]);
@@ -58,7 +58,7 @@ describe('defined names in a saved workbook', () => {
     expect(names).toContain('<definedName name="TaxRate" hidden="1">0.2</definedName>');
   });
 
-  it('leave changes made through ExcelJS alone', async () => {
+  it('include changes made on the workbook itself', async () => {
     const workbook = await workbookFromBlob(await workbookBlob());
     workbook.definedNames.add("'Data'!$A$2:$A$4", 'Fruit');
     for (const cell of ['B2', 'B3', 'B4']) workbook.definedNames.remove(`Data!${cell}`, 'Total');
@@ -68,8 +68,25 @@ describe('defined names in a saved workbook', () => {
     expect(names).toContain('<definedName name="TaxRate" hidden="1">0.2</definedName>');
   });
 
-  it('drop names that point into another workbook, whose link is not saved', async () => {
-    const doc = await open(['<definedName name="Linked">[1]Prices!$A$1</definedName>', '<definedName name="Sales2024">Sales[2024]</definedName>']);
-    expect(await namesIn(await doc.toBlob())).toEqual(['<definedName name="Sales2024">Sales[2024]</definedName>']);
+  it('that point into another workbook stay, with the link to that workbook', async () => {
+    const names = ['<definedName name="Linked">[1]Prices!$A$1</definedName>', '<definedName name="Sales2024">Sales[2024]</definedName>'];
+    const zip = await JSZip.loadAsync(await (await workbookBlob(names)).arrayBuffer());
+    const change = async (path: string, from: string, to: string) => { zip.file(path, (await zip.file(path)!.async('string')).replace(from, to)); };
+    const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const root = '<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook xmlns:r="' + office + '" r:id="rId1"><sheetNames><sheetName val="Prices"/></sheetNames></externalBook></externalLink>';
+    const relation = (id: string, type: string, target: string) => `<Relationship Id="${id}" Type="${office}/${type}" Target="${target}"`;
+    zip.file('xl/externalLinks/externalLink1.xml', root);
+    zip.file('xl/externalLinks/_rels/externalLink1.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relation('rId1', 'externalLinkPath', 'prices.xlsx')} TargetMode="External"/></Relationships>`);
+    await change('xl/_rels/workbook.xml.rels', '</Relationships>', `${relation('rIdLink', 'externalLink', 'externalLinks/externalLink1.xml')}/></Relationships>`);
+    await change('[Content_Types].xml', '</Types>', '<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>');
+    await change('xl/workbook.xml', '<definedNames>', '<externalReferences><externalReference r:id="rIdLink"/></externalReferences><definedNames>');
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(new Blob([await zip.generateAsync({ type: 'arraybuffer' })])));
+    doc.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 'Oranges' }]);
+    const saved = await doc.toBlob();
+    expect(await namesIn(saved)).toEqual(names);
+    const out = await JSZip.loadAsync(await saved.arrayBuffer());
+    expect(await out.file('xl/externalLinks/externalLink1.xml')!.async('string')).toBe(root);
+    expect(await out.file('xl/externalLinks/_rels/externalLink1.xml.rels')!.async('string')).toContain('prices.xlsx');
+    expect(await out.file('xl/workbook.xml')!.async('string')).toContain('<externalReference ');
   });
 });

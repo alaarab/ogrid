@@ -6,6 +6,7 @@ import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseA
 import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
 import { translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
+import { Turns, type Steps } from './steps';
 import { applyMove, checkRoom, type Move } from './structure';
 import { Table, type TableDefinition } from './tables';
 import { toFileFormula } from '../formulaReferences';
@@ -24,6 +25,8 @@ export type RowStyleSource = 'none' | 'above' | 'below';
 
 export class Worksheet {
   state: WorksheetState = 'visible';
+  /** Size of the CSV file this sheet has only a part of, because of the limits given to `readCsv`. */
+  fullSize: { rowCount: number; columnCount: number } | undefined;
   /** @internal Print areas and the like that Excel keeps as names of the sheet, as the file has them. */ builtInNames: DefinedName[] = [];
   /** @internal How many of the workbook's moves the sheet knew when it was made or last read. */ movesSeen = 0;
   /** @internal */ opened: SheetContent | undefined;
@@ -31,21 +34,45 @@ export class Worksheet {
   /** @internal Use `workbook.addWorksheet`. */
   constructor(readonly workbook: Workbook, readonly id: number, private title: string, /** @internal The sheet's place in the source file. */ readonly part?: string) {}
 
+  private reading: { content: SheetContent; steps: Steps | undefined } | undefined;
+
   /** @internal Everything on the sheet, read on first use. */
   get content(): SheetContent {
-    if (this.opened) return this.opened;
-    const content = new SheetContent(this);
-    // Known before it is read: a note on an empty cell makes that cell while the sheet is still coming in.
+    while (!this.opened) this.readOn();
+    return this.opened;
+  }
+  /**
+   * Read the sheet from its file, bit by bit, so that a page stays responsive.
+   * Without this a sheet is read in one go when something first uses it.
+   */
+  async load(signal?: AbortSignal): Promise<void> {
+    const turns = new Turns(signal);
+    while (!this.opened) {
+      await turns.next();
+      this.readOn();
+    }
+  }
+  /** Read some more. `opened` is only set once all of it is in. */
+  private readOn(): void {
+    if (!this.reading) {
+      const content = new SheetContent(this);
+      this.reading = { content, steps: this.workbook.source?.read(content) };
+    }
+    const { content, steps } = this.reading;
+    // Known while it is being read: a note on an empty cell makes that cell.
     this.opened = content;
+    let more = true;
     try {
-      this.workbook.source?.read(content);
+      more = steps?.next().done === false;
+      if (!more) for (const move of this.workbook.moves.slice(this.movesSeen)) applyMove(content, move);
     } catch (error) {
+      this.reading = undefined;
       this.opened = undefined;
       throw error;
     }
-    for (const move of this.workbook.moves.slice(this.movesSeen)) applyMove(content, move);
+    if (more) { this.opened = undefined; return; }
+    this.reading = undefined;
     this.movesSeen = this.workbook.moves.length;
-    return content;
   }
 
   get name(): string { return this.title; }

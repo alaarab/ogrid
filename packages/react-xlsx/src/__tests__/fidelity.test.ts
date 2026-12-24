@@ -6,10 +6,12 @@
  */
 import { describe, expect, test } from 'bun:test';
 import ExcelJS from 'exceljs';
-import { columnWidthToPx, pxToColumnWidth, workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { columnWidthToPx, pxToColumnWidth } from '../workbook/units';
+import type { Workbook } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
+async function reload(wb: ExcelJS.Workbook): Promise<Workbook> {
   return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
 }
 
@@ -171,8 +173,8 @@ describe('export after edits', () => {
     expect(data.getCell('E3').dataValidation).toMatchObject({ type: 'list', formulae: ['"Open,Closed"'] });
     expect(data.getRow(3).height).toBe(30);
     expect(data.getCell('A4').value).toMatchObject({ hyperlink: 'https://ogrid.dev' });
-    // Untouched formulas keep stale cached results, so Excel is told to recalculate.
-    expect((await doc.toWorkbook()).calcProperties.fullCalcOnLoad).toBe(true);
+    // Formulas on sheets nobody opened have old results, so Excel is told to recalculate.
+    expect((await workbookFromBlob(await doc.toBlob())).calcProperties.fullCalcOnLoad).toBe(true);
   });
 
   test('undo and redo cover values, styles and merges', async () => {
@@ -236,7 +238,8 @@ describe('export after edits', () => {
     for (const row of [2, 3]) ws.getCell(`C${row}`).value = { sharedFormula: 'C1', result: 'Q1 2024' };
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
     doc.setCellValues('Calc', [{ rowId: 0, columnId: 'C', value: 100 }]);
-    const out = (await exported(doc)).getWorksheet('Calc') as ExcelJS.Worksheet;
+    // Not read with ExcelJS, which changes these texts itself.
+    const out = (await workbookFromBlob(await doc.toBlob())).getWorksheet('Calc')!;
     expect(out.getCell('C2').formula).toBe('IF(A2>0,"Q1 2024",\'FY2024 Budget\'!A2)');
     expect(out.getCell('C3').formula).toBe('IF(A3>0,"Q1 2024",\'FY2024 Budget\'!A3)');
   });
@@ -250,7 +253,8 @@ describe('export after edits', () => {
     const doc = new XlsxWorkbookDocument(await reload(wb));
     const sheet = doc.sheet('S');
     expect(sheet?.source.formatting.unmappedMerges).toEqual(['A1:B1']);
-    expect(sheet?.source.formatting.listValidations).toEqual({});
+    // The validated cell is the first data row; the row below it has no rule.
+    expect(sheet?.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['C'], rows: { start: 0, end: 0 } })]);
     doc.setCellValues('S', [{ rowId: 0, columnId: 'A', value: 'z' }]);
     const out = (await exported(doc)).getWorksheet('S') as ExcelJS.Worksheet;
     expect(mergesOf(out)).toEqual(['A1:B1']);

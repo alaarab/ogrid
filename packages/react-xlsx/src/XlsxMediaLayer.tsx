@@ -1,59 +1,56 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import type ExcelJS from 'exceljs';
 import type { IOGridApi } from '@alaarab/ogrid-core';
 import { indexToColumnLetter } from '@alaarab/ogrid-core';
-import { sourceArchiveOf, type ChartAnchor } from './sourceArchive';
 import type { SheetRow } from './sheetMapper';
-import { nativeMediaPoint, sheetColumnPixels } from './mediaGeometry';
+import type { ImageRange, WorkbookImage, Worksheet } from './workbook';
+import { columnPixels, DEFAULT_ROW_HEIGHT_PT } from './workbook/units';
 
-interface Media extends ChartAnchor { id: string; src?: string }
+interface Media extends ImageRange { id: string; label: string; src?: string }
+/** Formats browsers can show. Excel also knows EMF, WMF and TIFF. */
+const MIME_TYPES: Readonly<Record<string, string>> = { png: 'png', jpeg: 'jpeg', jpg: 'jpeg', gif: 'gif', bmp: 'bmp', webp: 'webp', svg: 'svg+xml', ico: 'x-icon' };
+
+function sourceOf({ extension, base64, buffer }: WorkbookImage): string | undefined {
+  const type = MIME_TYPES[extension.toLowerCase()];
+  if (!type) return undefined;
+  if (base64 !== undefined) return base64.startsWith('data:') ? base64 : `data:image/${type};base64,${base64}`;
+  if (!buffer) return undefined;
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 8192) binary += String.fromCharCode(...bytes.subarray(at, at + 8192));
+  return `data:image/${type};base64,${btoa(binary)}`;
+}
+
 interface Box { id: string; left: number; top: number; width: number; height: number }
 interface Layout { left: number; top: number; width: number; height: number; boxes: Box[] }
 
 /** An XLSX-only overlay; the base grid and both UI kits carry no media code. */
-export function XlsxMediaLayer({ workbook, sheetName, rootRef, apiRef, headerPromoted, rowHeight, rowHeights }: {
-  workbook: ExcelJS.Workbook;
-  sheetName: string;
+export function XlsxMediaLayer({ worksheet, rootRef, apiRef, headerPromoted, rowHeight, rowHeights }: {
+  worksheet: Worksheet;
   rootRef: RefObject<HTMLDivElement | null>;
   apiRef: RefObject<IOGridApi<SheetRow> | null>;
   headerPromoted: boolean;
   rowHeight: number;
   rowHeights: Record<string, number>;
 }) {
-  const media = useMemo(() => {
-    const ws = workbook.getWorksheet(sheetName);
-    const out: Media[] = [];
-    for (const image of ws?.getImages() ?? []) {
-      const data = workbook.getImage(Number(image.imageId));
-      if (!data) continue;
-      const range = image.range as ExcelJS.ImageRange & { ext?: { width: number; height: number } };
-      let src = data.base64;
-      if (src && !src.startsWith('data:')) src = `data:image/${data.extension};base64,${src}`;
-      if (!src && data.buffer) {
-        let binary = '';
-        for (const byte of new Uint8Array(data.buffer)) binary += String.fromCharCode(byte);
-        src = `data:image/${data.extension};base64,${btoa(binary)}`;
-      }
-      if (!src || !ws) continue;
-      const tl = nativeMediaPoint(ws, range.tl);
-      out.push({ id: `image-${out.length}`, title: `Image at ${indexToColumnLetter(Math.floor(tl.col))}${Math.floor(tl.row) + 1}`, src, tl,
-        ...(range.br ? { br: nativeMediaPoint(ws, range.br) } : {}), ext: range.ext });
-    }
-    for (const chart of sourceArchiveOf(workbook)?.charts.get(sheetName) ?? []) out.push({ ...chart, id: `chart-${out.length}` });
-    return out;
-  }, [workbook, sheetName]);
+  const media = useMemo(() => [
+    ...worksheet.getImages().map(({ imageId, range }, i): Media => {
+      const image = worksheet.workbook.getImage(imageId);
+      const place = `${indexToColumnLetter(Math.floor(range.tl.col))}${Math.floor(range.tl.row) + 1}`;
+      return { ...range, id: `image-${i}`, label: range.description || `Image at ${place}`, src: image && sourceOf(image) };
+    }),
+    ...worksheet.getCharts().map(({ title, range }, i): Media => ({ ...range, id: `chart-${i}`, label: `Chart: ${title}` })),
+  ], [worksheet]);
   const [layout, setLayout] = useState<Layout | null>(null);
   useEffect(() => {
     const root = rootRef.current;
     const container = root?.querySelector<HTMLElement>('[data-ogrid-scroll-container]');
-    const worksheet = workbook.getWorksheet(sheetName);
-    if (!root || !container || !worksheet || !media.length) { setLayout(null); return; }
+    if (!root || !container || !media.length) { setLayout(null); return; }
     let frame = 0;
     let previousRows: SheetRow[] | undefined;
     let rowIndex = new Map<number, number>();
     let offsets: number[] = [];
     const offset = headerPromoted ? 1 : 0;
-    const densityScale = rowHeight / ((worksheet.properties.defaultRowHeight ?? 15) * 4 / 3);
+    const densityScale = rowHeight / ((worksheet.properties.defaultRowHeight ?? DEFAULT_ROW_HEIGHT_PT) * 4 / 3);
     const update = () => {
       const rows = apiRef.current?.getDisplayedRows() ?? [];
       if (rows !== previousRows) {
@@ -97,7 +94,7 @@ export function XlsxMediaLayer({ workbook, sheetName, rootRef, apiRef, headerPro
       const columnGeometry = (from: number, to: number) => {
         let width = 0;
         for (let col = Math.floor(from); col < Math.ceil(to); col++) {
-          const pixels = columnRects.get(indexToColumnLetter(col))?.width ?? sheetColumnPixels(worksheet, col);
+          const pixels = columnRects.get(indexToColumnLetter(col))?.width ?? columnPixels(worksheet.content, col);
           width += (Math.min(to, col + 1) - Math.max(from, col)) * pixels;
         }
         return width;
@@ -134,7 +131,7 @@ export function XlsxMediaLayer({ workbook, sheetName, rootRef, apiRef, headerPro
     container.addEventListener('scroll', schedule, { passive: true });
     update();
     return () => { observer.disconnect(); resize.disconnect(); container.removeEventListener('scroll', schedule); cancelAnimationFrame(frame); };
-  }, [media, workbook, sheetName, rootRef, apiRef, headerPromoted, rowHeight, rowHeights]);
+  }, [media, worksheet, rootRef, apiRef, headerPromoted, rowHeight, rowHeights]);
   if (!layout) return null;
   return (
     <div data-ogrid-xlsx-media="" style={{ position: 'absolute', pointerEvents: 'none', overflow: 'hidden', zIndex: 2, left: layout.left, top: layout.top, width: layout.width, height: layout.height }}>
@@ -142,9 +139,9 @@ export function XlsxMediaLayer({ workbook, sheetName, rootRef, apiRef, headerPro
         const item = media.find((m) => m.id === box.id);
         if (!item) return null;
         const style = { position: 'absolute' as const, left: box.left, top: box.top, width: box.width, height: box.height };
-        return item.src ? <img key={item.id} src={item.src} alt={item.title} draggable={false} style={style} /> : (
+        return item.src ? <img key={item.id} src={item.src} alt={item.label} draggable={false} style={style} /> : (
           <div key={item.id} style={{ ...style, boxSizing: 'border-box', padding: 8, border: '1px dashed #888', background: 'var(--ogrid-bg, #fff)', color: 'var(--ogrid-fg, #333)', fontSize: 12, overflow: 'hidden' }}>
-            Chart: {item.title} — opens in Excel
+            {item.label} — opens in Excel
           </div>
         );
       })}

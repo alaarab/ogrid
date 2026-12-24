@@ -6,6 +6,7 @@ import { openPackage, type SourcePackage } from './package';
 import { readSheet, type SheetContext } from './readSheet';
 import type { SheetContent } from './sheetContent';
 import { readStrings, type SharedString } from './sharedStrings';
+import { runThrough, type Steps } from './steps';
 import { readColor, StyleTable } from './styles';
 import type { ColorValue, ImageExtension, WorkbookView, WorksheetState } from './types';
 import { Workbook, type WorkbookSource } from './workbook';
@@ -20,6 +21,7 @@ export interface ReadXlsxOptions {
 /** The file behind a workbook. Copies of the workbook share it. */
 export class WorkbookFile implements WorkbookSource {
   private table: readonly SharedString[] | undefined;
+  private reading: Steps<readonly SharedString[]> | undefined;
   private dynamic: ReadonlySet<string> | undefined;
   /** What the parts that have a place in the model said when read. */
   prints = { core: '', app: '' };
@@ -40,15 +42,29 @@ export class WorkbookFile implements WorkbookSource {
   get metadataPart(): string | undefined { return this.target('sheetMetadata'); }
 
   get strings(): readonly SharedString[] {
-    return (this.table ??= readStrings(this.stringsPart && this.pkg.text(this.stringsPart)));
+    return this.table ?? runThrough(this.readStrings());
+  }
+  /** Read the shared texts. Whoever asks while that is going on helps it along. */
+  *readStrings(): Steps<readonly SharedString[]> {
+    const { stringsPart } = this;
+    while (!this.table) {
+      this.reading ??= readStrings(stringsPart ? this.pkg.zip.pieces(stringsPart) : []);
+      const step = this.reading.next();
+      if (step.done) this.table = step.value;
+      else yield;
+    }
+    this.reading = undefined;
+    return this.table;
   }
   private get dynamicRecords(): ReadonlySet<string> {
     return (this.dynamic ??= readDynamicRecords(this.metadataPart && this.pkg.text(this.metadataPart)));
   }
 
-  read(content: SheetContent): void {
+  *read(content: SheetContent): Steps {
     const { workbook, part } = content.worksheet;
-    if (part !== undefined) readSheet(content, part, this.context(workbook));
+    if (part === undefined) return;
+    yield* this.readStrings();
+    yield* readSheet(content, part, this.context(workbook));
   }
   /** What reading a sheet needs to know about the rest of the file. */
   context({ images, properties }: Workbook): SheetContext {

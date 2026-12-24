@@ -232,18 +232,11 @@ export class SheetReader {
     if (end >= 0) this.state = 'tail';
   }
 
+  /** The settings before the rows, once the rows have begun. */
+  get before(): string | undefined { return this.state === 'head' ? undefined : this.head; }
+
   finish(): SheetText {
     if (this.state === 'rows') throw new Error('Unexpected end of XML');
     return this.state === 'head' ? { head: this.text, tail: '' } : { head: this.head, tail: this.text };
   }
-}
-
-/** Inflated bytes as text, a few megabytes at a time. */
-export function* textPieces(bytes: Uint8Array, size = 4 << 20): Iterable<string> {
-  if (bytes[0] === 0xff || bytes[0] === 0xfe) {
-    yield new TextDecoder(bytes[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes);
-    return;
-  }
-  const decoder = new TextDecoder();
-  for (let at = 0; at < bytes.length; at += size) yield decoder.decode(bytes.subarray(at, at + size), { stream: at + size < bytes.length });
 }

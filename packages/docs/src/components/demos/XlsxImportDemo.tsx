@@ -2,23 +2,22 @@ import React from 'react';
 import { LiveDemo } from '../LiveDemo';
 
 /**
- * Builds a formatted two-sheet workbook in the browser with ExcelJS, then
- * renders it with XlsxWorkbookGrid: the same path a real .xlsx upload takes,
- * minus the file input. Editing, the formatting toolbar and Export are on.
+ * Builds a formatted two-sheet workbook in the browser, then renders it with
+ * XlsxWorkbookGrid: the same path a real .xlsx upload takes, minus the file
+ * input. Editing, the formatting toolbar and Export are on.
  */
 export default function XlsxImportDemo() {
   return (
     <LiveDemo height={540} title="Edit a workbook, insert rows and columns, undo, and export">
       {() => {
-        const { XlsxWorkbookGrid } = require('@alaarab/ogrid-react-xlsx') as typeof import('@alaarab/ogrid-react-xlsx');
-        const ExcelJS = require('exceljs') as typeof import('exceljs');
+        const { Workbook, XlsxWorkbookGrid } = require('@alaarab/ogrid-react-xlsx') as typeof import('@alaarab/ogrid-react-xlsx');
 
         function WorkbookDemo() {
-          const [workbook, setWorkbook] = React.useState<import('exceljs').Workbook | null>(null);
+          const [workbook, setWorkbook] = React.useState<import('@alaarab/ogrid-react-xlsx').Workbook | null>(null);
           const [doc, setDoc] = React.useState<import('@alaarab/ogrid-react-xlsx').XlsxWorkbookDocument | null>(null);
 
           React.useEffect(() => {
-            const wb = new ExcelJS.Workbook();
+            const wb = new Workbook();
             const orders = wb.addWorksheet('Orders', { properties: { tabColor: { argb: 'FF217346' } } });
             orders.addRow(['Order', 'Customer', 'Amount', 'Discount', 'Status']);
             for (let i = 1; i <= 40; i++) {

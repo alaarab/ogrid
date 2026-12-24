@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
-import { workbookFromBlob } from '../sheetMapper';
+import { saveXlsx, Workbook } from '../workbook';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 test('a 100k-row × 50-column worksheet opens without truncating, including its header', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Large');
   ws.addRow(Array.from({ length: 50 }, (_, i) => `Field ${i + 1}`));
   // Sparse file, full-sized grid rectangle: exercises parse, mapping and document initialization
   // without making every suite carry the dense benchmark's multi-GB ExcelJS allocation.
   for (let r = 1; r <= 100_000; r++) ws.addRow([r]);
   ws.getCell('AX100001').value = 5_000_000;
-  const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  const parsed = await workbookFromBlob(await saveXlsx(wb));
   const start = performance.now();
   const doc = new XlsxWorkbookDocument(parsed);
   const state = doc.sheet('Large');

@@ -2,6 +2,7 @@
 
 import { DefinedNames } from './definedNames';
 import { SheetContent } from './sheetContent';
+import type { Steps } from './steps';
 import { StyleTable } from './styles';
 import { followMove, type Move } from './structure';
 import type { ColorValue, WorkbookImage, WorkbookView, WorksheetProperties, WorksheetState, WorksheetView, PageSetup, HeaderFooter } from './types';
@@ -10,7 +11,7 @@ import { Worksheet } from './worksheet';
 /** The file a workbook was read from: sheets nobody opened yet, and parts to carry along. */
 export interface WorkbookSource {
   /** Fill a sheet's content from its part, if it has one. */
-  read(content: SheetContent): void;
+  read(content: SheetContent): Steps;
   tabColor(worksheet: Worksheet): ColorValue | undefined;
   /** Names of the tables on each sheet part. */
   tableNames(part: string): string[];
@@ -195,6 +196,7 @@ export class Workbook implements DocumentProperties {
       if (!(sheet instanceof Worksheet)) return sheet;
       const next = new Worksheet(copy, sheet.id, sheet.name, sheet.part);
       next.state = sheet.state;
+      next.fullSize = sheet.fullSize;
       next.builtInNames = [...sheet.builtInNames];
       next.movesSeen = sheet.movesSeen;
       next.opened = sheet.opened?.copyTo(next);

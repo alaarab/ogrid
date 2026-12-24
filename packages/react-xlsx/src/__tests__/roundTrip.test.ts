@@ -6,7 +6,8 @@
 import { describe, expect, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
-import { listSheets, sheetToGridData, workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { listSheets, sheetToGridData } from '../sheetMapper';
 
 async function toBlob(wb: ExcelJS.Workbook): Promise<Blob> {
   const buf = await wb.xlsx.writeBuffer();
@@ -77,7 +78,7 @@ describe('xlsx round-trip through serialization', () => {
     }
   });
 
-  test('cached formula errors are primitives and missing caches stay undefined', async () => {
+  test('stored formula results read as plain values, and missing ones stay undefined', async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRow([
@@ -89,9 +90,8 @@ describe('xlsx round-trip through serialization', () => {
     const parsed = await workbookFromBlob(await toBlob(wb));
     const out = sheetToGridData(parsed.worksheets[0], { headerRow: 'none' });
     expect(out.rows[0].A).toBe('#DIV/0!');
-    // ExcelJS 4.4 drops falsy cached values while reading XML.
-    expect(out.rows[0].B).toBeUndefined();
-    expect(out.rows[0].C).toBeUndefined();
+    expect(out.rows[0].B).toBe(0);
+    expect(out.rows[0].C).toBe(false);
     expect(out.rows[0].D).toBeUndefined();
   });
 
@@ -213,7 +213,7 @@ describe('xlsx round-trip through serialization', () => {
       const wb = await workbookFromBlob(blob);
       const out = sheetToGridData(wb.worksheets[0]);
       expect(out.columns).toHaveLength(2);
-      expect(out.rows.map((r) => r.B)).toEqual(['5" long', 'he said "hi"\nthere', '4']);
+      expect(out.rows.map((r) => r.B)).toEqual(['5" long', 'he said "hi"\nthere', 4]);
     }
   });
 });

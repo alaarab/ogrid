@@ -1,35 +1,32 @@
 import { expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook, writeXlsx } from '../workbook';
 import JSZip from 'jszip';
-import { xlsxBlobFromWorkbook } from '../exportToXlsx';
 import { dynamicArrayFixture } from './fixtures/dynamicArrayWorkbook';
 import { allowWorkbookLoads } from './fixtures/workbookWaits';
-import { xlsxWorkerFactory } from './fixtures/xlsxWorker';
 import { diskRoundTrip } from './fixtures/xlsxFile';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { preserveDataValidationSerialization } from '../dataValidation';
 
 allowWorkbookLoads();
 
 test('Cancel stops the pending preview and clears its progress indicator', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Values');
   ws.addRow(['Name', 'Amount']);
-  for (let i = 0; i < 1000; i++) ws.addRow(['row-' + i, i]);
-  render(<XlsxWorkbookGrid blob={new Blob([await wb.xlsx.writeBuffer()])} streaming streamOptions={{ chunkSize: 8 }} height={400} />);
-  const cancel = await screen.findByRole('button', { name: 'Cancel' });
-  fireEvent.click(cancel);
+  for (let i = 0; i < 20_000; i++) ws.addRow(['row-' + i, i]);
+  render(<XlsxWorkbookGrid blob={await saveXlsx(wb)} streaming height={400} />);
+  // Clicked as soon as it is there: the file doesn't take long.
+  await waitFor(() => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
   expect(screen.getByText('Workbook loading cancelled.')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 }, 20000);
 
 test('a streamed file switches to the editable model only after Enable editing', async () => {
-  const wb = new ExcelJS.Workbook(); wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
+  const wb = new Workbook(); wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
   const docs: import('../xlsxDocument').XlsxWorkbookDocument[] = [];
-  render(<XlsxWorkbookGrid blob={new Blob([await wb.xlsx.writeBuffer()])} streaming editable height={400} onDocument={doc => { docs.push(doc); }} />);
+  render(<XlsxWorkbookGrid blob={await saveXlsx(wb)} streaming editable height={400} onDocument={doc => { docs.push(doc); }} />);
   await screen.findByRole('button', { name: 'Enable editing' });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   expect(docs).toHaveLength(0);
@@ -39,8 +36,8 @@ test('a streamed file switches to the editable model only after Enable editing',
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
 }, 20000);
 
-test.each(['worker', 'fallback'] as const)('Enable editing preserves validation enforcement and formula-bound exports through the %s handover', async (transport) => {
-  const wb = new ExcelJS.Workbook();
+test('Enable editing preserves validation enforcement and formula-bound exports', async () => {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Values');
   ws.addRows([['Count', 'Status', 'Limit', 'Date', 'Prompt'], [2, 'Open', 10, new Date('2026-01-01T00:00:00Z'), 'anything']]);
   ws.getCell('A2').dataValidation = {
@@ -49,17 +46,11 @@ test.each(['worker', 'fallback'] as const)('Enable editing preserves validation 
   };
   ws.getCell('B2').dataValidation = { type: 'list', formulae: ['"Open,Closed"'] };
   ws.getCell('D2').dataValidation = { type: 'date', operator: 'greaterThanOrEqual', formulae: ['DATE(2026,1,1)'] };
-  ws.getCell('E2').dataValidation = { type: 'any', formulae: [], showInputMessage: true, promptTitle: 'Help', prompt: 'Enter any value.' } as unknown as ExcelJS.DataValidation;
-  preserveDataValidationSerialization(wb);
-  const archive = await JSZip.loadAsync(await (await xlsxBlobFromWorkbook(wb)).arrayBuffer());
-  const part = archive.file('xl/worksheets/sheet1.xml')!;
-  // ExcelJS's unrestricted prompt has no type attribute in a real file.
-  archive.file('xl/worksheets/sheet1.xml', (await part.async('string')).replace(/type="any"/g, ''));
-  const blob = await diskRoundTrip(new Blob([new Uint8Array(await archive.generateAsync({ type: 'uint8array' }))]));
+  ws.getCell('E2').dataValidation = { type: 'any', formulae: [], showInputMessage: true, promptTitle: 'Help', prompt: 'Enter any value.' };
+  const blob = await diskRoundTrip(await saveXlsx(wb));
   let doc: XlsxWorkbookDocument | undefined;
-  const workerFactory = transport === 'worker' ? await xlsxWorkerFactory() : null;
   const { container } = render(<XlsxWorkbookGrid blob={blob} streaming editable toolbar={false} height={400}
-    streamOptions={{ workerFactory }} onDocument={value => { doc = value; }} />);
+    onDocument={value => { doc = value; }} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());
@@ -84,9 +75,8 @@ test.each(['worker', 'fallback'] as const)('Enable editing preserves validation 
   await waitFor(() => expect(doc!.sheet('Values')!.rows[0]!.A).toBe(5));
   fireEvent.pointerDown(container.querySelector<HTMLElement>('tbody tr[data-row-id="0"] td[data-column-id="B"] [data-row-index]')!);
   expect(container.querySelector('[aria-label="Show validation list"]')).not.toBeNull();
-  // The workbook's native export API must retain the serializer installed in
-  // the worker, as must the editable document's normal export after an edit.
-  for (const [saved, count] of [[new Blob([await doc!.workbook.xlsx.writeBuffer()]), 2], [await doc!.toBlob(), 5]] as const) {
+  // The workbook as it was loaded, and the edited document, both save the rules.
+  for (const [saved, count] of [[await saveXlsx(doc!.workbook), 2], [await doc!.toBlob(), 5]] as const) {
     const reread = await workbookFromBlob(await diskRoundTrip(saved));
     expect(reread.getWorksheet('Values')!.getCell('A2').value).toBe(count);
     expect(reread.getWorksheet('Values')!.getCell('A2').dataValidation).toMatchObject({ type: 'whole', formulae: [1, '$C$2'], error: 'Choose a count within the limit.' });
@@ -98,9 +88,9 @@ test.each(['worker', 'fallback'] as const)('Enable editing preserves validation 
 
 test('replacing the file during editable preparation discards the old request', async () => {
   const file = async (name: string) => {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = new Workbook();
     workbook.addWorksheet('Values').addRows([['Name', 'Amount'], [name, 12]]);
-    return new Blob([await workbook.xlsx.writeBuffer()]);
+    return await saveXlsx(workbook);
   };
   const first = await file('Alice');
   const second = await file('Bob');
@@ -117,10 +107,10 @@ test('replacing the file during editable preparation discards the old request', 
 
 
 test('changing initialSheet after editing retains the same loaded document and edits', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
   wb.addWorksheet('Other').addRows([['Name', 'Amount'], ['Bob', 24]]);
-  const blob = new Blob([await wb.xlsx.writeBuffer()]);
+  const blob = await saveXlsx(wb);
   const docs: XlsxWorkbookDocument[] = [];
   const previews: unknown[] = [];
   const props = { blob, streaming: true, editable: true, height: 400,
@@ -154,9 +144,9 @@ test('changing initialSheet after editing retains the same loaded document and e
 }, 20000);
 
 test('a read-only onDocument consumer still receives and exports a workbook above the default streaming threshold', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
-  const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
+  const zip = await JSZip.loadAsync(writeXlsx(wb));
   zip.file('host-padding.bin', new Uint8Array(1024 ** 2));
   const blob = new Blob([await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })]);
   expect(blob.size).toBeGreaterThan(1024 ** 2);
@@ -179,18 +169,17 @@ test.each(['forced', 'automatic'])('valid CSV starting with PK works with %s str
 }, 20000);
 
 
-test('Enable editing hands worker-loaded spills and frozen panes to structure and drag commands', async () => {
+test('Enable editing hands spills and frozen panes to structure and drag commands', async () => {
   const wb = await workbookFromBlob(await dynamicArrayFixture());
   const ws = wb.getWorksheet('Arrays')!;
   ws.getCell('C1').value = 'MOVE';
   ws.getCell('C2').value = 'destination';
   ws.getCell('C3').value = 'last';
   ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 1 }];
-  const blob = await diskRoundTrip(await xlsxBlobFromWorkbook(wb));
+  const blob = await diskRoundTrip(await saveXlsx(wb));
   let doc: XlsxWorkbookDocument | undefined;
-  const workerFactory = await xlsxWorkerFactory();
   const { container } = render(<XlsxWorkbookGrid blob={blob} streaming editable headerRow="none" height={400}
-    streamOptions={{ workerFactory }} onDocument={value => { doc = value; }} />);
+    onDocument={value => { doc = value; }} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());

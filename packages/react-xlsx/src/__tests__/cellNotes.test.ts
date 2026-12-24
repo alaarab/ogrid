@@ -1,24 +1,23 @@
 /**
- * Cell notes: ExcelJS notes load into the sheet state as ICellNote, edits are
+ * Cell notes: a workbook's notes load into the sheet state as ICellNote, edits are
  * undoable, and export writes them back through a real .xlsx round trip.
  */
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
-import { workbookFromBlob } from '../sheetMapper';
+import { type CellNote, saveXlsx, Workbook } from '../workbook';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { noteText } from '../cellNotes';
 
-async function roundTrip(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
-  const buf = await wb.xlsx.writeBuffer();
-  return workbookFromBlob(new Blob([buf]));
+async function roundTrip(wb: Workbook): Promise<Workbook> {
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
-async function sourceWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function sourceWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Data');
   ws.addRows([['Item', 'Qty'], ['Apple', 3], ['Banana', 1], ['Cherry', 2]]);
   ws.getCell('A2').note = 'Check supplier';
-  ws.getCell('B3').note = { texts: [{ text: 'Low ' }, { font: { bold: true }, text: 'stock' }] } as ExcelJS.Comment;
+  ws.getCell('B3').note = { texts: [{ text: 'Low ' }, { font: { bold: true }, text: 'stock' }] } as CellNote;
   // A note on the promoted header row is not a data cell: it passes through.
   ws.getCell('A1').note = 'Header note';
   return roundTrip(wb);
@@ -26,8 +25,8 @@ async function sourceWorkbook(): Promise<ExcelJS.Workbook> {
 
 describe('xlsx cell notes', () => {
   test('noteText reads plain and rich-text notes', () => {
-    expect(noteText('plain')).toBe('plain');
-    expect(noteText({ texts: [{ text: 'a' }, { text: 'b' }] } as ExcelJS.Comment)).toBe('ab');
+    expect(noteText({ texts: [{ text: 'plain' }] })).toBe('plain');
+    expect(noteText({ texts: [{ text: 'a' }, { text: 'b' }] } as CellNote)).toBe('ab');
     expect(noteText(undefined)).toBe('');
   });
 
@@ -72,7 +71,7 @@ describe('xlsx cell notes', () => {
     const notes = doc.sheet('Data')?.notes ?? [];
     doc.setNotes('Data', notes.filter((n) => n.columnId === 'B'));
     const ws = (await roundTrip(await doc.toWorkbook())).getWorksheet('Data');
-    const note = ws?.getCell('B3').note as ExcelJS.Comment;
+    const note = ws?.getCell('B3').note as CellNote;
     expect(note.texts?.[1]?.font?.bold).toBe(true);
     expect(ws?.getCell('A2').note).toBeUndefined();
   });

@@ -1,7 +1,7 @@
 // Everything on a sheet, apart from its name and place in the workbook. It is
 // read from the file the first time something asks for it.
 
-import { contains, encodeRange, intersects, parseRanges, subtract, type Address, type Range } from './address';
+import { contains, encodeRange, intersects, joinRanges, parseRanges, subtract, type Address, type Range } from './address';
 import { Cell, ColumnRuns, Row } from './cells';
 import type { Drawing } from './drawing';
 import { translateFormula } from './references';
@@ -178,6 +178,13 @@ interface ValidationEntry {
   extended?: boolean;
 }
 
+/** A rule as it reads for one cell. */
+function ruleAt({ rule, origin }: ValidationEntry, row: number, col: number): DataValidation {
+  const move = (formula: string | number | Date) => typeof formula === 'string' && !formula.startsWith('"')
+    ? translateFormula(formula, row - origin.row, col - origin.col) : formula;
+  return { ...rule, ...(rule.formulae ? { formulae: rule.formulae.map(move) } : {}) };
+}
+
 /** A rule and the cells it covers. Its formulas are relative to the first cell of `sqref`. */
 export interface AppliedValidation { sqref: string; rule: DataValidation; extended?: boolean }
 
@@ -199,29 +206,38 @@ export class DataValidations {
     const first = ranges[0];
     if (first) this.entries.push({ ranges, origin: { row: first.top, col: first.left }, rule, ...(extended ? { extended } : {}) });
   }
-  /** Take the rules off a range, or off the whole sheet. */
-  remove(sqref?: string): void {
-    if (sqref === undefined) this.entries = [];
-    else this.cut(parseRanges(sqref));
+  /** Take the rules off a range, or off the whole sheet: all of them, or those a test picks. */
+  remove(sqref?: string, which?: (rule: DataValidation) => boolean): void {
+    if (sqref === undefined) this.entries = which ? this.entries.filter(({ rule }) => !which(rule)) : [];
+    else this.cut(parseRanges(sqref), which);
   }
-  private cut(areas: Range[]): void {
+  private cut(areas: Range[], which?: (rule: DataValidation) => boolean): void {
     this.entries = this.entries.flatMap((entry) => {
+      if (which && !which(entry.rule)) return [entry];
       const ranges = entry.ranges.flatMap((range) => areas.reduce((left, area) => left.flatMap((piece) => subtract(piece, area)), [range]));
       return ranges.length ? [{ ...entry, ranges }] : [];
     });
   }
-  /** The rule for a cell, with formulas as the rule states them. */
+  /** The rule for a cell, with its formulas as they read there. */
   find(address: string): DataValidation | undefined {
     const at = parseRanges(address)[0];
-    return at && this.entries.find(({ ranges }) => ranges.some((range) => contains(range, at.top, at.left)))?.rule;
+    const entry = at && this.entries.find(({ ranges }) => ranges.some((range) => contains(range, at.top, at.left)));
+    return entry && ruleAt(entry, at.top, at.left);
   }
-  /** All rules with the cells they cover. */
+  /** All rules with the cells they cover. Cells that were given the same rule one by one share it. */
   list(): AppliedValidation[] {
-    return this.entries.map(({ ranges, origin, rule, extended }) => {
-      const first = ranges[0] as Range;
-      const move = (formula: string | number | Date) => typeof formula === 'string' && !formula.startsWith('"')
-        ? translateFormula(formula, first.top - origin.row, first.left - origin.col) : formula;
-      return { sqref: ranges.map(encodeRange).join(' '), rule: { ...rule, ...(rule.formulae ? { formulae: rule.formulae.map(move) } : {}) }, ...(extended ? { extended } : {}) };
+    const same = new Map<string, ValidationEntry[]>();
+    for (const entry of this.entries) {
+      const key = JSON.stringify([ruleAt(entry, 1, 1), entry.extended]);
+      const group = same.get(key);
+      if (group) group.push(entry);
+      else same.set(key, [entry]);
+    }
+    return [...same.values()].map((group) => {
+      const entry = group[0] as ValidationEntry;
+      const ranges = group.length === 1 ? entry.ranges : joinRanges(group.flatMap((item) => item.ranges));
+      const { top, left } = ranges[0] as Range;
+      return { sqref: ranges.map(encodeRange).join(' '), rule: ruleAt(entry, top, left), ...(entry.extended ? { extended: true } : {}) };
     });
   }
   [Symbol.iterator](): Iterator<AppliedValidation> {

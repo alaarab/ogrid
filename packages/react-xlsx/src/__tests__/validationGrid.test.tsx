@@ -1,21 +1,19 @@
 import { expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import { diskRoundTrip } from './fixtures/xlsxFile';
 import { allowWorkbookLoads } from './fixtures/workbookWaits';
-import { xlsxWorkerFactory } from './fixtures/xlsxWorker';
 
 allowWorkbookLoads();
 
-async function mount(transport: 'worker' | 'fallback', workbook: ExcelJS.Workbook) {
+async function mount(workbook: Workbook) {
   let doc: XlsxWorkbookDocument | undefined;
-  const workerFactory = transport === 'worker' ? await xlsxWorkerFactory() : null;
-  const blob = await diskRoundTrip(new Blob([await workbook.xlsx.writeBuffer()]));
+  const blob = await diskRoundTrip(await saveXlsx(workbook));
   const view = render(<XlsxWorkbookGrid blob={blob} streaming editable toolbar={false} height={400}
-    streamOptions={{ workerFactory }} onDocument={value => { doc = value; }} />);
+    onDocument={value => { doc = value; }} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());
@@ -30,11 +28,11 @@ async function mount(transport: 'worker' | 'fallback', workbook: ExcelJS.Workboo
   return { ...view, doc: () => doc!, cell, command, undo, saved };
 }
 
-test.each(['worker', 'fallback'] as const)('grid structure commands shift validation once and undo rows, columns and rules together after %s handover', async transport => {
-  const workbook = new ExcelJS.Workbook(), sheet = workbook.addWorksheet('Data');
+test('grid structure commands shift validation once and undo rows, columns and rules together', async () => {
+  const workbook = new Workbook(), sheet = workbook.addWorksheet('Data');
   sheet.addRows([['Count', 'Source'], [2, 'Open'], [3, 'Closed']]);
   sheet.getCell('A2').dataValidation = { type: 'whole', operator: 'between', formulae: [1, 10], showErrorMessage: true };
-  const g = await mount(transport, workbook);
+  const g = await mount(workbook);
   await g.command(0, 'Insert row above');
   let out = await g.saved();
   expect(out.getCell('A3').dataValidation).toMatchObject({ type: 'whole', formulae: [1, 10] });
@@ -63,13 +61,13 @@ test.each(['worker', 'fallback'] as const)('grid structure commands shift valida
   expect(g.doc().canUndo('Data')).toBe(false);
 }, 20000);
 
-test.each(['worker', 'fallback'] as const)('named validation lists and formula names follow the live workbook and undo after %s handover', async transport => {
-  const workbook = new ExcelJS.Workbook(), sheet = workbook.addWorksheet('Data');
+test('named validation lists and formula names follow the live workbook and undo', async () => {
+  const workbook = new Workbook(), sheet = workbook.addWorksheet('Data');
   sheet.addRows([['Status', 'Source', 'Custom'], ['Open', 'Open', 'Open'], ['', 'Closed', '']]);
   workbook.definedNames.add("'Data'!$B$2:$B$3", 'Statuses');
   sheet.getCell('A2').dataValidation = { type: 'list', formulae: ['Statuses'], showErrorMessage: true };
   sheet.getCell('C2').dataValidation = { type: 'custom', formulae: ['COUNTIF(Statuses,C2)=1'], showErrorMessage: true };
-  const g = await mount(transport, workbook);
+  const g = await mount(workbook);
   await g.command(0, 'Insert row above');
   fireEvent.pointerDown(g.cell(1));
   fireEvent.click(screen.getByRole('button', { name: 'Show validation list' }));

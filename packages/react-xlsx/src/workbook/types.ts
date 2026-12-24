@@ -99,6 +99,9 @@ export interface CellStyle {
 export type ErrorCode =
   | '#N/A' | '#REF!' | '#NAME?' | '#DIV/0!' | '#NULL!' | '#VALUE!' | '#NUM!'
   | '#SPILL!' | '#CALC!' | '#FIELD!' | '#BLOCKED!' | '#CONNECT!' | '#UNKNOWN!' | '#BUSY!' | '#GETTING_DATA';
+export const ERROR_CODES: ReadonlySet<string> = new Set<ErrorCode>([
+  '#N/A', '#REF!', '#NAME?', '#DIV/0!', '#NULL!', '#VALUE!', '#NUM!', '#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#UNKNOWN!', '#BUSY!', '#GETTING_DATA',
+]);
 export interface CellErrorValue { error: ErrorCode }
 export interface RichTextRun { text: string; font?: Font }
 export interface CellRichTextValue { richText: RichTextRun[] }
@@ -159,7 +162,7 @@ export type DataValidationOperator =
   | 'between' | 'notBetween' | 'equal' | 'notEqual' | 'greaterThan' | 'lessThan' | 'greaterThanOrEqual' | 'lessThanOrEqual';
 export interface DataValidation {
   type: DataValidationType;
-  /** Bounds or source as Excel stores them, relative to the first cell of the rule's range. */
+  /** Bounds (dates as `Date`), or the source of a list. Formulas are written for the first cell of the rule's range. */
   formulae?: Array<string | number | Date>;
   operator?: DataValidationOperator;
   allowBlank?: boolean;

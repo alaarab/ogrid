@@ -1,13 +1,13 @@
 import '@testing-library/jest-dom';
 import { expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 
 test('hidden worksheet rows stay hidden through insert, delete and undo', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Data');
   ws.addRows([['Name'], ['ordinary'], ['secret'], ['last']]);
   ws.getRow(3).hidden = true;
@@ -28,9 +28,9 @@ test('hidden worksheet rows stay hidden through insert, delete and undo', async 
 });
 
 test.each(['Insert 2 columns left', 'Insert 2 columns right', 'Delete 2 columns'])('%s exports as one Undo/Redo action', async (label) => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Data').addRows([['Name', 'Qty', 'Price', 'Total'], ['one', 2, 3, 6]]);
-  const input = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  const input = await workbookFromBlob(await saveXlsx(wb));
   let doc: XlsxWorkbookDocument | undefined;
   const { container } = render(<XlsxWorkbookGrid workbook={input} height={400} editable onDocument={(d) => { doc = d; }} />);
   await screen.findByText('one');
@@ -55,7 +55,7 @@ test.each(['Insert 2 columns left', 'Insert 2 columns right', 'Delete 2 columns'
 });
 
 test('editable XLSX menus persist structure changes, and Undo restores the worksheet', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Data').addRows([['Name', 'Qty'], ['one', 1], ['two', 2]]);
   let doc: XlsxWorkbookDocument | undefined;
   render(<XlsxWorkbookGrid workbook={wb} height={400} editable onDocument={(d) => { doc = d; }} />);
@@ -86,13 +86,13 @@ test('editable XLSX menus persist structure changes, and Undo restores the works
 });
 
 test('limits notify the host and show a notice, while read-only XLSX menus omit structural actions', async () => {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Data').addRows([['Name', 'Qty'], ['one', 1], ['two', 2]]);
   const notices: unknown[] = [];
   render(<XlsxWorkbookGrid workbook={wb} height={400} limits={{ maxRows: 2 }} onTruncated={(notice) => { notices.push(notice); }} />);
   await screen.findByText('one');
   expect(screen.getByText(/Showing 1 of 3 rows/)).toBeInTheDocument();
-  expect(notices).toEqual([{ sheetName: 'Data', loadedRows: 1, loadedColumns: 2, rowCount: 3, columnCount: 2, parseTruncated: false }]);
+  expect(notices).toEqual([{ sheetName: 'Data', loadedRows: 1, loadedColumns: 2, rowCount: 3, columnCount: 2 }]);
   const cell = screen.getByText('one').closest('[data-row-index]');
   if (!cell) throw new Error('Missing data cell');
   fireEvent.pointerDown(cell);

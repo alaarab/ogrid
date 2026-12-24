@@ -46,6 +46,21 @@ describe('formulas follow', () => {
     expect(workbook.definedNames.get('Where')?.formula).toBe('Data!$B$6:$B$10');
   });
 
+  test('ranges written in unusual ways', () => {
+    const { data } = book();
+    const cases = {
+      'LOG10 (B5)+LOG10(100)': 'LOG10 (B6)+LOG10(100)',
+      'SUM(A1 : B5)': 'SUM(A2:B6)',
+      'SUM(A1:OFFSET(A1,B5,0))': 'SUM(A2:OFFSET(A2,B6,0))',
+      'SUM(Data!A1:Data!B5)': 'SUM(Data!A2:Data!B6)',
+      'SUM(A1:B2:C3)': 'SUM(A2:B3:C4)',
+      'SUM(A1:Last)': 'SUM(A2:Last)',
+    };
+    Object.keys(cases).forEach((formula, i) => { data.getCell(10 + i, 5).value = { formula }; });
+    data.insertRow(1, []);
+    expect(Object.values(cases).map((_, i) => data.getCell(11 + i, 5).formula)).toEqual(Object.values(cases));
+  });
+
   test('a renamed and a removed sheet', () => {
     const { workbook, data, other } = book();
     data.getCell('A1').value = { formula: "SUM('My Sheet'!A1:A3)+'my sheet'!B1" };
@@ -228,6 +243,21 @@ describe('sheets nobody opened', () => {
     expect(parts['xl/worksheets/sheet2.xml']).toContain('<f>Uno!A4</f>');
     expect(parts['xl/worksheets/sheet3.xml']).toContain('<!-- untouched -->');
     expect(readXlsx(writeXlsx(workbook)).getWorksheet('Three')?.getCell('A1').value).toBe('far away');
+  });
+
+  test('follow a sheet whose name is escaped in the file, in any of the ways there are', () => {
+    const name = `R&D "O'Brien"`;
+    for (const [ampersand, apostrophe] of [['&amp;', "'"], ['&#38;', '&apos;'], ['&#x26;', '&#39;']] as const) {
+      const workbook = new Workbook();
+      workbook.addWorksheet(name).getCell('A3').value = 3;
+      workbook.addWorksheet('Two').getCell('A1').value = { formula: `'${name.replaceAll("'", "''")}'!A3`, result: 3 };
+      const bytes = patch(writeXlsx(workbook), {
+        'xl/worksheets/sheet2.xml': (xml) => xml.replace(/<f>.*<\/f>/, `<f>${apostrophe}R${ampersand}D &quot;O${apostrophe}${apostrophe}Brien&quot;${apostrophe}!A3</f>`),
+      });
+      const read = readXlsx(bytes);
+      read.getWorksheet(name)?.insertRow(1, []);
+      expect(readXlsx(writeXlsx(read)).getWorksheet('Two')?.getCell('A1').formula).toBe(`'R&D "O''Brien"'!A4`);
+    }
   });
 
   test('nothing is read or written anew for a workbook that is only opened and saved', () => {

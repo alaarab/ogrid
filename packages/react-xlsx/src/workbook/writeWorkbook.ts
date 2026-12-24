@@ -11,14 +11,15 @@ import { WorkbookFile } from './readWorkbook';
 import { StringTable } from './sharedStrings';
 import type { Row } from './cells';
 import type { SheetContent } from './sheetContent';
-import { moveXml } from './structure';
+import { mentionsSheet, moveXml } from './structure';
+import { runInTurns, runThrough, type Steps } from './steps';
 import { MAIN_NS } from './styles';
 import type { Table } from './tables';
 import { OFFICE_THEME } from './theme';
 import type { OtherSheet, StoredImage, Workbook } from './workbook';
 import { Worksheet } from './worksheet';
 import { surveyRows, writeSheet, type RowSurvey, type SheetWriteContext } from './writeSheet';
-import { child, element, escapeText, isElement, kids, localName, relIdOf, tag, xmlOf, XML_HEADER } from './xml';
+import { child, element, escapeText, isElement, kids, localName, parseXml, relIdOf, tag, xmlOf, XML_HEADER } from './xml';
 import { ZipWriter, type CompressionLevel } from './zip';
 
 export interface WriteXlsxOptions {
@@ -46,10 +47,27 @@ export function writeXlsx(workbook: Workbook, options: WriteXlsxOptions = {}): U
 }
 
 /** The same, handing over the file piece by piece. */
-export function writeXlsxTo(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions = {}): void {
+export function writeXlsxTo(workbook: Workbook, sink: (chunk: Uint8Array) => void, options: WriteXlsxOptions = {}): void {
+  runThrough(writing(workbook, sink, options));
+}
+
+/**
+ * The same as a file to download or upload, made bit by bit so that a page
+ * stays responsive. Leave the workbook as it is until this is done.
+ */
+export async function saveXlsx(workbook: Workbook, { signal, ...options }: WriteXlsxOptions & { signal?: AbortSignal } = {}): Promise<Blob> {
+  const chunks: BlobPart[] = [];
+  await runInTurns(writing(workbook, (chunk) => { chunks.push(chunk as Uint8Array<ArrayBuffer>); }, options), signal);
+  return new Blob(chunks, { type: workbook.source instanceof WorkbookFile ? contentTypeOf(workbook.source) : XLSX_MIME_TYPE });
+}
+export const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** A workbook with macros has a type of its own. */
+const contentTypeOf = ({ pkg, part }: WorkbookFile): string => /macroEnabled/i.test(pkg.typeOf(part)) ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : XLSX_MIME_TYPE;
+
+function* writing(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions): Steps {
   const output = new WorkbookOutput(workbook);
-  for (const tab of workbook.tabs) output.add(tab);
-  output.finish(new ZipWriter(sink, compressionLevel));
+  for (const tab of workbook.tabs) { output.add(tab); yield; }
+  yield* output.finish(new ZipWriter(sink, compressionLevel));
 }
 
 /** Puts a workbook's package together: first its sheets, then everything around them. */
@@ -73,11 +91,13 @@ export class WorkbookOutput {
     this.source = source;
     if (source) openStaleSheets(workbook, source);
 
+    const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited);
     const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
     this.builder = new PackageBuilder(source, (part, type, owner) => {
-      if (!workbook.moves.length || !/(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i.test(type)) return undefined;
+      const refresh = edited && /pivotCacheDefinition\+xml$/i.test(type);
+      if (!refresh && (!workbook.moves.length || !/(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i.test(type))) return undefined;
       const before = source?.text(part) ?? '';
-      const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), before);
+      const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), refresh ? refreshedCache(before) : before);
       return after === before ? undefined : after;
     });
 
@@ -120,7 +140,7 @@ export class WorkbookOutput {
     else this.builder.keep(tab.part as string);
   }
 
-  finish(zip: ZipWriter): void {
+  *finish(zip: ZipWriter): Steps {
     const { workbook, file, source, builder, strings } = this;
     if (!workbook.tabs.some((tab) => tab.state === 'visible')) throw new Error('A workbook needs at least one visible worksheet');
     const opened = workbook.worksheets.some((sheet) => sheet.opened);
@@ -149,19 +169,24 @@ export class WorkbookOutput {
     builder.put(bookPart, type, workbookXml(workbook, file, rels, (sheet) => this.partOf(sheet), this.unsolved), rels);
     const root = documentParts(workbook, file, builder, opened || workbook.moves.length > 0);
     if (!source) root.add('officeDocument', bookPart);
-    builder.write(zip, root);
+    yield* builder.write(zip, root);
     zip.finish();
   }
+}
+
+/** After an edit, a pivot table on cells of this workbook has old totals until Excel goes over them again. */
+function refreshedCache(xml: string): string {
+  const cache = parseXml(xml);
+  if (child(cache, 'cacheSource')?.attrs.type !== 'worksheet' || cache.attrs.refreshOnLoad === '1') return xml;
+  return XML_HEADER + xmlOf({ ...cache, attrs: { ...cache.attrs, refreshOnLoad: '1' } });
 }
 
 /** Read the sheets that mention something renamed, moved or removed since the file was opened, so that they can follow. */
 function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
   for (const sheet of workbook.worksheets) {
     if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
-    const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => escapeText(move.sheet.replace(/'/g, "''")).toLowerCase()));
-    const xml = (source.text(sheet.part as string) ?? '').toLowerCase();
-    // As in One!A1, 'One more'!A1 and One:Two!A1, so that a sheet called "One" isn't found in the word "standalone".
-    if ([...names].some((name) => ['!', "'!", '&apos;!', ':'].some((end) => xml.includes(name + end)))) void sheet.content;
+    const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => move.sheet));
+    if (mentionsSheet(source.text(sheet.part as string) ?? '', names)) void sheet.content;
   }
 }
 

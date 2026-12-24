@@ -274,6 +274,11 @@ export class StyleTable {
     return this.fonts.items[this.formats.items[0]?.fontId ?? 0] ?? DEFAULT_FONT;
   }
 
+  /** Typefaces cells use, or used. */
+  get fontNames(): string[] {
+    return [...new Set(this.fonts.items.flatMap(({ name }) => name ? [name] : []))];
+  }
+
   get(id: number): CellStyle {
     const built = this.styles[id];
     if (built) return built;

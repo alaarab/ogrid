@@ -3,6 +3,7 @@
 // they were.
 
 import { Deflate, Inflate, inflateSync } from 'fflate';
+import { Turns, type Steps } from './steps';
 
 export interface RawEntry {
   data: Uint8Array;
@@ -131,6 +132,17 @@ export class ZipReader {
     return out;
   }
 
+  /** An entry's text, a piece at a time. */
+  *pieces(name: string): Iterable<string> {
+    const entry = this.directory.get(name);
+    if (!entry) return;
+    const data = this.fetch(entry, name);
+    const unpacker = new TextUnpacker(entry, name);
+    for (let at = 0; at < data.length; at += unpacker.slice) {
+      yield unpacker.push(data.subarray(at, at + unpacker.slice), at + unpacker.slice >= data.length);
+    }
+  }
+
   /** Inflate just enough of an entry for `enough` to accept its text. */
   peek(name: string, enough: (text: string) => boolean): string {
     const entry = this.raw(name);
@@ -151,10 +163,41 @@ export interface PieceOptions {
   /** Told how many compressed bytes have been read so far. */
   onProgress?: (bytes: number) => void;
 }
-/** Compressed bytes read at a time. Small enough that what they unpack to doesn't pile up. */
-const SLICE = 1 << 16;
-/** How long the page may freeze when there is no worker, in milliseconds. */
-const TURN = 12;
+/** Compressed bytes to read from a blob at a time. */
+const READ = 1 << 18;
+/** Text to unpack at a time, more or less. */
+const PIECE = 1 << 19;
+
+/** Unpacks an entry's text bit by bit. */
+class TextUnpacker {
+  /** Compressed bytes to put in at a time. */
+  readonly slice: number;
+  private readonly inflate: Inflate | undefined;
+  private decoder: TextDecoder | undefined;
+  private text = '';
+  private size = 0;
+
+  constructor(private readonly entry: Entry, private readonly name: string) {
+    if (entry.method !== 0 && entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
+    this.slice = Math.max(1024, Math.min(1 << 16, Math.ceil(PIECE * entry.compressed / Math.max(1, entry.size))));
+    if (entry.method === 8) this.inflate = new Inflate((chunk, last) => this.add(chunk, last));
+  }
+
+  private add(chunk: Uint8Array, last: boolean): void {
+    this.size += chunk.length;
+    // The declared sizes were checked against the limit, so a lying entry can't get past it.
+    if (this.size > this.entry.size || (last && this.size < this.entry.size)) throw new Error(`Damaged XLSX entry: ${this.name}`);
+    this.decoder ??= new TextDecoder(chunk[0] === 0xff ? 'utf-16le' : chunk[0] === 0xfe ? 'utf-16be' : 'utf-8');
+    this.text += this.decoder.decode(chunk, { stream: !last });
+  }
+  push(data: Uint8Array, last: boolean): string {
+    if (this.inflate) this.inflate.push(data, last);
+    else this.add(data, last);
+    const { text } = this;
+    this.text = '';
+    return text;
+  }
+}
 
 /** Reads a package from a blob or file without ever holding all of it. */
 export class BlobZip {
@@ -189,37 +232,21 @@ export class BlobZip {
   async *pieces(name: string, { signal, onProgress }: PieceOptions = {}): AsyncGenerator<string, void, undefined> {
     const entry = this.directory.get(name);
     if (!entry) throw new Error(`Missing XLSX part: ${name}`);
-    if (entry.method !== 0 && entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
     const from = await this.start(entry, name);
-    let decoder: TextDecoder | undefined;
-    let text = '';
-    let size = 0;
-    const take = (chunk: Uint8Array, final: boolean) => {
-      size += chunk.length;
-      // The declared sizes were checked against the limit, so a lying entry can't get past it.
-      if (size > entry.size) throw new Error(`Damaged XLSX entry: ${name}`);
-      decoder ??= new TextDecoder(chunk[0] === 0xff ? 'utf-16le' : chunk[0] === 0xfe ? 'utf-16be' : 'utf-8');
-      text += decoder.decode(chunk, { stream: !final });
-    };
-    const inflate = entry.method === 8 ? new Inflate(take) : undefined;
-    let turn = performance.now();
-    for (let at = 0; at < entry.compressed; at += SLICE) {
+    const unpacker = new TextUnpacker(entry, name);
+    const turns = new Turns(signal);
+    // Reading from a blob takes a while however little it is, so more is read than unpacked at once.
+    for (let at = 0; at < entry.compressed; at += READ) {
       signal?.throwIfAborted();
-      const end = Math.min(at + SLICE, entry.compressed);
-      const slice = new Uint8Array(await this.blob.slice(from + at, from + end).arrayBuffer());
-      if (inflate) inflate.push(slice, end === entry.compressed);
-      else take(slice, end === entry.compressed);
-      const piece = text;
-      text = '';
-      if (piece) yield piece;
-      onProgress?.(end);
-      if (typeof document !== 'undefined' && performance.now() - turn > TURN) {
-        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-        turn = performance.now();
+      const bytes = new Uint8Array(await this.blob.slice(from + at, from + Math.min(at + READ, entry.compressed)).arrayBuffer());
+      for (let pos = 0; pos < bytes.length; pos += unpacker.slice) {
+        const end = Math.min(pos + unpacker.slice, bytes.length);
+        const piece = unpacker.push(bytes.subarray(pos, end), at + end === entry.compressed);
+        if (piece) yield piece;
+        onProgress?.(at + end);
+        await turns.next();
       }
     }
-    signal?.throwIfAborted();
-    if (size !== entry.size) throw new Error(`Damaged XLSX entry: ${name}`);
   }
 }
 
@@ -318,7 +345,7 @@ export class ZipWriter {
   }
 
   /** Add an entry from bytes, text, or text produced piece by piece. */
-  add(name: string, content: Uint8Array | string | Iterable<string>): void {
+  *add(name: string, content: Uint8Array | string | Iterable<string>): Steps {
     if (content instanceof Uint8Array && this.level === 0) {
       this.copy(name, { data: content, method: 0, crc: crc32(content), size: content.length });
       return;
@@ -327,7 +354,7 @@ export class ZipWriter {
     let compressed = 0;
     const { finish, push } = this.compressor((chunk) => { chunks.push(chunk); compressed += chunk.length; });
     if (content instanceof Uint8Array) push(content);
-    else for (const piece of batched(typeof content === 'string' ? [content] : content)) push(this.encoder.encode(piece));
+    else for (const piece of batched(typeof content === 'string' ? [content] : content)) { push(this.encoder.encode(piece)); yield; }
     const { crc, size } = finish();
     const encoded = this.encoder.encode(name);
     const { offset } = this;

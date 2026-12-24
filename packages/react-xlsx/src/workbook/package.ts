@@ -3,6 +3,7 @@
 // names, and puts together the package that gets saved.
 
 import { escapeAttribute, kids, parseXml, tag, XML_HEADER } from './xml';
+import type { Steps } from './steps';
 import { ZipReader, type RawEntry, type ZipWriter } from './zip';
 
 export interface Relationship {
@@ -184,14 +185,14 @@ export class PackageBuilder {
     for (const rel of rels) if (!rel.external) this.keep(rel.target, owner);
   }
 
-  write(zip: ZipWriter, root: RelationshipList): void {
-    zip.add('[Content_Types].xml', this.contentTypes());
-    zip.add('_rels/.rels', root.toXml(''));
+  *write(zip: ZipWriter, root: RelationshipList): Steps {
+    yield* zip.add('[Content_Types].xml', this.contentTypes());
+    yield* zip.add('_rels/.rels', root.toXml(''));
     for (const [key, { content, rels }] of this.parts) {
       const name = this.names.get(key) as string;
       if (content !== null && typeof content === 'object' && 'copy' in content) zip.copy(name, content.copy);
-      else if (content !== null) zip.add(name, typeof content === 'function' ? content() : content);
-      if (rels) zip.add(relsPart(name), rels);
+      else if (content !== null) yield* zip.add(name, typeof content === 'function' ? content() : content);
+      if (rels) yield* zip.add(relsPart(name), rels);
     }
   }
 
@@ -224,7 +225,8 @@ export function openPackage(data: ArrayBuffer | Uint8Array, maxUncompressedBytes
 
 export const isZip = (data: ArrayBuffer | Uint8Array): boolean => {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data, 0, Math.min(4, data.byteLength));
-  return bytes[0] === 0x50 && bytes[1] === 0x4b;
+  // "PK" by itself could also start a CSV file.
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && [0x0403, 0x0605, 0x0807].includes((bytes[2] ?? 0) + (bytes[3] ?? 0) * 256);
 };
 /** Bytes of an Office file from before 2007, or of an encrypted one. */
 export const isCompoundFile = (data: ArrayBuffer | Uint8Array): boolean => {

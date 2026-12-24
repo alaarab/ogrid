@@ -1,7 +1,7 @@
 // Names for ranges, constants and formulas. The text is kept as Excel stores
 // it; ranges are read out of it when asked.
 
-import { columnLetter, contains, encodeAddress, MAX_COLUMN, MAX_ROW, parseRange, quoteSheet, type Range } from './address';
+import { columnLetter, contains, encodeAddress, intersects, MAX_COLUMN, MAX_ROW, parseRange, quoteSheet, subtract, type Range } from './address';
 import { mapReferences } from './references';
 import type { Workbook } from './workbook';
 import type { Worksheet } from './worksheet';
@@ -67,13 +67,16 @@ export class DefinedNames {
     this.set(name, [...parts, text].join(','));
   }
 
-  /** Take a range off a name; the name goes when nothing is left. */
+  /** Take cells off a name; the name goes when nothing is left. */
   remove(reference: string, name: string): void {
     const existing = this.get(name);
     const found = target(reference);
     if (!existing || !found) return;
-    const text = absoluteReference(found.sheet, found.range);
-    const parts = splitUnion(existing.formula).filter((part) => part !== text);
+    const parts = splitUnion(existing.formula).flatMap((part) => {
+      const area = target(part);
+      if (!area || area.sheet.toLowerCase() !== found.sheet.toLowerCase() || !intersects(area.range, found.range)) return [part];
+      return subtract(area.range, found.range).map((range) => absoluteReference(area.sheet, range));
+    });
     if (parts.length) existing.formula = parts.join(',');
     else this.delete(name);
   }

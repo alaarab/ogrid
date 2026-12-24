@@ -18,42 +18,37 @@
 //
 // React: 18 or 19 (mount() uses react-dom/client, which React 17 lacks).
 //
-// Format support: .xlsx + CSV/TSV. Built on ExcelJS (active, MIT, on
-// npm). The previous SheetJS-backed builds are gone — `xlsx` on npm is
-// stuck at the vulnerable 0.18.5. See CHANGELOG 2.12.0 for the swap.
+// Format support: .xlsx, .xlsm and CSV/TSV, through the workbook engine in
+// ./workbook. The engine works without a grid, or React, too:
+//      import { readXlsx, Workbook } from '@alaarab/ogrid-react-xlsx/workbook';
 
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type ExcelJS from 'exceljs';
+import type { Workbook } from './workbook';
 import { XlsxWorkbookGrid, type XlsxWorkbookGridProps } from './XlsxWorkbookGrid';
 export { XlsxGrid, type XlsxGridProps, type XlsxTruncationNotice } from './XlsxGrid';
 export { XlsxWorkbookGrid, type XlsxWorkbookGridProps } from './XlsxWorkbookGrid';
-export { streamWorkbook, type StreamedXlsxWorkbook, type XlsxStreamOptions, type XlsxStreamChunk, type XlsxStreamSheet } from './streamingClient';
+export { streamWorkbook, type StreamedXlsxWorkbook, type XlsxStreamOptions, type XlsxStreamChunk, type XlsxStreamSheet } from './streamWorkbook';
+export { workbookFromBlob, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_UNCOMPRESSED_BYTES, type WorkbookLoadOptions } from './loadWorkbook';
+export { columnWidthToPx, pxToColumnWidth, DEFAULT_COLUMN_WIDTH_CHARS } from './workbook/units';
+export { readXlsx, saveXlsx, Workbook, XLSX_MIME_TYPE } from './workbook';
 export {
-  workbookFromBlob,
   sheetToGridData,
   listSheets,
   cellKey,
-  columnWidthToPx,
-  pxToColumnWidth,
   isDefaultStyle,
-  DEFAULT_COLUMN_WIDTH_CHARS,
+  type SheetFormula,
   type SheetGridData,
   type SheetFormatting,
   type SheetRow,
   type SheetToGridDataOptions,
-  type WorkbookLoadOptions,
   DEFAULT_MAX_ROWS,
   DEFAULT_MAX_COLS,
   DEFAULT_MAX_CELLS,
-  DEFAULT_MAX_FILE_BYTES,
-  DEFAULT_MAX_UNCOMPRESSED_BYTES,
 } from './sheetMapper';
 export {
   exportToXlsx,
   workbookFromGridData,
-  xlsxBlobFromWorkbook,
-  XLSX_MIME_TYPE,
   type XlsxExportOptions,
 } from './exportToXlsx';
 export { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
@@ -81,11 +76,10 @@ export { readSelection, type IMergedCell, type XlsxSelection } from './gridAdapt
 
 export interface MountOptions {
   streaming?: XlsxWorkbookGridProps['streaming'];
-  streamOptions?: XlsxWorkbookGridProps['streamOptions'];
   onStreamedWorkbook?: XlsxWorkbookGridProps['onStreamedWorkbook'];
   onLoadProgress?: XlsxWorkbookGridProps['onLoadProgress'];
   /** Pre-parsed workbook (use this OR blob, not both). */
-  workbook?: ExcelJS.Workbook;
+  workbook?: Workbook;
   /** Raw blob — parsed lazily inside the component. */
   blob?: Blob;
   initialSheet?: string;
