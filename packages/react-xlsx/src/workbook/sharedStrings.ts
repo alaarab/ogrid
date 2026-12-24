@@ -4,7 +4,7 @@ import { readRuns, runsXml, textXml } from './notes';
 import type { Steps } from './steps';
 import { MAIN_NS } from './styles';
 import { freeze, type CellRichTextValue } from './types';
-import { child, decodeExcelText, decodeXml, kids, localName, OPEN, tag, textOf, XmlScanner, XML_HEADER, type XmlElement } from './xml';
+import { child, decodeExcelText, decodeXml, kids, localName, OPEN, openingTag, readAttributes, tag, textOf, XmlScanner, XML_HEADER, type XmlElement } from './xml';
 
 export type SharedString = string | CellRichTextValue;
 
@@ -17,7 +17,7 @@ export function readText(node: XmlElement): SharedString {
 /** What goes into an `<si>` or `<is>` element. */
 export const sharedXml = (value: SharedString): string => typeof value === 'string' ? textXml(value) : runsXml(value.richText);
 
-const ROOT = /<((?:[\w.-]+:)?)sst\b[^>]*>/;
+const ROOT = openingTag('sst');
 
 /** Visit every entry from a position on, with its place in the text. */
 function eachString(xml: string, start: number, visit: (value: () => SharedString, from: number, to: number) => void): void {
@@ -108,6 +108,10 @@ export class StringTable {
     this.count++;
     if (id < this.values.length) this.values[id] ??= '';
   }
+  /** Keep all of them, when nobody can tell which ones are used. */
+  keepAll(): void {
+    for (let id = 0; id < this.values.length; id++) this.values[id] ??= '';
+  }
   get size(): number { return this.values.length; }
 
   /** Entries nobody uses any more are blanked, so text deleted from a sheet is gone from the file. */
@@ -116,7 +120,8 @@ export class StringTable {
     const match = source === undefined ? null : ROOT.exec(source);
     const root = match?.[0] ?? '';
     if (source && match) eachString(source, match.index + root.length, (_, from, to) => { places.push([from, to]); });
-    const namespaces = Object.fromEntries([...root.matchAll(/(xmlns(?::[\w.-]+)?)=["']([^"']*)["']/g)].map((match) => [match[1] as string, match[2] as string]));
+    const attrs = match?.[2] ?? '';
+    const namespaces = Object.fromEntries(Object.entries(readAttributes(attrs, 0, attrs.length)).filter(([name]) => name.startsWith('xmlns')));
     yield `${XML_HEADER}${tag('sst', { xmlns: MAIN_NS, ...namespaces, count: this.count, uniqueCount: this.size }).slice(0, -2)}>`;
     for (let id = 0; id < this.values.length; id++) {
       const value = this.values[id];

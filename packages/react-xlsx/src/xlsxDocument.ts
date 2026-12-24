@@ -750,11 +750,10 @@ export class XlsxWorkbookDocument {
       isCellOccupied: (col, row) => isLoaded(col, row) ? !isBlank(accessor.getCellValue(col, row)) : !isFilled(col, row) && !isBlank(stored(col, row)),
       isCellMerged: (col, row) => {
         const current = state();
-        if (current && isLoaded(col, row) && current.merges !== current.source.formatting.merges) {
-          const holds = (merge: IMergedCell) => overlaps(this.mergeBounds(current, merge), { top: row, bottom: row, left: col, right: col });
-          return current.merges.some(holds);
-        }
-        return !!this.worksheet(sheetName)?.content.merges.at(row + 1 + offset(), col + 1);
+        const block = this.worksheet(sheetName)?.content.merges.at(row + 1 + offset(), col + 1);
+        // One that starts in the header row isn't among the grid's own.
+        if (!current || !isLoaded(col, row) || current.merges === current.source.formatting.merges || (block && block.top <= offset())) return block !== undefined;
+        return current.merges.some((merge) => overlaps(this.mergeBounds(current, merge), { top: row, bottom: row, left: col, right: col }));
       },
       getRowCount: () => (this.worksheet(sheetName)?.rowCount ?? 0) - offset(),
       getColumnCount: () => this.worksheet(sheetName)?.columnCount ?? 0,
@@ -821,8 +820,8 @@ export class XlsxWorkbookDocument {
       const sheet = out.getWorksheet(state.name);
       return sheet ? [{ state, sheet, changed: this.writeValues(state, sheet) }] : [];
     });
-    // One changed value can change a formula anywhere.
-    const changed = written.some((sheet) => sheet.changed);
+    // One changed value can change a formula anywhere, and so can a row that is gone.
+    const changed = this.current !== this.workbook || written.some((sheet) => sheet.changed);
     // Results on sheets nobody opened are from before the change.
     if (changed) out.calcProperties.fullCalcOnLoad = true;
     for (const { state, sheet } of written) {
@@ -862,7 +861,11 @@ export class XlsxWorkbookDocument {
         changed = true;
         const cell = sheet.getCell(index + 1 + offset, c + 1);
         // A covered cell has no value of its own, and setting one would go to the block's first cell.
-        if (cell.master !== cell) return;
+        // The grid doesn't show a block that starts in the header row, so there people can fill in the rest.
+        if (cell.master !== cell) {
+          if (cell.master.row > offset || isBlank(value)) return;
+          merges.removeCrossing({ top: cell.row, bottom: cell.row, left: cell.col, right: cell.col });
+        }
         // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
         cell.hyperlink = undefined;
         cell.value = isFormulaText(value) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
@@ -871,6 +874,9 @@ export class XlsxWorkbookDocument {
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.
       merges.removeCrossing(range);
+      for (const row of sheet.content.rows.within(range.top, range.bottom)) {
+        for (const cell of row.cells.slice(range.left - 1, range.right)) if (cell && cell.stored !== null && (cell.row > range.top || cell.col > range.left)) cell.value = null;
+      }
       merges.add(range);
     }
     return changed;

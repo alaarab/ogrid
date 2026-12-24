@@ -11,6 +11,7 @@ import { WorkbookFile } from './readWorkbook';
 import { StringTable } from './sharedStrings';
 import type { Row } from './cells';
 import type { SheetContent } from './sheetContent';
+import { SheetReader, type RowHandler } from './rowParser';
 import { mentionsSheet, moveXml } from './structure';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { MAIN_NS } from './styles';
@@ -69,6 +70,7 @@ export const fittingName = (filename: string, type: string): string =>
 
 function* writing(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions): Steps {
   const output = new WorkbookOutput(workbook);
+  yield* output.keepStrings();
   for (const tab of workbook.tabs) { output.add(tab); yield; }
   yield* output.finish(new ZipWriter(sink, compressionLevel));
 }
@@ -108,7 +110,6 @@ export class WorkbookOutput {
       const kept = workbook.worksheets.filter((sheet) => !sheet.opened);
       const changed = kept.length < workbook.worksheets.length;
       this.strings = new StringTable(changed ? file?.strings : undefined, kept.length > 0);
-      if (changed && source) for (const sheet of kept) keepStrings(source.text(sheet.part as string) ?? '', this.strings);
     }
     this.context = {
       builder: this.builder, source, strings: this.strings, styles: workbook.styles, date1904: workbook.properties.date1904 === true,
@@ -116,6 +117,24 @@ export class WorkbookOutput {
       imagePart: (id) => imagePart(workbook.images[id], id, this.builder),
       tableId: tableNumbers(workbook, file),
     };
+  }
+
+  /** Find out which shared texts belong to sheets that are copied as they are. */
+  *keepStrings(): Steps {
+    const { workbook: { worksheets }, source, strings } = this;
+    if (!source || !strings || !worksheets.some((sheet) => sheet.opened)) return;
+    const handler: RowHandler = { row: () => undefined, cell: (_row, _column, _style, type, value) => { if (type === 's' && value) strings.keep(Number(value)); } };
+    for (const { opened, part } of worksheets) {
+      if (opened || part === undefined) continue;
+      try {
+        const reader = new SheetReader(handler);
+        for (const piece of source.zip.pieces(part)) { reader.push(piece); yield; }
+        reader.finish();
+      } catch {
+        // A damaged sheet is copied too.
+        strings.keepAll();
+      }
+    }
   }
 
   /** The part a sheet goes in. */
@@ -191,11 +210,6 @@ function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
     const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => move.sheet));
     if (mentionsSheet(source.text(sheet.part as string) ?? '', names)) void sheet.content;
   }
-}
-
-/** Note the shared strings of a sheet that is copied as it is. */
-function keepStrings(xml: string, strings: StringTable): void {
-  for (const match of xml.matchAll(/<(?:[\w.-]+:)?c\s[^>]*?\bt=["']s["'][^>]*>\s*<(?:[\w.-]+:)?v>(\d+)</g)) strings.keep(Number(match[1]));
 }
 
 function imagePart(image: StoredImage | undefined, id: number, builder: PackageBuilder): string {

@@ -3,7 +3,7 @@
 // takes the text in pieces, so a sheet never has to be one string.
 
 import { MAX_COLUMN, MAX_ROW } from './address';
-import { decodeXml, readAttributes, XmlScanner, OPEN, textOf, type XmlElement } from './xml';
+import { decodeXml, openingTag, readAttributes, XmlScanner, OPEN, textOf, type XmlElement } from './xml';
 
 export interface FormulaSource { text: string; attrs: Record<string, string> | undefined }
 
@@ -193,7 +193,7 @@ function columnOf(xml: string, from: number, to: number): number {
   return column;
 }
 function rowOfFirstCell(xml: string, from: number): number | undefined {
-  const cell = /\s*<(?:\w+:)?c\s[^>]*?\br="[A-Z]+(\d+)"/y;
+  const cell = /\s*<(?:\w+:)?c\s[^>]*?\br\s*=\s*["'][A-Z]+(\d+)["']/y;
   cell.lastIndex = from;
   const match = cell.exec(xml);
   return match ? Number(match[1]) : undefined;
@@ -206,8 +206,7 @@ export interface SheetText {
   tail: string;
 }
 
-/** The tag that starts the rows; a quoted attribute may hold a ">". */
-const DATA_START = /<((?:[\w.-]+:)?)sheetData(?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(\/?)>/;
+const DATA_START = openingTag('sheetData');
 
 /** Splits a sheet's text, arriving in pieces, into rows to read at once and the settings around them. */
 export class SheetReader {
@@ -231,7 +230,7 @@ export class SheetReader {
       this.text = this.text.slice(match.index + match[0].length);
       this.rowEnd = `</${match[1]}row>`;
       this.dataEnd = `</${match[1]}sheetData`;
-      this.state = match[2] ? 'tail' : 'rows';
+      this.state = match[3] ? 'tail' : 'rows';
     }
     if (this.state !== 'rows') return;
     const end = this.text.indexOf(this.dataEnd);

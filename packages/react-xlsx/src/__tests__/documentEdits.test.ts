@@ -116,6 +116,49 @@ describe('the kind of file', () => {
   });
 });
 
+describe('a block that starts in the header row', () => {
+  const twoRowHeader = () => documentOf([['Name', 'Q1'], [null, 5], ['Ann', 7], ['Bo', 9]], (workbook) => workbook.getWorksheet('Data')?.mergeCells('A1:A2'), { headerRow: 'header' });
+
+  test('makes way for what someone types under it', () => {
+    const document = twoRowHeader();
+    document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 'typed' }]);
+    const saved = readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data');
+    expect([saved?.getCell('A1').value, saved?.getCell('A2').value, saved?.merges]).toEqual(['Name', 'typed', []]);
+    // Other edits leave it alone.
+    const other = twoRowHeader();
+    other.setCellValues('Data', [{ rowId: 1, columnId: 'A', value: 'typed' }]);
+    expect(mergesOf(other)).toEqual(['A1:A2']);
+  });
+
+  test('stays in the way of arrays after other cells were merged', () => {
+    const document = twoRowHeader();
+    const accessor = document.formulaDataAccessor('Data');
+    expect(accessor.isCellMerged?.(0, 0)).toBe(true);
+    document.mergeCells('Data', { rowIds: [1, 2], columnIds: ['B'] });
+    expect([accessor.isCellMerged?.(0, 0), accessor.isCellMerged?.(1, 1), accessor.isCellMerged?.(0, 1)]).toEqual([true, true, false]);
+    document.unmergeCells('Data', { rowIds: [1], columnIds: ['B'] });
+    expect([accessor.isCellMerged?.(0, 0), accessor.isCellMerged?.(1, 1)]).toEqual([true, false]);
+  });
+});
+
+test('a value put under a new block is not saved', () => {
+  const document = documentOf([[1, null], [3, 4]], undefined, { headerRow: 'none' });
+  document.mergeCells('Data', { rowIds: [0], columnIds: ['A', 'B'] });
+  document.setCellValues('Data', [{ rowId: 0, columnId: 'B', value: 'pasted' }]);
+  expect(sheetXml(document)).not.toContain('r="B1" t=');
+  expect(mergesOf(document)).toEqual(['A1:B1']);
+});
+
+test('results follow when a row goes', () => {
+  const document = documentOf([[1], [2], [3], [{ formula: 'SUM(A1:A3)', result: 6 }]], undefined, { headerRow: 'none' });
+  document.sheet('Data');
+  document.deleteRows('Data', 0, 1);
+  document.recordFormulaResults('Data', { updatedCells: [{ col: 0, row: 2, oldValue: 6, newValue: 5 }] } as never);
+  expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('A3').value).toEqual({ formula: 'SUM(A1:A2)', result: 5 });
+  document.undo('Data');
+  expect(document.toWorkbook().getWorksheet('Data')?.getCell('A4').value).toEqual({ formula: 'SUM(A1:A3)', result: 6 });
+});
+
 test('a formula that comes to empty text keeps that result', () => {
   const document = documentOf([[1, { formula: 'IF(A1=1,"","x")', result: '' }]], undefined, { headerRow: 'none' });
   document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 1.5 }]);

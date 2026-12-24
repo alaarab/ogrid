@@ -11,7 +11,7 @@ import { readColor, StyleTable } from './styles';
 import type { ColorValue, ImageExtension, WorkbookView, WorksheetState } from './types';
 import { Workbook, type WorkbookSource } from './workbook';
 import type { Worksheet } from './worksheet';
-import { child, decodeXml, descendants, isOn, kids, localName, number, parseXml, relIdOf, textOf, type XmlElement } from './xml';
+import { child, descendants, isOn, kids, localName, number, openingTag, parseXml, readAttributes, relIdOf, textOf, type XmlElement } from './xml';
 
 export interface ReadXlsxOptions {
   /** Refuse files that unpack to more than this many bytes. */
@@ -88,10 +88,9 @@ export class WorkbookFile implements WorkbookSource {
   /** Id and name of each table on a sheet, without reading more than the start of its part. */
   tables(part: string): Array<{ part: string; id: number; name: string }> {
     return this.pkg.targets(part, 'table').map((table) => {
-      const head = this.pkg.zip.peek(table, (text) => /<(?:[\w.-]+:)?table\b[^>]*>/.test(text));
-      const root = /<(?:[\w.-]+:)?table\b[^>]*>/.exec(head)?.[0] ?? '';
-      const attribute = (name: string) => decodeXml(new RegExp(`\\s${name}="([^"]*)"`).exec(root)?.[1] ?? '');
-      return { part: table, id: Number(attribute('id')) || 0, name: attribute('displayName') || attribute('name') };
+      const source = TABLE.exec(this.pkg.zip.peek(table, (text) => TABLE.test(text)))?.[2] ?? '';
+      const { id, displayName, name } = readAttributes(source, 0, source.length);
+      return { part: table, id: Number(id) || 0, name: displayName || name || '' };
     });
   }
   tableNames(part: string): string[] {
@@ -99,6 +98,7 @@ export class WorkbookFile implements WorkbookSource {
   }
 }
 
+const TABLE = openingTag('table');
 const IMAGE_TYPES: Record<string, ImageExtension> = { jpg: 'jpeg', jpeg: 'jpeg', jpe: 'jpeg', png: 'png', gif: 'gif', bmp: 'bmp', tif: 'tiff', tiff: 'tiff', emf: 'emf', wmf: 'wmf', svg: 'svg', webp: 'webp' };
 
 function imageFor(images: Workbook['images'], pkg: SourcePackage, part: string): number {

@@ -3,7 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { streamWorkbook } from '../../streamWorkbook';
 import { readXlsx, Workbook, writeXlsx } from '../index';
-import { patch, PNG } from './helpers';
+import type { WorkbookFile } from '../readWorkbook';
+import { partsOf, patch, PNG } from './helpers';
 
 function sample(): Uint8Array<ArrayBuffer> {
   const workbook = new Workbook();
@@ -19,7 +20,9 @@ function sample(): Uint8Array<ArrayBuffer> {
   sheet.getRow(2).height = 30;
   sheet.getColumn(2).width = 20;
   sheet.addImage(workbook.addImage({ base64: PNG, extension: 'png' }), 'E1:F3');
-  workbook.addWorksheet('Hidden', { state: 'hidden' }).getCell('C3').value = 'x';
+  const other = workbook.addWorksheet('Hidden', { state: 'hidden' });
+  other.addTable({ name: 'Sales', ref: 'A1', columns: [{ name: 'Region' }, { name: 'Note' }], rows: [['North', 'only here'], ['South', 'plain ']] });
+  other.getCell('C9').value = 'x';
   workbook.definedNames.set('Total', 'Data!$B$2:$B$3');
   return writeXlsx(workbook);
 }
@@ -68,8 +71,28 @@ test.each(Object.keys(spellings))('%s', async (name) => {
   const expected = readXlsx(original);
   for (const sheet of expected.worksheets) sheet.getCell('H9').value = 'new';
   expect(contentOf(readXlsx(writeXlsx(opened)))).toEqual(contentOf(readXlsx(writeXlsx(expected))));
+  // And with one sheet written anew and the other copied, texts and all.
+  const partly = readXlsx(bytes);
+  partly.getWorksheet('Data')?.addTable({ name: 'Costs', ref: 'H20', columns: [{ name: 'Item' }], rows: [['Paper']] });
+  const saved = writeXlsx(partly);
+  expect(partsOf(saved)['xl/worksheets/sheet2.xml']).toBe(partsOf(bytes)['xl/worksheets/sheet2.xml'] ?? '');
+  const again = readXlsx(saved);
+  expect((contentOf(again) as [unknown, unknown[]])[1][1]).toEqual((contentOf(readXlsx(original)) as [unknown, unknown[]])[1][1]);
+  expect(new Set(again.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : (again.source as WorkbookFile).tables(sheet.part).map(({ id }) => id))).size).toBe(2);
   const rowsOf = async (data: Uint8Array<ArrayBuffer>) => [...(await streamWorkbook(new Blob([data]))).sheets.values()].map(({ rows }) => rows);
   expect(await rowsOf(bytes)).toEqual(await rowsOf(original));
+});
+
+test('rows without a number take it from their first cell', () => {
+  const bytes = patch(original, { 'xl/worksheets/sheet1.xml': (text) => text.replace(/<sheetData>.*<\/sheetData>/s, "<sheetData><row><c r = 'B4'><v>1</v></c></row><row><c><v>2</v></c></row></sheetData>") });
+  const sheet = readXlsx(bytes).getWorksheet('Data');
+  expect([sheet?.getCell('B4').value, sheet?.getCell('A5').value]).toEqual([1, 2]);
+});
+
+test('a damaged sheet that is copied keeps its texts', () => {
+  const workbook = readXlsx(patch(original, { 'xl/worksheets/sheet2.xml': (text) => text.replace('</sheetData>', '</oops>') }));
+  workbook.getWorksheet('Data')?.getRow(1).getCell(1);
+  expect(partsOf(writeXlsx(workbook))['xl/sharedStrings.xml']).toContain('only here');
 });
 
 describe('a sheet whose rows cannot be found', () => {
