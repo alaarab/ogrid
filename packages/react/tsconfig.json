@@ -3,8 +3,19 @@
   "compilerOptions": {
     "declarationDir": "dist/types",
     "outDir": "dist/esm",
-    "rootDir": "src",
+    "rootDir": "..",
     "jsx": "react-jsx",
+    "paths": {
+      "@alaarab/ogrid-core": [
+        "../core/src/index.ts"
+      ],
+      "@alaarab/ogrid-core/formula": [
+        "../core/src/formula/index.ts"
+      ],
+      "@alaarab/ogrid-core/formula/assist": [
+        "../core/src/formula/assist.ts"
+      ]
+    },
     "noUncheckedIndexedAccess": true
   },
   "include": [

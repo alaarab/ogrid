@@ -106,6 +106,25 @@ test.describe('Grid rendering', () => {
     }
   });
 
+  test('rows keep their height when the page styles tables as blocks', async ({ page }) => {
+    await waitForGrid(page);
+    const sizes = () => page.evaluate(() => {
+      const height = (el: Element | null | undefined) => Math.round(el?.getBoundingClientRect().height ?? 0);
+      return {
+        region: height(document.querySelector('[data-ogrid-scroll-container]')),
+        rows: Array.from(document.querySelectorAll('tbody tr')).slice(0, 5).map(height),
+      };
+    });
+    const before = await sizes();
+    expect(before.rows).toHaveLength(5);
+    for (const height of before.rows) expect(height).toBeGreaterThan(20);
+    // Docusaurus (Infima) and other CSS resets do this.
+    await page.addStyleTag({ content: 'table { display: block; overflow: auto; width: 100%; }' });
+    const after = await sizes();
+    expect(after.region).toBeGreaterThan(before.rows.reduce((sum, height) => sum + height, 0));
+    for (const height of after.rows) expect(height).toBeGreaterThan(20);
+  });
+
   test('first row contains "Project A" as project name', async ({ page }) => {
     await waitForGrid(page);
     const names = await getColumnTexts(page, 'name');

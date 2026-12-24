@@ -22,9 +22,9 @@ The demo uses React Radix styling. Each framework renders filter UI with its nat
 Set `filterable` on a column definition. The `type` field picks the filter UI:
 
 ```tsx
-import { OGrid } from '@alaarab/ogrid-react-radix';
+import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-radix';
 
-const columns = [
+const columns: IColumnDef<Person>[] = [
   {
     columnId: 'name',
     name: 'Name',
@@ -43,7 +43,7 @@ const columns = [
   {
     columnId: 'salary',
     name: 'Salary',
-    type: 'numeric' as const,
+    type: 'numeric',
     valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
   },
 ];

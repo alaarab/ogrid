@@ -16,6 +16,7 @@ tsup.config.bundled_*.mjs
 *.local
 .cursor
 .docusaurus
+packages/docs/.samples
 packages/docs/build
 
 # AI context / internal docs — not for public repo

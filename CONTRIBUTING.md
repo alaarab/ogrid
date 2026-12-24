@@ -7,7 +7,7 @@ Thanks for your interest in contributing! This guide covers everything you need 
 OGrid uses **Bun** as the package manager, script runner, and test runner, with **Turborepo** for the monorepo pipeline.
 
 ```bash
-# Prerequisites: Bun 1.4.2 (https://bun.com/docs/installation), Node >= 22.18 (CI uses 26.8.1)
+# Prerequisites: Bun 1.4.2 (https://bun.com/docs/installation), Node >= 22.19 (CI uses 26.10.0)
 git clone https://github.com/alaarab/ogrid.git
 cd ogrid
 bun install
@@ -20,7 +20,8 @@ Useful commands:
 bun run test                  # all unit tests (bun:test)
 bun run lint                  # Biome
 bun run typecheck             # tsc across all packages
-bun run test:e2e:smoke        # browser merge gate (React Radix)
+bun run check:docs-samples    # typecheck the code samples in the docs (build first)
+bun run test:e2e:smoke        # quick browser check of both kits (CI runs the full suite)
 bun run docs:dev:full         # build workspace packages + start the docs site
 bun run storybook:react-radix # component workbench (also :react-fluent)
 ```
@@ -51,7 +52,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full architecture documentation
 
 6. Open a pull request with a clear description of what changed and why.
 
-CI runs lint, typecheck, unit tests, a full build with bundle-size budgets, and a browser smoke suite on every PR — all of these must be green to merge.
+CI runs lint, typecheck, unit tests, a full build with bundle-size budgets, and the browser suites (Chromium for both kits, part of it on Firefox, and the built docs) on every PR — all of these must be green to merge.
 
 ## Reporting bugs and requesting features
 

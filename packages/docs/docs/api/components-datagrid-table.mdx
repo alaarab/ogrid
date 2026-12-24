@@ -26,11 +26,13 @@ import { DataGridTable } from '@alaarab/ogrid-react-fluent';
 | `columns` | `(IColumnDef<T> \| IColumnGroupDef<T>)[]` | **Required** | Column definitions (flat or grouped). |
 | `getRowId` | `(item: T) => RowId` | **Required** | Function to extract a unique ID from each row item. |
 | `sortBy` | `string` | `undefined` | Currently sorted column ID. |
-| `sortDirection` | `'asc' \| 'desc'` | `undefined` | Sort direction. |
-| `onSortChange` | `(field: string, direction: 'asc' \| 'desc') => void` | `undefined` | Callback when user clicks a sortable column header. |
-| `filters` | `IFilters` | `{}` | Active filter values (column ID  to  FilterValue). |
-| `onFiltersChange` | `(filters: IFilters) => void` | `undefined` | Callback when filters are applied or cleared. |
-| `visibleColumns` | `Set<string>` | All columns | Set of visible column IDs. |
+| `sortDirection` | `'asc' \| 'desc'` | **Required** | Sort direction. |
+| `onColumnSort` | `(columnId: string, direction?: 'asc' \| 'desc' \| null, options?: { additive?: boolean }) => void` | **Required** | Sort request from a column header. `direction` is `undefined` to toggle and `null` to clear. |
+| `filters` | `IFilters` | **Required** | Active filter values (column ID to `FilterValue`). |
+| `onFilterChange` | `(columnId: string, value: FilterValue \| undefined) => void` | **Required** | One column's filter was applied, or cleared (`undefined`). |
+| `filterOptions` | `Record<string, FilterOption[]>` | **Required** | Choices for multi-select filters, by filter field. |
+| `loadingFilterOptions` | `Record<string, boolean>` | **Required** | Filter fields whose choices are still loading. |
+| `visibleColumns` | `Set<string>` | **Required** | Set of visible column IDs. |
 | `onVisibilityChange` | `(columnId: string, visible: boolean) => void` | `undefined` | Callback when column visibility changes. |
 | `onSetVisibleColumns` | `(columns: Set<string>) => void` | `undefined` | Bulk-set all visible columns (used by Select All / Clear All). |
 | `editable` | `boolean` | `false` | Enable inline cell editing. |
@@ -75,12 +77,21 @@ const data: Product[] = [
   { id: 2, name: 'Gadget', price: 49.99 },
 ];
 
+const visibleColumns = new Set(['name', 'price']);
+
 function MyGrid() {
   return (
     <DataGridTable
       items={data}
       columns={columns}
       getRowId={(item) => item.id}
+      visibleColumns={visibleColumns}
+      sortDirection="asc"
+      onColumnSort={() => {}}
+      filters={{}}
+      onFilterChange={() => {}}
+      filterOptions={{}}
+      loadingFilterOptions={{}}
       aria-label="Product catalog"
     />
   );
@@ -90,29 +101,43 @@ function MyGrid() {
 ### With Sorting and Filtering (React)
 
 ```tsx
-import { DataGridTable } from '@alaarab/ogrid-react-radix';
-import { useState } from 'react';
+import { DataGridTable, processClientSideData, type FilterValue, type IFilters } from '@alaarab/ogrid-react-radix';
+import { useMemo, useState } from 'react';
 
 function MyGrid() {
-  const [sortBy, setSortBy] = useState<string>('name');
+  const [sortBy, setSortBy] = useState<string | undefined>('name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [filters, setFilters] = useState<IFilters>({});
 
-  const handleSortChange = (field: string, direction: 'asc' | 'desc') => {
-    setSortBy(field);
-    setSortDirection(direction);
+  // The table shows the rows it is given: sorting and filtering are up to you.
+  const items = useMemo(
+    () => processClientSideData(data, columns, filters, sortBy, sortDirection),
+    [filters, sortBy, sortDirection]
+  );
+
+  const handleSort = (columnId: string, direction?: 'asc' | 'desc' | null) => {
+    if (direction === null) return setSortBy(undefined);
+    setSortBy(columnId);
+    setSortDirection(direction ?? (sortBy === columnId && sortDirection === 'asc' ? 'desc' : 'asc'));
+  };
+
+  const handleFilter = (columnId: string, value: FilterValue | undefined) => {
+    setFilters(({ [columnId]: _, ...rest }) => (value ? { ...rest, [columnId]: value } : rest));
   };
 
   return (
     <DataGridTable
-      items={data}
+      items={items}
       columns={columns}
       getRowId={(item) => item.id}
+      visibleColumns={visibleColumns}
       sortBy={sortBy}
       sortDirection={sortDirection}
-      onSortChange={handleSortChange}
+      onColumnSort={handleSort}
       filters={filters}
-      onFiltersChange={setFilters}
+      onFilterChange={handleFilter}
+      filterOptions={{}}
+      loadingFilterOptions={{}}
     />
   );
 }

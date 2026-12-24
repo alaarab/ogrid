@@ -94,9 +94,13 @@ That's it. The workflow will:
   for new features, major (`3.0.0`) for breaking changes.
 - **Don't bump versions by hand** — the workflow does it for you and keeps all
   packages + their cross-dependencies in sync.
-- **If a publish fails partway through:** re-run with the *same* version. The
-  publisher checks the registry first and skips packages already published at
-  that version, so only the remainder is published. Packages that depend on a
+- **If a publish fails partway through:** open the failed run and choose
+  **Re-run failed jobs**, which builds the same commit again. The publisher
+  checks the registry first and skips packages already published at that
+  version, so only the remainder is published. A *new* run with the same version
+  works only while `main` hasn't moved: if a package on the registry was built
+  from another commit, the publisher stops before publishing anything, and you
+  need a new version. Packages that depend on a
   failed one are held back in that run, so nothing goes live pinned to a
   missing version.
 - The release commit is pushed with the workflow token, which doesn't trigger

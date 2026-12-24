@@ -99,10 +99,10 @@ const find = useFindReplace({
 });
 
 // Ctrl+F: find.open('find'), Ctrl+H: find.open('replace')
-<input value={find.query} onChange={(e) => find.setQuery(e.target.value)} />
-<span aria-live="polite">{find.statusText}</span>
-<button onClick={find.next}>Next</button>
-<button onClick={find.replaceAll} disabled={!find.canReplace}>Replace all</button>
+<input value={find.query} onChange={(e) => find.setQuery(e.target.value)} />;
+<span aria-live="polite">{find.statusText}</span>;
+<button onClick={find.next}>Next</button>;
+<button onClick={find.replaceAll} disabled={!find.canReplace}>Replace all</button>;
 ```
 
 The matcher is also available as pure functions: `findMatches`, `findNextMatchIndex`, `planReplace` and `replaceInCellText` from `@alaarab/ogrid-core` (re-exported by `@alaarab/ogrid-react`).

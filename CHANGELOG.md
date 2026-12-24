@@ -10,7 +10,7 @@ All notable changes to OGrid will be documented in this file.
 
 ### Changed
 
-- **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 193 kB to 66 kB in Radix and from 233 kB to 119 kB in Fluent (minified and compressed, with all dependencies).
+- **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 73 kB in Radix and from 229 kB to 125 kB in Fluent (minified and compressed, with all dependencies).
 
 ### Fixed
 
@@ -23,6 +23,10 @@ All notable changes to OGrid will be documented in this file.
 - Editing a cell of a shared formula no longer changes text or sheet names in the neighboring formulas that look like references (`"Q1 2024"` became `"Q2 2024"`).
 - Ticking a row checkbox repaints only that row when the app holds the selection (`selectedRows`).
 - **The Fluent column chooser works from the keyboard** (`@alaarab/ogrid-react-fluent`): opening it moves focus into the dialog, Tab stays inside, and Escape returns focus to the button.
+
+### Docs
+
+- Fixed about 20 code samples that didn't compile or used props and methods that don't exist, and the `DataGridTable` props table. CI now typechecks the samples.
 
 ## [2.21.4] - 2026-12-22
 

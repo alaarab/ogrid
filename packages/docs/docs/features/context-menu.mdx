@@ -21,12 +21,17 @@ The demo above uses Radix UI for styling. To see this feature with the Fluent UI
 ## Quick Example
 
 ```tsx
-import { OGrid } from '@alaarab/ogrid-react-radix';
-import { useRef } from 'react';
-import { useUndoRedo } from '@alaarab/ogrid-react-radix';
+import { useCallback, useState } from 'react';
+import { OGrid, useUndoRedo, type ICellValueChangedEvent } from '@alaarab/ogrid-react-radix';
 
 function App() {
-  const undoRedo = useUndoRedo();
+  const [data, setData] = useState<Row[]>(initialData);
+  const applyEdit = useCallback((e: ICellValueChangedEvent<Row>) => {
+    setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)));
+    // persist change...
+  }, []);
+  // Wraps your writer: edits go through it, and so do undo and redo.
+  const undoRedo = useUndoRedo({ onCellValueChanged: applyEdit });
 
   return (
     <OGrid
@@ -34,10 +39,7 @@ function App() {
       data={data}
       getRowId={(r) => r.id}
       editable
-      onCellValueChanged={(e) => {
-        undoRedo.pushChange(e);
-        // persist change...
-      }}
+      onCellValueChanged={undoRedo.onCellValueChanged}
       onUndo={undoRedo.undo}
       onRedo={undoRedo.redo}
       canUndo={undoRedo.canUndo}

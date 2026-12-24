@@ -43,13 +43,16 @@ claude mcp add ogrid -- npx -y @alaarab/ogrid-mcp --bridge
 ### 2. Connect your dev app
 
 ```tsx
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OGrid, type IOGridApi } from '@alaarab/ogrid-react-radix';
 import { connectGridToBridge } from '@alaarab/ogrid-mcp/bridge-client';
 
 export function MyGrid() {
-  const [data, setData] = useState(myRows);
-  const apiRef = useRef<IOGridApi | null>(null);
+  const [data, setData] = useState<Row[]>(myRows);
+  const apiRef = useRef<IOGridApi<Row>>(null);
+  // Read through a ref, so an edit doesn't disconnect the bridge that made it.
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   useEffect(() => {
     // Only connect in development
@@ -57,7 +60,7 @@ export function MyGrid() {
 
     const bridge = connectGridToBridge({
       gridId: 'my-grid',
-      getData: () => data,
+      getData: () => dataRef.current,
       getColumns: () => columns,
       api: apiRef.current ?? undefined,
       // Handle update_cell commands
@@ -69,9 +72,9 @@ export function MyGrid() {
     });
 
     return () => bridge.disconnect();
-  }, [data]);
+  }, []);
 
-  return <OGrid ref={apiRef} data={data} columns={columns} />;
+  return <OGrid ref={apiRef} data={data} columns={columns} getRowId={(row) => row.id} />;
 }
 ```
 

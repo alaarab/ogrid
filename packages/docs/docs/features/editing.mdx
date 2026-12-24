@@ -23,13 +23,13 @@ The demo above uses Radix UI for styling. Each framework renders editors with it
 Here's a realistic setup: an employee table with text, dropdown, and numeric columns — including validation that rejects bad salary values before they're saved.
 
 ```tsx
-import { OGrid, useUndoRedo } from '@alaarab/ogrid-react-radix';
+import { OGrid, useUndoRedo, type ICellValueChangedEvent, type IColumnDef } from '@alaarab/ogrid-react-radix';
 import { useCallback, useState } from 'react';
 
 const DEPTS = ['Engineering', 'Marketing', 'Sales', 'Finance', 'Operations'];
 const STATUSES = ['Active', 'Draft', 'Archived'];
 
-const columns = [
+const columns: IColumnDef<Employee>[] = [
   { columnId: 'name', name: 'Name', editable: true },
   {
     columnId: 'department',
@@ -59,8 +59,8 @@ const columns = [
 ];
 
 function App() {
-  const [data, setData] = useState(initialData);
-  const applyEdit = useCallback((event) => {
+  const [data, setData] = useState<Employee[]>(initialData);
+  const applyEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
     setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
   }, []);
   const { onCellValueChanged, undo, redo, canUndo, canRedo } = useUndoRedo({ onCellValueChanged: applyEdit });

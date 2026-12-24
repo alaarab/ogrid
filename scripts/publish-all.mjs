@@ -5,7 +5,9 @@
  * Publishes every public workspace package in dependency order. Before each
  * publish it checks the registry: a package already published at its current
  * version is skipped, so a half-failed run can be safely re-run with the same
- * version.
+ * version. A retry must build from the same commit as the packages already
+ * published: if the registry's copy of this version came from another commit,
+ * nothing is published and the script exits non-zero.
  *
  * If a package fails, packages that depend on it (dependencies or
  * peerDependencies, not devDependencies) are NOT published: they would go live
@@ -46,16 +48,21 @@ if (tagIndex >= 0 && !explicitTag) {
   process.exit(1);
 }
 
-function isPublished(name, version) {
+/** The registry's record of a version (npm stores the commit it was published from), or null. */
+function registryRecord(name, version) {
   try {
-    const out = execFileSync('npm', ['view', `${name}@${version}`, 'version'], {
+    const out = execFileSync('npm', ['view', `${name}@${version}`, 'version', 'gitHead', '--json'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    return out === version;
+    if (!out) return null;
+    const parsed = JSON.parse(out);
+    // With one matching field npm prints the bare value instead of an object.
+    const record = typeof parsed === 'string' ? { version: parsed } : parsed;
+    return record.version === version ? { commit: record.gitHead ?? null } : null;
   } catch {
     // npm view exits non-zero when the version (or package) doesn't exist.
-    return false;
+    return null;
   }
 }
 
@@ -65,6 +72,24 @@ function internalDeps(pkg) {
   return names.filter((n) => n.startsWith('@alaarab/ogrid-'));
 }
 
+const packages = PACKAGES.map((dir) => ({ dir, pkg: JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) }));
+const registry = new Map();
+
+if (!dryRun) {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const mismatched = [];
+  for (const { pkg } of packages) {
+    const record = registryRecord(pkg.name, pkg.version);
+    registry.set(pkg.name, record);
+    if (record && record.commit !== head) mismatched.push(`${pkg.name}@${pkg.version} (built from ${record.commit ?? 'an unknown commit'})`);
+  }
+  if (mismatched.length > 0) {
+    console.error(`! Nothing published. This run builds ${head}, but the registry already has:\n  ${mismatched.join('\n  ')}`);
+    console.error('Publishing the rest would mix two commits in one version. Re-run the failed workflow run (it uses the same commit), or release a new version.');
+    process.exit(1);
+  }
+}
+
 const skipped = [];
 const published = [];
 const failed = [];
@@ -72,8 +97,7 @@ const blocked = [];
 /** Package names that did not make it to the registry in this run. */
 const unavailable = new Set();
 
-for (const dir of PACKAGES) {
-  const pkg = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'));
+for (const { dir, pkg } of packages) {
   const label = `${pkg.name}@${pkg.version}`;
   const tag = explicitTag ?? (pkg.version.includes('-') ? 'next' : 'latest');
 
@@ -91,7 +115,7 @@ for (const dir of PACKAGES) {
     continue;
   }
 
-  if (isPublished(pkg.name, pkg.version)) {
+  if (registry.get(pkg.name)) {
     console.log(`- ${label} already on registry, skipping`);
     skipped.push(label);
     continue;
@@ -122,6 +146,6 @@ console.log(
 if (failed.length > 0 || blocked.length > 0) {
   if (failed.length > 0) console.error(`Failed packages:\n  ${failed.join('\n  ')}`);
   if (blocked.length > 0) console.error(`Blocked by a failed dependency:\n  ${blocked.join('\n  ')}`);
-  if (!dryRun) console.error('Re-run with the same version to retry; published packages are skipped.');
+  if (!dryRun) console.error('Re-run the failed workflow run to retry from the same commit; published packages are skipped.');
   process.exit(1);
 }

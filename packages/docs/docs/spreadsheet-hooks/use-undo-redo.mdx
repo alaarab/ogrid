@@ -49,8 +49,8 @@ const onFillCells = (events: ICellValueChangedEvent<Employee>[]) => {
   undo.endBatch();
 };
 
-<button onClick={undo.undo} disabled={!undo.canUndo}>Undo</button>
-<button onClick={undo.redo} disabled={!undo.canRedo}>Redo</button>
+<button onClick={undo.undo} disabled={!undo.canUndo}>Undo</button>;
+<button onClick={undo.redo} disabled={!undo.canRedo}>Redo</button>;
 ```
 
 ## Parameters

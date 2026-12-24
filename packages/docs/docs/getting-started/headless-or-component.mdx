@@ -30,11 +30,11 @@ fits the page you're building — you can mix them in the same app.
   more than every pixel.
 
 ```tsx
-import { OGrid } from "@alaarab/ogrid-react-radix";
+import { OGrid, type IColumnDef } from "@alaarab/ogrid-react-radix";
 import "@alaarab/ogrid-react-radix/styles/index.css";
 import "@alaarab/ogrid-react-radix/styles/preset-shadcn.css";
 
-const columns = [
+const columns: IColumnDef<Employee>[] = [
   { columnId: "name", name: "Name", sortable: true, editable: true },
   { columnId: "salary", name: "Salary", type: "numeric", sortable: true },
 ];

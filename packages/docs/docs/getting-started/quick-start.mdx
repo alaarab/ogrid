@@ -192,16 +192,21 @@ Need to interact with the grid from outside? Use the API:
 
 ```tsx
 import { useRef } from 'react';
-import { OGrid, type IOGridApi } from '@alaarab/ogrid-react-radix';
+import { OGrid, exportToCsv, type IOGridApi } from '@alaarab/ogrid-react-radix';
 
 function App() {
   const gridRef = useRef<IOGridApi<Employee>>(null);
 
+  const handleExport = () => {
+    const api = gridRef.current;
+    if (!api) return;
+    // The rows the user sees: filtered, sorted and on the current page.
+    exportToCsv(api.getDisplayedRows(), columns, (row, columnId) => api.getCellValue(row.id, columnId), 'employees.csv');
+  };
+
   return (
     <>
-      <button onClick={() => gridRef.current?.exportToCsv('employees.csv')}>
-        Export CSV
-      </button>
+      <button onClick={handleExport}>Export CSV</button>
       <OGrid<Employee> ref={gridRef} columns={columns} data={data} getRowId={(row) => row.id} />
     </>
   );
