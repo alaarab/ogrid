@@ -129,7 +129,7 @@ export function createWrapTextTests(OGrid: React.ComponentType<IOGridProps<NoteR
       expect(area.value).toBe('one line');
       fireEvent.keyDown(area, { key: 'Enter', altKey: true });
       fireEvent.keyDown(area, { key: 'Escape' });
-      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor]')).toBeNull());
+      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor]') === null).toBe(true));
       expect(onCellValueChanged).not.toHaveBeenCalled();
     });
 
@@ -163,9 +163,9 @@ export function createWrapTextTests(OGrid: React.ComponentType<IOGridProps<NoteR
       expect(onCellValueChanged).not.toHaveBeenCalled();
       // List closed: Enter commits.
       typeText('=1+1');
-      await waitFor(() => expect(suggestions()).toBeNull());
+      await waitFor(() => expect(suggestions() === null).toBe(true));
       fireEvent.keyDown(area, { key: 'Enter' });
-      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor]')).toBeNull());
+      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor]') === null).toBe(true));
     });
 
     it('pasting a quoted multi-line cell fills one cell and keeps its line breaks', async () => {

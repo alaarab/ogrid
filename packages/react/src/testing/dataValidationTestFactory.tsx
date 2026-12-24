@@ -238,7 +238,7 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
       const message = await screen.findByRole('tooltip');
       expect(message).toHaveTextContent('Order quantity');
       expect(message).toHaveTextContent('Enter a whole number');
-      g.select('r1'); await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+      g.select('r1'); await waitFor(() => expect(screen.queryByRole('tooltip') === null).toBe(true));
     });
     it('circle invalid data highlights existing invalid values and updates after correction', () => {
       const g = setup({ circleInvalidData: true });

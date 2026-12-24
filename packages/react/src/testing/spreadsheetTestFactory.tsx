@@ -262,7 +262,7 @@ export function createSpreadsheetTests(DataGridTable: React.ComponentType<IOGrid
         });
         fireEvent.keyDown(grid, { key: 'Escape' });
         await waitFor(() => {
-          expect(grid.querySelector('input')).toBeNull();
+          expect(grid.querySelector('input') === null).toBe(true);
         });
       });
 
@@ -323,7 +323,7 @@ export function createSpreadsheetTests(DataGridTable: React.ComponentType<IOGrid
         });
         expect(changes).toEqual([[1, 'name', 'Alpha'], [0, 'name', '']]);
         expect(readText).not.toHaveBeenCalled();
-        await waitFor(() => expect(container.querySelector('.ogrid-marching-ants')).toBeNull());
+        await waitFor(() => expect(container.querySelector('.ogrid-marching-ants') === null).toBe(true));
       });
 
       it('cut then paste onto the same cell keeps the pasted value', async () => {
@@ -925,7 +925,7 @@ export function createSpreadsheetTests(DataGridTable: React.ComponentType<IOGrid
         let input = await openEditor();
         fireEvent.change(input, { target: { value: 'Committed' } });
         act(() => { fireEvent.keyDown(input, { key: 'Enter' }); });
-        await waitFor(() => expect(getGrid(container).querySelector('input')).toBeNull());
+        await waitFor(() => expect(getGrid(container).querySelector('input') === null).toBe(true));
         expect(onCellValueChanged).toHaveBeenCalledTimes(1);
         const afterCommit = container.querySelector('[data-active-cell="true"]')?.closest('td');
         expect(afterCommit).toBeTruthy();
@@ -933,7 +933,7 @@ export function createSpreadsheetTests(DataGridTable: React.ComponentType<IOGrid
 
         input = await openEditor();
         act(() => { fireEvent.keyDown(input, { key: 'Escape' }); });
-        await waitFor(() => expect(getGrid(container).querySelector('input')).toBeNull());
+        await waitFor(() => expect(getGrid(container).querySelector('input') === null).toBe(true));
         expect(document.activeElement).toBe(container.querySelector('[data-active-cell="true"]')?.closest('td'));
       });
 
@@ -1213,7 +1213,7 @@ export function createSpreadsheetTests(DataGridTable: React.ComponentType<IOGrid
         fireEvent.keyDown(input, { key: 'Escape' });
 
         await waitFor(() => {
-          expect(grid.querySelector('input')).toBeNull();
+          expect(grid.querySelector('input') === null).toBe(true);
         });
         // onCellValueChanged should NOT be called for Escape
         expect(onCellValueChanged).not.toHaveBeenCalled();

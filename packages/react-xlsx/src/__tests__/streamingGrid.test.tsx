@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { act, configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
+import { expect, test } from 'bun:test';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { xlsxBlobFromWorkbook } from '../exportToXlsx';
 import { dynamicArrayFixture } from './fixtures/dynamicArrayWorkbook';
+import { allowWorkbookLoads } from './fixtures/workbookWaits';
 import { xlsxWorkerFactory } from './fixtures/xlsxWorker';
 import { diskRoundTrip } from './fixtures/xlsxFile';
 import { workbookFromBlob } from '../sheetMapper';
@@ -11,11 +12,7 @@ import type { XlsxWorkbookDocument } from '../xlsxDocument';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { preserveDataValidationSerialization } from '../dataValidation';
 
-// These tests wait for a worker to load a whole workbook, which can take longer
-// than the default second on a busy machine.
-const { asyncUtilTimeout } = getConfig();
-beforeAll(() => { configure({ asyncUtilTimeout: 10_000 }); });
-afterAll(() => { configure({ asyncUtilTimeout }); });
+allowWorkbookLoads();
 
 test('Cancel stops the pending preview and clears its progress indicator', async () => {
   const wb = new ExcelJS.Workbook();
@@ -66,7 +63,7 @@ test.each(['worker', 'fallback'] as const)('Enable editing preserves validation 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());
-  await waitFor(() => expect(container.querySelector('[inert]')).toBeNull());
+  await waitFor(() => expect(container.querySelector('[inert]') === null).toBe(true));
   const countCell = () => container.querySelector<HTMLElement>('tbody tr[data-row-id="0"] td[data-column-id="A"] [data-row-index]')!;
   const edit = async (value: string) => {
     fireEvent.pointerDown(countCell());
@@ -134,7 +131,7 @@ test('changing initialSheet after editing retains the same loaded document and e
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(docs).toHaveLength(1));
   await screen.findByText('Alice');
-  await waitFor(() => expect(screen.getByText('Alice').closest('[inert]')).toBeNull());
+  await waitFor(() => expect(screen.getByText('Alice').closest('[inert]') === null).toBe(true));
   const alice = screen.getByText('Alice');
   const cell = alice.closest('[data-row-index]') as HTMLElement;
   fireEvent.pointerDown(cell);
@@ -197,7 +194,7 @@ test('Enable editing hands worker-loaded spills and frozen panes to structure an
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());
-  await waitFor(() => expect(container.querySelector('[inert][aria-busy="true"]')).toBeNull());
+  await waitFor(() => expect(container.querySelector('[inert][aria-busy="true"]') === null).toBe(true));
   const cell = (row: number, col: number) => container.querySelector<HTMLElement>(`tbody tr[data-row-id="${row}"] td[data-column-id="${String.fromCharCode(65 + col)}"] [data-row-index]`)!;
   await waitFor(() => expect(cell(1, 1)?.textContent).toBe('2'));
   expect(cell(0, 0).closest('td')!.style.left).not.toBe('');

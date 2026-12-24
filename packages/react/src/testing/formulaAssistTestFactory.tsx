@@ -118,7 +118,7 @@ export function createFormulaAssistTests(OGrid: React.ComponentType<IOGridProps<
       expect(input.selectionStart).toBe(8);
       expect(grid.querySelector('[data-ogrid-cell-editor] input')).toBe(input);
       expect(onCellValueChanged).not.toHaveBeenCalled();
-      await waitFor(() => expect(listbox()).toBeNull());
+      await waitFor(() => expect(listbox() === null).toBe(true));
     });
 
     it('inserts with Enter while the list is open; Enter commits once it is closed', async () => {
@@ -129,9 +129,9 @@ export function createFormulaAssistTests(OGrid: React.ComponentType<IOGridProps<
       fireEvent.keyDown(input, { key: 'Enter' });
       await waitFor(() => expect(input.value).toBe('=SUMSQ('));
       type(input, '=SUMSQ(A1,A2)');
-      await waitFor(() => expect(listbox()).toBeNull());
+      await waitFor(() => expect(listbox() === null).toBe(true));
       fireEvent.keyDown(input, { key: 'Enter' });
-      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor] input')).toBeNull());
+      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor] input') === null).toBe(true));
       await waitFor(() => expect(cell(container, 'r0', 'b').textContent).toBe('13'));
     });
 
@@ -141,7 +141,7 @@ export function createFormulaAssistTests(OGrid: React.ComponentType<IOGridProps<
       type(input, '=co');
       await waitFor(() => expect(listbox()).not.toBeNull());
       fireEvent.keyDown(input, { key: 'Escape' });
-      await waitFor(() => expect(listbox()).toBeNull());
+      await waitFor(() => expect(listbox() === null).toBe(true));
       expect(grid.querySelector('[data-ogrid-cell-editor] input')).toBe(input);
       expect(input.getAttribute('aria-expanded')).toBe('false');
       type(input, '=cou');
@@ -171,7 +171,7 @@ export function createFormulaAssistTests(OGrid: React.ComponentType<IOGridProps<
       // A fully typed name has nothing to insert: Enter commits.
       type(input, '=1+TaxRate');
       fireEvent.keyDown(input, { key: 'Enter' });
-      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor] input')).toBeNull());
+      await waitFor(() => expect(grid.querySelector('[data-ogrid-cell-editor] input') === null).toBe(true));
     });
 
     it('shows nothing for plain text, and nothing when formulas are off', async () => {

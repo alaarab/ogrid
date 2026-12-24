@@ -159,7 +159,7 @@ describe('Radix DataGridTable popover cell editors (react-inputs style)', () => 
     // After closing it, the active cell is still row 1 (PageUp or Ctrl+Home
     // reaching the grid would have moved it to row 0).
     fireEvent.keyDown(screen.getByLabelText('Popover editor input'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByLabelText('Popover editor input')).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('Popover editor input') === null).toBe(true));
     expect(cell(1, 0).getAttribute('data-active-cell')).toBe('true');
     expect(cell(0, 0).getAttribute('data-active-cell')).not.toBe('true');
   });

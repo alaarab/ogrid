@@ -33,7 +33,7 @@ export function createColumnChooserTests(ColumnChooser: React.ComponentType<Colu
     const box = dialog.querySelector('[data-column-id="b"]') as HTMLElement;
     act(() => box.focus());
     fireEvent.keyDown(box, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog') === null).toBe(true));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
@@ -43,7 +43,7 @@ export function createColumnChooserTests(ColumnChooser: React.ComponentType<Colu
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(trigger);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog') === null).toBe(true));
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
