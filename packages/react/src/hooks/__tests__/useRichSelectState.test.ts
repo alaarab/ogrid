@@ -126,4 +126,17 @@ describe('useRichSelectState search highlight (R14)', () => {
     act(() => { result.current.handleKeyDown({ key: 'Enter', preventDefault() {}, stopPropagation() {} } as unknown as React.KeyboardEvent); });
     expect(onCommit).toHaveBeenCalledWith('Banana');
   });
+
+  it('keeps the highlighted choice when the parent passes an equal list again', () => {
+    const values = ['Apple', 'Banana', 'Cherry'];
+    const { result, rerender } = renderHook(({ list }) => useRichSelectState({ values: list, initialValue: 'Apple', onCommit: jest.fn(), onCancel: jest.fn() }), { initialProps: { list: [...values] } });
+    act(() => { result.current.handleKeyDown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} } as never); });
+    expect(result.current.highlightedIndex).toBe(1);
+    rerender({ list: [...values] });
+    expect(result.current.highlightedIndex).toBe(1);
+    rerender({ list: ['Fig', ...values] });
+    expect(result.current.highlightedIndex).toBe(1);
+    rerender({ list: ['Fig', 'Grape', ...values] });
+    expect(result.current.highlightedIndex).toBe(2);
+  });
 });

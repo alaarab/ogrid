@@ -253,4 +253,14 @@ describe('SliderEditor', () => {
       expect(props.onValueChange).toHaveBeenCalledWith(51);
     });
   });
+
+  it('Enter without a change reports nothing, so an off-step or blank cell keeps its value', () => {
+    for (const value of [47, null]) {
+      const { props, unmount } = renderEditor({ value, cellEditorParams: { min: 0, max: 100, step: 5 } });
+      fireEvent.keyDown(getValueInput(), { key: 'Enter' });
+      expect(props.onCommit).toHaveBeenCalledTimes(1);
+      expect(props.onValueChange).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
 });

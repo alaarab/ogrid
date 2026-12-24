@@ -203,6 +203,8 @@ export interface IFormulaContext {
   getSpillValues?(address: ICellAddress): unknown;
   /** Resolve a spill anchor to a sheet-qualified range, preserving reference geometry. */
   getSpillRange?(address: ICellAddress): ICellRange | FormulaError;
+  /** Parse reference text (`A1`, `Sheet2!A1:B9`, a named range), or undefined when it isn't a reference. */
+  parseReference?(text: string): ASTNode | undefined;
   /** Address of the formula being evaluated, when supplied by the engine. */
   currentCell?: ICellAddress;
   /** Optional shared work budget for built-in functions. */

@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useLatestRef } from './useLatestRef';
 import { getSelectDisplayText } from './useRichSelectState';
 
 export interface UseSelectStateParams {
@@ -34,11 +35,15 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
   const initialIndex = values.findIndex((v) => String(v) === String(initialValue));
   const [highlightedIndex, setHighlightedIndex] = useState(Math.max(initialIndex, 0));
 
-  // Reset highlighted index when initialValue changes (e.g., opening editor on a different cell)
+  // Compare the choices themselves: apps often pass a new array on every render.
+  const choices = useMemo(() => values.map(String).join('\n'), [values]);
+  const valuesRef = useLatestRef(values);
+  // Reset highlighted index when initialValue or the choices change (e.g., opening editor on a different cell)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: choices stands for the contents of valuesRef
   useEffect(() => {
-    const idx = values.findIndex((v) => String(v) === String(initialValue));
+    const idx = valuesRef.current.findIndex((v) => String(v) === String(initialValue));
     setHighlightedIndex(Math.max(idx, 0));
-  }, [initialValue, values]);
+  }, [initialValue, choices, valuesRef]);
 
   // Scroll highlighted option into view
   useEffect(() => {

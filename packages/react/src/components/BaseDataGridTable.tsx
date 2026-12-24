@@ -493,6 +493,8 @@ export function BaseDataGridTableContent<T>(
               <TableEl
                 className={styles.dataTable}
                 role="grid"
+                aria-label={ariaLabel}
+                aria-labelledby={ariaLabelledBy}
                 aria-rowcount={ariaRowCount}
                 aria-colcount={totalColCount}
                 aria-multiselectable={hasCellSelection || rowSelection === 'multiple' ? true : undefined}

@@ -46,6 +46,8 @@ export interface WindowedRowCacheOptions<T> {
    * was invalidated). The grid should re-read rows and re-render in response.
    */
   onChange?: () => void;
+  /** Called when fetching rows or the row count fails. Without it, failures are logged in development. */
+  onError?: (error: unknown) => void;
 }
 
 /** Round `value` down to the nearest multiple of `block`. */
@@ -63,6 +65,7 @@ export class WindowedRowCache<T> {
   private readonly blockSize: number;
   private readonly maxCachedRows: number;
   private readonly onChange?: () => void;
+  private readonly onError?: (error: unknown) => void;
 
   /** Loaded rows keyed by absolute row index. */
   private readonly rows = new Map<number, T>();
@@ -70,6 +73,8 @@ export class WindowedRowCache<T> {
   private readonly inFlight = new Map<number, AbortController>();
   /** Block start indices that failed their last fetch (eligible for retry). */
   private readonly failedBlocks = new Set<number>();
+  /** Blocks that came back with fewer rows than asked for, so asking again won't fill them. */
+  private readonly shortBlocks = new Set<number>();
 
   /** Current sort/filter context. Fetches are tagged with this generation. */
   private context: IRowQueryContext = { filters: {} };
@@ -91,6 +96,7 @@ export class WindowedRowCache<T> {
     this.blockSize = Math.max(1, opts.blockSize ?? 200);
     this.maxCachedRows = Math.max(0, opts.maxCachedRows ?? 5000);
     this.onChange = opts.onChange;
+    this.onError = opts.onError;
   }
 
   /** Total rows for the current context, or `undefined` if not yet fetched. */
@@ -144,6 +150,7 @@ export class WindowedRowCache<T> {
     this.cancelAll();
     this.rows.clear();
     this.failedBlocks.clear();
+    this.shortBlocks.clear();
     this.rowCount = undefined;
     void this.refreshRowCount();
     this.notify();
@@ -187,6 +194,7 @@ export class WindowedRowCache<T> {
     this.cancelAll();
     this.rows.clear();
     this.failedBlocks.clear();
+    this.shortBlocks.clear();
   }
 
   // --- internals ---
@@ -203,7 +211,7 @@ export class WindowedRowCache<T> {
   /** Fetch the block starting at `blockStart` unless already cached or in flight. */
   private ensureBlock(blockStart: number): void {
     if (this.inFlight.has(blockStart)) return;
-    if (this.failedBlocks.has(blockStart)) return;
+    if (this.failedBlocks.has(blockStart) || this.shortBlocks.has(blockStart)) return;
     // Skip when every row in the block is already cached.
     let allCached = true;
     const blockEnd = blockStart + this.blockSize;
@@ -237,6 +245,7 @@ export class WindowedRowCache<T> {
           this.rows.set(blockStart + offset, row);
         });
         if (result.totalCount !== undefined) this.rowCount = result.totalCount;
+        if (result.items.length < this.blockSize) this.shortBlocks.add(blockStart);
         // Evict here too: a block fetched after `ensureRange` returned can push
         // the cache over the cap, and the in-flight check then skips eviction.
         this.evictIfNeeded();
@@ -246,10 +255,7 @@ export class WindowedRowCache<T> {
         if (generation !== this.generation || controller.signal.aborted) return;
         this.inFlight.delete(blockStart);
         this.failedBlocks.add(blockStart);
-        if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-          // Surface fetch failures in dev; production stays silent (placeholder shows error).
-          console.error('[ogrid] windowed row block fetch failed', error);
-        }
+        this.reportError('windowed row block fetch failed', error);
         this.notify();
       });
   }
@@ -274,9 +280,7 @@ export class WindowedRowCache<T> {
     } catch (error) {
       if (generation !== this.generation) return;
       this.countController = null;
-      if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-        console.error('[ogrid] windowed row count fetch failed', error);
-      }
+      this.reportError('windowed row count fetch failed', error);
     }
   }
 
@@ -305,7 +309,14 @@ export class WindowedRowCache<T> {
       for (let i = blockStart; i < blockStart + this.blockSize; i++) {
         this.rows.delete(i);
       }
+      this.shortBlocks.delete(blockStart);
     }
+  }
+
+  private reportError(what: string, error: unknown): void {
+    if (this.onError) this.onError(error);
+    // Production stays silent (the placeholder row shows the error).
+    else if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') console.error(`[ogrid] ${what}`, error);
   }
 
   private notify(): void {

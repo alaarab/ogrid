@@ -1,5 +1,6 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../../types';
 import { FormulaError } from '../../types';
+import { asArray } from '../../arrays';
 import { formatNumber } from './numberFormat';
 import { toNumber, toText, evalArg } from '../../evaluator';
 
@@ -103,9 +104,11 @@ export function registerTextFormatFunctions(registry: Map<string, IFormulaFuncti
           appendEmpty((logicalRows - rangeData.length) * logicalCols);
         } else {
           const val = evalArg(evaluator, args[i], context);
-          if (val instanceof FormulaError) return val;
-          const s = toText(val);
-          if (!ignoreEmpty || s !== '') parts.push(s);
+          for (const cell of asArray(val).flat()) {
+            if (cell instanceof FormulaError) return cell;
+            const s = toText(cell);
+            if (!ignoreEmpty || s !== '') parts.push(s);
+          }
         }
       }
       if (parts.reduce((length, part) => length + part.length, 0) + Math.max(0, parts.length - 1) * delimiter.length > 32767) return new FormulaError('#VALUE!', 'TEXTJOIN result too long');

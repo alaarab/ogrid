@@ -149,11 +149,12 @@ describe('OFFSET', () => {
     expect((result as FormulaError).type).toBe('#VALUE!');
   });
 
-  it('supports range as reference (uses start cell)', () => {
+  it('moves a range as a whole: same size without a height and width, one cell when asked', () => {
     const cells = { '1,2': 'rangeBase' };
-    // OFFSET(A1:B3, 2, 1) uses start of range (0,0) + offset (2,1)  to  (1,2)
-    const result = evalFn('OFFSET', [range(0, 0, 1, 2), num(2), num(1)], cells);
-    expect(result).toBe('rangeBase');
+    // OFFSET(A1:B3, 2, 1) is B3:C5, as in Excel
+    const result = evalFn('OFFSET', [range(0, 0, 1, 2), num(2), num(1)], cells) as unknown[][];
+    expect([result.length, result[0]?.length, result[0]?.[0]]).toEqual([3, 2, 'rangeBase']);
+    expect(evalFn('OFFSET', [range(0, 0, 1, 2), num(2), num(1), num(1), num(1)], cells)).toBe('rangeBase');
   });
 
   it('returns #VALUE! for height <= 0', () => {

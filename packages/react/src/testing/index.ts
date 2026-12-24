@@ -26,4 +26,5 @@ export { createFormulaAssistTests } from './formulaAssistTestFactory';
 export { createWrapTextTests } from './wrapTextTestFactory';
 export { createDragDropTests, createCellDragSourceTests } from './dragDropTestFactory';
 
+export { createAccessibleNameTests } from './accessibleNamesTestFactory';
 export { createDataValidationTests } from './dataValidationTestFactory';

@@ -9,12 +9,17 @@ All notable changes to OGrid will be documented in this file.
 - `isImeKeyEvent` (`@alaarab/ogrid-core`): tells whether a key press belongs to an input method (Japanese, Chinese, Korean, ...). Use it in custom cell editors so the Enter that accepts a suggestion doesn't commit the cell.
 - **Screen reader announcements** (`@alaarab/ogrid-react-radix`, `-react-fluent`): sorting, opening an editor, changing a value, pasting, paging and selecting rows are now read out, as the accessibility guide described. Translate or reword them with the new `announcements` prop, or pass `false` to turn them off.
 - `dateToEditText` (`@alaarab/ogrid-core`): a date as text you can edit and parse again.
+- **Formula functions take computed arrays**: `SUMPRODUCT`, `TEXTJOIN`, `INDEX`, `MATCH` and `XLOOKUP` accept expressions such as `=SUMPRODUCT((A1:A9="North")*B1:B9)`, not only ranges. `INDIRECT` reads other sheets (`"Sheet2!A1"`) and named ranges.
+- `onError` also receives errors from data sources that load rows in windows (`getRows`).
 
 ### Changed
 
 - **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 73 kB in Radix and from 229 kB to 125 kB in Fluent (minified and compressed, with all dependencies).
 - **Running totals recalculate faster**: 4,000 rows of `=SUM($A$1:A2)`-style formulas take about 1.1 s instead of 5.7 s.
 - **Clearing the sort restores the order of your data**: rows used to stay in the last sorted order.
+- **Clicking outside a popover editor keeps what you picked** (date, time, color, slider, tags and other `cellEditorPopup` editors), as it does for the text editor. Escape still discards it.
+- **Clearer names for screen readers**: a header is announced by its column name alone, without its filter, menu and resize buttons; the grid, cell editors and filter boxes have names; and a filter button says when its filter is active (`Filter Status, active`). Tests that look these up by label may need a role as well, for example `getByRole('checkbox', { name: 'Status' })`.
+- `OFFSET` without a height and width returns a block as large as its reference, as in Excel, so `=SUM(OFFSET(B1:B2,2,0))` adds two cells instead of one.
 
 ### Fixed
 
@@ -33,6 +38,20 @@ All notable changes to OGrid will be documented in this file.
 - **An open cell editor keeps its text while you scroll** a virtualized grid. The editor closes when its row is deleted.
 - An error thrown directly by `dataSource.fetchPage` reaches `onError` instead of crashing the grid.
 - **The Fluent column chooser works from the keyboard** (`@alaarab/ogrid-react-fluent`): opening it moves focus into the dialog, Tab stays inside, and Escape returns focus to the button.
+- **Moving or copying cells by dragging keeps their stored values** (`rangeMove`): it used the displayed text, so `1234.567` shown as `$1,234.57` lost its last digit and dates lost their time.
+- Opening the date and time editor and closing it unchanged no longer shifts the value by the time zone (`@alaarab/ogrid-react-inputs`).
+- Filling dates down keeps the time of day across daylight saving changes.
+- Copying a formula that contains a line break pastes as one cell.
+- `COUNT` skips error cells and `COUNTA` counts them and `TRUE`/`FALSE`, as in Excel. `LOG` is exact for whole powers (`=LOG(1000)` is 3). Breaking a circular reference recalculates the cells that depend on it.
+- Values that are not a number sort with the blanks instead of scattering the order.
+- **Windowed data sources**: a block that returns fewer rows than asked for is no longer requested again and again, and `onFirstDataRendered` runs once the first row has loaded.
+- The active cell and selection move back inside the grid when rows or columns are removed.
+- An open dropdown editor keeps its highlighted option when the grid renders again.
+- Find highlights work after server rendering.
+- Editing one cell repaints one row with `rowDragging`, `rangeMove`, `cellReferences` or validation editing turned on, instead of every row.
+- **Windows High Contrast**: focus, the selection border, the fill handle and drop indicators use the system highlight color.
+- **Conditional formats over several ranges** (`@alaarab/ogrid-react-xlsx`) evaluate their formula from the first range, as in Excel. Links whose text has formatting show their text, and an invalid date saves as an empty cell instead of failing the export.
+- **MCP server** (`@alaarab/ogrid-mcp`): documentation pages keep their code samples, a command's result is reported even when the grid reconnects while it runs, and requests from other websites are refused even without an `Origin` header.
 
 ### Docs
 

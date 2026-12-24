@@ -274,6 +274,8 @@ function corsOrigin(req: IncomingMessage): string {
  *  - any Origin that isn't localhost is refused outright;
  *  - the Host must be loopback (blocks DNS rebinding, where a public name
  *    resolves to 127.0.0.1);
+ *  - a request another site makes without an Origin (an image or no-cors GET,
+ *    which could take a grid's queued commands) is refused by Sec-Fetch-Site;
  *  - writes must be application/json, which forces a browser preflight.
  */
 export function rejectReason(req: IncomingMessage): string | null {
@@ -281,6 +283,7 @@ export function rejectReason(req: IncomingMessage): string | null {
   if (!LOCALHOST_HOST.test(host)) return 'Host must be localhost';
   const origin = req.headers.origin;
   if (origin && !LOCALHOST_ORIGIN.test(origin)) return 'Origin not allowed';
+  if (!origin && req.headers['sec-fetch-site'] === 'cross-site') return 'Cross-site request not allowed';
   if (req.method === 'POST' || req.method === 'PUT') {
     const type = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
     if (type !== 'application/json') return 'Content-Type must be application/json';

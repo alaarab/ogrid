@@ -99,7 +99,7 @@ describe('OGrid sheet switching + column visibility', () => {
     render(<Overlapping />);
 
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
-    fireEvent.click(screen.getByLabelText('Shared'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Shared' }));
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
     expect(screen.queryAllByTestId('cell-shared')).toHaveLength(0);
 
@@ -116,7 +116,7 @@ describe('OGrid sheet switching + column visibility', () => {
     render(<Workbook />);
 
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
-    fireEvent.click(screen.getByLabelText('A Two'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'A Two' }));
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
     expect(chooserLabel()).toBe('Column Visibility (2 of 3)');
     expect(screen.queryAllByTestId('cell-a2')).toHaveLength(0);

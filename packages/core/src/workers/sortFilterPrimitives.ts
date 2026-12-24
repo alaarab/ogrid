@@ -24,11 +24,11 @@ export function toDateTimestamp(value: unknown): number {
 
 /**
  * Default (no custom `compare`, non-date) sort key: numbers as-is, everything
- * else lowercased text, null/undefined as `undefined`.
+ * else lowercased text, null/undefined/NaN as `undefined`.
  */
 export function toSortKey(value: unknown): string | number | undefined {
   if (value == null) return undefined;
-  if (typeof value === 'number') return value;
+  if (typeof value === 'number') return Number.isNaN(value) ? undefined : value;
   return String(value).toLowerCase();
 }
 

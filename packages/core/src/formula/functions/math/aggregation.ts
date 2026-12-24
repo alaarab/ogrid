@@ -1,6 +1,7 @@
 import { resolveReference } from '../../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../../types';
 import { FormulaError } from '../../types';
+import { asArray } from '../../arrays';
 import { toNumber, flattenArgs, evalArg, serialValue } from '../../evaluator';
 
 const SUBTOTAL_FUNCTIONS: Record<number, string> = {
@@ -131,10 +132,10 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
     minArgs: 1,
     maxArgs: -1,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
+      // Errors are skipped, not passed on.
       const values = flattenArgs(args, context, evaluator, true);
       let count = 0;
       for (const val of values) {
-        if (val instanceof FormulaError) return val;
         if (typeof val === 'number') {
           count++;
         }
@@ -147,10 +148,10 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
     minArgs: 1,
     maxArgs: -1,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
+      // Every non-blank cell counts, true/false and errors included.
+      const values = flattenArgs(args, context, evaluator);
       let count = 0;
       for (const val of values) {
-        if (val instanceof FormulaError) return val;
         if (val !== null && val !== undefined && val !== '') {
           count++;
         }
@@ -180,15 +181,20 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
   registry.set('SUMPRODUCT', {
     minArgs: 1,
     maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      // All args must be ranges of the same dimensions
+    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
+      // Ranges or computed arrays, all of the same dimensions. Ranges alone can be
+      // clipped to the data; next to a computed array they need their full shape.
+      const refs = args.map((node) => resolveReference(node, context));
+      const onlyRanges = refs.every((arg) => arg.kind === 'range');
       const arrays: unknown[][][] = [];
-      for (const node of args) {
-        const arg = resolveReference(node, context);
-        if (arg.kind !== 'range') {
-          return new FormulaError('#VALUE!', 'SUMPRODUCT arguments must be ranges');
+      for (const arg of refs) {
+        if (onlyRanges && arg.kind === 'range') {
+          arrays.push(context.getRangeValues({ start: arg.start, end: arg.end }));
+          continue;
         }
-        arrays.push(context.getRangeValues({ start: arg.start, end: arg.end }));
+        const value = evaluator.evaluate(arg, context);
+        if (value instanceof FormulaError) return value;
+        arrays.push(asArray(value));
       }
       const firstArray = arrays[0];
       if (firstArray === undefined) return 0;

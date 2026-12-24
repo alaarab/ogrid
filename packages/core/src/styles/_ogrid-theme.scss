@@ -13,6 +13,9 @@
 // To opt OUT of auto-dark (force light regardless of system preference),
 // set either [data-theme="light"] or .light on :root.
 //
+// Forced colors (Windows High Contrast) draw focus and selection in the
+// system's Highlight color; the browser replaces the other colors itself.
+//
 // To customize: override any --ogrid-* variable on :root, a wrapper element,
 // [data-theme="dark"], or .dark. Your selector will beat :where() automatically.
 
@@ -260,4 +263,18 @@
   /* Formula errors */
   --ogrid-formula-error-color: #ef5350;
 
+}
+
+/* ─── Forced colors (Windows High Contrast) ─── */
+@mixin forced-colors {
+  @media (forced-colors: active) {
+    --ogrid-accent: Highlight;
+    --ogrid-accent-dark: Highlight;
+    --ogrid-ring: Highlight;
+    --ogrid-selection-color: Highlight;
+  }
+}
+
+:global(:where(:root, [data-theme="dark"], .dark)) {
+  @include forced-colors;
 }

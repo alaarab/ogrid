@@ -38,6 +38,12 @@ async function roundTrip(wb: ReturnType<typeof workbookFromGridData>) {
 }
 
 describe('exportToXlsx round-trip', () => {
+  test('an invalid date exports as an empty cell', async () => {
+    const wb = workbookFromGridData(people.map((p) => (p.id === 1 ? { ...p, joined: new Date(Number.NaN) } : p)), personColumns, getPersonValue);
+    const { rows } = await roundTrip(wb);
+    expect(rows.map((row) => row.C || 'empty')).toEqual(['empty', new Date(Date.UTC(2023, 5, 1))]);
+  });
+
   test('formula export strips equals and restores the worksheet header offset', async () => {
     for (const headerRow of ['auto', 'none'] as const) {
       const imported = sheetToGridData(workbookFromGridData(

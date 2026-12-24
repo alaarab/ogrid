@@ -3,6 +3,8 @@ import type { UserLike } from '@alaarab/ogrid-react';
 import styles from './ColumnHeaderFilter.module.scss';
 
 export interface PeopleFilterPopoverProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   selectedUser: UserLike | undefined;
   searchText: string;
   onSearchChange: (value: string) => void;
@@ -36,6 +38,7 @@ function UserAvatar({ user, size = 32 }: { user: UserLike; size?: number }) {
 }
 
 export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
+  inputLabel,
   selectedUser,
   searchText,
   onSearchChange,
@@ -75,6 +78,7 @@ export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
           type="text"
           className={styles.nativeInput}
           placeholder="Search for a person..."
+          aria-label={inputLabel}
           value={searchText}
           onChange={(e) => onSearchChange(e.target.value)}
           autoComplete="off"

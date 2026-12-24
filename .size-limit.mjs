@@ -9,7 +9,7 @@ export default [
   {
     name: 'core',
     path: 'packages/core/dist/esm/index.js',
-    limit: '32.1 kB',
+    limit: '32.5 kB',
   },
   {
     name: 'core formula assist (lazy)',
@@ -19,13 +19,13 @@ export default [
   {
     name: 'react',
     path: 'packages/react/dist/esm/index.js',
-    limit: '157.5 kB',
+    limit: '158.4 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist'],
   },
   {
     name: 'react-radix',
     path: 'packages/react-radix/dist/esm/index.js',
-    limit: '191.3 kB',
+    limit: '192 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
@@ -37,7 +37,7 @@ export default [
   {
     name: 'react-fluent',
     path: 'packages/react-fluent/dist/esm/index.js',
-    limit: '231 kB',
+    limit: '231.7 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
@@ -49,7 +49,7 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '515 kB',
+    limit: '516 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', './streamingReader.js', './DataValidationDialog-*.js'],
   },
   {

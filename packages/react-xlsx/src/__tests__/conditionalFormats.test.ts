@@ -109,4 +109,17 @@ describe('conditionalFormatsOf', () => {
     expect(written.map((c) => [c.ref, c.rules.map((r) => r.type)])).toEqual(original.map((c) => [c.ref, c.rules.map((r) => r.type)]));
     expect(out.getWorksheet('Sales')?.getCell('B2').value).toBe(999);
   });
+
+  test('a rule over several ranges reads its formula from the first one', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Data');
+    ws.addRows([['A', 'B', 'C'], [1, 0, 9], [9, 0, 1], [1, 0, 9]]);
+    ws.addConditionalFormatting({ ref: 'A2:A4 C3:C4', rules: [{ type: 'expression', formulae: ['A2>5'], style: RED, priority: 1 } as unknown as ExcelJS.ConditionalFormattingRule] });
+    const loaded = (await reload(wb)).getWorksheet('Data') as ExcelJS.Worksheet;
+    const rules = conditionalFormatsOf(loaded, { headerPromoted: true, columnCount: 3, rowCount: 3 });
+    expect(rules.map((rule) => [rule.columnIds, rule.rows, (rule as { formula?: string }).formula])).toEqual([
+      [['A'], { start: 0, end: 2 }, '=A1>5'],
+      [['C'], { start: 1, end: 2 }, '=C2>5'],
+    ]);
+  });
 });

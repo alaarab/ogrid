@@ -3,6 +3,7 @@
  * Each UI package calls createFindReplaceTests(OGrid) to run these against its own panel.
  */
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 import { render, fireEvent, waitFor, screen, act } from '@testing-library/react';
 import type { IColumnDef, IOGridProps, ICellValueChangedEvent } from '../types';
 
@@ -128,6 +129,18 @@ export function createFindReplaceTests(OGrid: React.ComponentType<IOGridProps<Fr
       await waitFor(() => expect(activeCellText(container)).toBe('Apple'));
       // Focus stays in the panel while navigating.
       expect(document.activeElement).toBe(input);
+    });
+
+    it('highlights matches in a grid that was rendered on the server', async () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      // A server keeps counting between requests, so its ids differ from the browser's.
+      renderToString(<Host />);
+      host.innerHTML = renderToString(<Host />);
+      const { container } = render(<Host />, { container: host, hydrate: true });
+      const grid = container.querySelector('[role="region"]') as HTMLElement;
+      fireEvent.change(await openFind(container, grid), { target: { value: 'apple' } });
+      await waitFor(() => expect(container.querySelector('style')?.textContent).toContain(`[data-ogrid-find="${grid.getAttribute('data-ogrid-find')}"]`));
     });
 
     it('highlights every match and reports no results', async () => {

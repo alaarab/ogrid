@@ -16,7 +16,10 @@ export interface DocEntry {
   title: string;
   description: string;
   category: string;
+  /** Prose only, for searching and excerpts. */
   content: string;
+  /** The page as written, code samples included, without its frontmatter and MDX imports. */
+  markdown: string;
   codeBlocks: CodeBlock[];
 }
 
@@ -156,6 +159,15 @@ function extractCodeBlocks(raw: string): CodeBlock[] {
 // Content cleaning (strip MDX-specific syntax for readable text)
 // ---------------------------------------------------------------------------
 
+function pageMarkdown(raw: string): string {
+  // Only the imports MDX needs: those inside code samples are part of the sample.
+  return raw.replace(FRONTMATTER_RE, '')
+    .split(/(^```[\s\S]*?^```)/m)
+    .map((part) => part.startsWith('```') ? part : part.replace(/^import\s+.*?;?[ \t]*$\n?/gm, ''))
+    .join('')
+    .trim();
+}
+
 function stripMdxContent(raw: string): string {
   let text = raw;
 
@@ -207,6 +219,7 @@ function parseDocFile(filePath: string, docsDir: string): DocEntry {
     description: description || '',
     category,
     content,
+    markdown: pageMarkdown(raw),
     codeBlocks,
   };
 }

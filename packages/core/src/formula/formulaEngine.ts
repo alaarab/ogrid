@@ -219,12 +219,14 @@ export class FormulaEngine {
     if (this.depGraph.wouldCreateCycle(key, deps.cells, deps.ranges)) {
       const circError = new FormulaError('#CIRC!', 'Circular reference detected');
       this.rememberFormula(key, col, row, formula, ast, deps.volatile, deps.dynamicReferences);
-      this.applyResult(key, circError, accessor);
+      const spillUpdates: IRecalcResult['updatedCells'] = [];
+      this.applyResult(key, circError, accessor, spillUpdates);
       this.depGraph.setDependencies(key, deps.cells, deps.ranges);
       const updatedCells: IRecalcResult['updatedCells'] = [
         { cellKey: key, col, row, oldValue, newValue: circError },
+        ...spillUpdates,
       ];
-      const plan = this.depGraph.getRecalcPlan(key);
+      const plan = this.recalcPlanAfter(key);
       this.recalcCells(plan.order.filter((k) => k !== key), accessor, updatedCells, plan.cyclic);
       return this.recalcResult(updatedCells);
     }
@@ -245,10 +247,15 @@ export class FormulaEngine {
     updatedCells.push(...spillUpdates);
 
     // Cascade: recalculate all dependents (and volatile formulas)
-    const plan = this.depGraph.getRecalcPlanBatch([key, ...this.pendingSpillChanges], new Set([...this.otherVolatiles(key), ...this.spills.affected([key]), ...this.spills.affected(this.pendingSpillChanges, true)]));
+    const plan = this.recalcPlanAfter(key);
     this.recalcCells(plan.order, accessor, updatedCells, plan.cyclic);
 
     return this.recalcResult(updatedCells);
+  }
+
+  /** What to recalculate once the formula in `key` has a new result: dependents, volatile formulas and spills. */
+  private recalcPlanAfter(key: CellKey): ReturnType<DependencyGraph['getRecalcPlanBatch']> {
+    return this.depGraph.getRecalcPlanBatch([key, ...this.pendingSpillChanges], new Set([...this.otherVolatiles(key), ...this.spills.affected([key]), ...this.spills.affected(this.pendingSpillChanges, true)]));
   }
 
   /**
@@ -815,6 +822,10 @@ export class FormulaEngine {
       getFreshCellValue: addr => readCell(addr, true),
       getFreshRangeValues: range => readRange(range, true),
       getFreshArrayRangeValues: range => readRange(range, true, true),
+      parseReference: (text) => {
+        const node = this.parseFormula(text);
+        return node.kind === 'cellRef' || node.kind === 'range' || node.kind === 'spillRef' ? node : undefined;
+      },
       getSpillRange: addr => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const value = readCell(addr);

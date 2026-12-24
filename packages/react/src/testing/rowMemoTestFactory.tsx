@@ -110,6 +110,15 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
       expect(Object.keys(renders)).toEqual(['3']);
     });
 
+    it.each(['rowDragging', 'rangeMove', 'cellDrop', 'allowValidationEditing', 'showRowNumbers'] as const)('editing one row repaints only that row with %s', (feature) => {
+      // The grid passes a new row map with every data change.
+      const props = (items: FixtureRow[]) => ({ [feature]: true, items, formulaRowMap: { toSheetRow: (row: number) => row, toDisplayRow: (row: number) => row } }) as unknown as Partial<IOGridDataGridProps<FixtureRow>>;
+      const { rerender } = render(element(props(rows)));
+      resetRenders();
+      rerender(element(props(rows.map((row) => (row.id === '2' ? { ...row, name: 'Edited' } : row)))));
+      expect(Object.keys(renders)).toEqual(['2']);
+    });
+
     it('moving focus with the keyboard repaints only the rows the roving tab stop leaves and enters', () => {
       const { container } = render(element());
       const td = (r: number) => getCell(container, r, 0).closest('td') as HTMLElement;
@@ -182,6 +191,35 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
       expect(getCell(container, 1, 1).hasAttribute('data-can-edit')).toBe(false);
       rerender(element({ editable: true }));
       expect(getCell(container, 1, 1).hasAttribute('data-can-edit')).toBe(true);
+    });
+
+    it('commits what a popover editor reported when it is closed from outside, and drops it on Escape', async () => {
+      const onCellValueChanged = jest.fn();
+      const Editor = ({ onValueChange }: ICellEditorProps<FixtureRow>) => <button type="button" data-testid="pick" onClick={() => onValueChange('Picked')}>Pick</button>;
+      const popoverColumns: IColumnDef<FixtureRow>[] = [
+        { columnId: 'name', name: 'Name' },
+        { columnId: 'status', name: 'Status', editable: true, cellEditor: Editor },
+      ];
+      const { container } = render(<><div data-testid="outside">Outside</div>{element({ columns: popoverColumns, onCellValueChanged })}</>);
+      const open = async () => {
+        fireEvent.doubleClick(getCell(container, 1, 1));
+        fireEvent.click(await screen.findByTestId('pick'));
+        // Outside clicks count from the next tick, once the click that opened the popover is over.
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      };
+      await open();
+      fireEvent.keyDown(screen.getByTestId('pick'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('pick')).toBeNull());
+      expect(onCellValueChanged).not.toHaveBeenCalled();
+
+      await open();
+      const outside = screen.getByTestId('outside');
+      fireEvent.pointerDown(outside);
+      fireEvent.mouseDown(outside);
+      fireEvent.click(outside);
+      await waitFor(() => expect(screen.queryByTestId('pick')).toBeNull());
+      expect(onCellValueChanged).toHaveBeenCalledTimes(1);
+      expect(onCellValueChanged.mock.calls[0]?.[0]).toMatchObject({ columnId: 'status', oldValue: 'Closed', newValue: 'Picked' });
     });
 
     it('opens a custom popover cell editor', async () => {
