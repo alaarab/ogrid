@@ -28,14 +28,14 @@ describe('applySnapshot with placeAddedInSourceOrder', () => {
   it('puts a new row right after the row before it in the data, not at the end', () => {
     const snap = createSnapshot(data, byAge(data), getRowId); // 2, 4, 1, 3
     const inserted = [a, e, b, c, d]; // e follows a (id 1)
-    expect(ids(applySnapshot(snap, inserted, getRowId, keepAll, true)?.rows ?? [])).toEqual([2, 4, 1, 5, 3]);
+    expect(ids(applySnapshot(snap, inserted, getRowId, keepAll, 'insert')?.rows ?? [])).toEqual([2, 4, 1, 5, 3]);
     // Without the flag new rows are appended.
     expect(ids(applySnapshot(snap, inserted, getRowId, keepAll)?.rows ?? [])).toEqual([2, 4, 1, 3, 5]);
   });
 
   it('puts rows inserted at the top of the data first, in data order', () => {
     const snap = createSnapshot(data, keepAll(data), getRowId);
-    expect(ids(applySnapshot(snap, [f, e, ...data], getRowId, keepAll, true)?.rows ?? [])).toEqual([6, 5, 1, 2, 3, 4]);
+    expect(ids(applySnapshot(snap, [f, e, ...data], getRowId, keepAll, 'insert')?.rows ?? [])).toEqual([6, 5, 1, 2, 3, 4]);
   });
 });
 

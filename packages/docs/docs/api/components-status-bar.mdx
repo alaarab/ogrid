@@ -176,7 +176,7 @@ When `statusBar` is `true`, the grid automatically computes the counts from the 
 ### ARIA Attributes
 
 ```html
-<div role="status" aria-live="polite">
+<div role="status" aria-live="off">
   <span>Rows: 1,000</span>
   <span>Filtered: 250</span>
   <span>Selected: 5</span>
@@ -188,7 +188,7 @@ When `statusBar` is `true`, the grid automatically computes the counts from the 
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
 | `role="status"` | Status bar container | Identifies region containing status information |
-| `aria-live="polite"` | Status bar container | Announces changes when user is idle (non-intrusive) |
+| `aria-live="off"` | Status bar container | Keeps running counts and totals from being read out on every change |
 
 ### Screen Reader Support
 
@@ -198,7 +198,7 @@ Screen readers announce changes to the status bar:
 - **Filter change:** "Filtered 150"
 - **Aggregation update:** "Sum 450, Average 90, Minimum 10, Maximum 90"
 
-The `aria-live="polite"` setting ensures announcements don't interrupt the user's current task. Screen readers wait for a natural pause before announcing status changes.
+The status bar is not announced as it changes, because its totals update with every selection. Screen reader users can move to it to read it. The grid announces row selection, sorting, paging and edits itself: see [Accessibility](../guides/accessibility#screen-reader-support).
 
 ### Semantic HTML
 

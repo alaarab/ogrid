@@ -615,6 +615,17 @@ export function useDataGridState<T>(
     stepInSelection,
   });
 
+  // The edited row left the grid (deleted, or another page): close the editor
+  // that went with it, so the grid takes focus and keys again.
+  const { cancelPopoverEdit: closeEditor } = editingResult.editing;
+  const editedRowGone = useMemo(
+    () => editingCell != null && !props.windowed && !items.some((item) => getRowId(item) === editingCell.rowId),
+    [editingCell, props.windowed, items, getRowId]
+  );
+  useEffect(() => {
+    if (editedRowGone) closeEditor();
+  }, [editedRowGone, closeEditor]);
+
   // --- Find & Replace (Ctrl+F / Ctrl+H) ---
   const findReplace = useDataGridFindReplace<T>({
     enabled: !!props.findReplace && cellSelection,

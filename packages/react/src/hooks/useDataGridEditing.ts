@@ -1,5 +1,5 @@
 import { useMemo, useCallback, useState, useEffect } from 'react';
-import type { ICellEditCommitOptions } from '@alaarab/ogrid-core';
+import { dateToEditText, type ICellEditCommitOptions } from '@alaarab/ogrid-core';
 import { parseValue } from '../utils';
 import type { RowId, IColumnDef } from '../types';
 import { useLatestRef } from './useLatestRef';
@@ -54,13 +54,14 @@ export interface UseDataGridEditingResult<T> {
  * True when committing `newValue` would not change the cell: identical values,
  * an empty cell left empty (undefined/null -> '' or null), or, for untyped
  * columns only, the text editor's string form of an unchanged primitive
- * (5 -> '5'). Typed columns or columns with a valueParser still commit
+ * (5 -> '5', or a Date's text). Typed columns or columns with a valueParser still commit
  * '5' over 5, since that may be a deliberate coercion.
  */
 function isUnchangedEdit(newValue: unknown, oldValue: unknown, untyped: boolean): boolean {
   if (Object.is(newValue, oldValue)) return true;
   if (oldValue == null) return newValue == null || newValue === '';
   if (!untyped || typeof newValue !== 'string') return false;
+  if (oldValue instanceof Date) return dateToEditText(oldValue) === newValue;
   return (typeof oldValue === 'number' || typeof oldValue === 'boolean') && String(oldValue) === newValue;
 }
 

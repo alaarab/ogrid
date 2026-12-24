@@ -27,7 +27,7 @@ This includes the workbook editor's formatting, merges/freezing, structure edits
 
 Blobs of at least 1 MiB without `onDocument` use a progressive worker preview. Use `streaming: false` for the eager formatted view. With `editable: true`, Enable editing prepares the full document; unedited streamed export returns the original bytes.
 
-The size-limit entry measures **513.63 kB minified + Brotli**, within its 514.5 kB budget; the validation dialog measures 9.43 kB separately. These are independent entry measurements, not the total download of `dist/`; see the [root size table](../../README.md#bundle-sizes-minified--brotli).
+The size-limit entry measures **517.05 kB minified + Brotli**, within its 517.5 kB budget; the validation dialog measures 9.43 kB separately. These are independent entry measurements, not the total download of `dist/`; see the [root size table](../../README.md#bundle-sizes-minified--brotli).
 
 Use `mount()` to render with the bundle's React. Rendering its exported components in a host React tree creates a second React copy. Apps with a bundler should use `@alaarab/ogrid-react-xlsx` instead.
 

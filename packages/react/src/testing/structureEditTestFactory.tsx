@@ -196,6 +196,26 @@ export function createStructureEditTests(OGrid: OGridComponent): void {
   });
 
   describe('row structure edits', () => {
+    it('gives the keyboard back to the grid when the row being edited is deleted', async () => {
+      const { container, api } = renderGrid({ defaultSortBy: '' });
+      const cell = (row: number) => container.querySelectorAll('tbody tr[data-row-id]')[row]?.querySelector('[data-row-index][data-col-index]') as HTMLElement;
+      fireEvent.pointerDown(cell(1));
+      fireEvent.doubleClick(cell(1));
+      const input = await waitFor(() => {
+        const el = container.querySelector<HTMLInputElement>('tbody input:not([type="checkbox"]), tbody textarea');
+        expect(el).toBeInTheDocument();
+        return el as HTMLInputElement;
+      });
+      act(() => input.focus());
+      act(() => api().deleteRows([2]));
+      await waitFor(() => expect(container.querySelectorAll('tbody tr[data-row-id]')).toHaveLength(2));
+      expect(container.querySelector('tbody input:not([type="checkbox"]), tbody textarea')).toBeNull();
+      const region = container.querySelector('[role="region"]') as HTMLElement;
+      await waitFor(() => expect(region.contains(document.activeElement)).toBe(true));
+      fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp' });
+      await waitFor(() => expect(document.activeElement?.closest('tr')?.getAttribute('data-row-id')).toBe('1'));
+    });
+
     it('insertRows inserts rows, reports onRowsChange, and undo/redo remove and restore them', () => {
       const onRowsChange = jest.fn();
       const { container, api } = renderGrid({}, { onRowsChange });

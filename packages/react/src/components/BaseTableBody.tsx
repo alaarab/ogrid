@@ -176,11 +176,26 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
     };
   }, [visibleCols, columnRange, pinnedColumns]);
 
+  // The row and the column being edited stay rendered outside the window, so
+  // scrolling away and back keeps what was typed.
+  const editedRowId = editingCell?.rowId;
+  const editedRow = React.useMemo(() => {
+    if (!virtualRows || editedRowId === undefined) return -1;
+    return (windowed ? windowed.loadedRows ?? [] : items).findIndex((item) => item !== undefined && getRowId(item) === editedRowId);
+  }, [virtualRows, editedRowId, windowed, items, getRowId]);
+  const editedAbove = editedRow >= frozenCount && editedRow < bodyStart;
+  const editedBelow = editedRow > bodyEnd;
+  const editedColumn = partition && editingCell
+    ? visibleCols.find((col) => col.columnId === editingCell.columnId && !partition.pinnedLeft.includes(col)
+        && !partition.virtualizedUnpinned.includes(col) && !partition.pinnedRight.includes(col))
+    : undefined;
+
   // The columns a row renders, in header order, and each one's index in visibleCols.
   // GridRow fills the skipped columns with spanning cells, so the rest stay under their headers.
   const { rowCols, globalColIndexMap } = React.useMemo(() => {
     if (!partition) return { rowCols: visibleCols, globalColIndexMap: undefined };
     const rendered = new Set<IColumnDef<T>>([...partition.pinnedLeft, ...partition.virtualizedUnpinned, ...partition.pinnedRight]);
+    if (editedColumn) rendered.add(editedColumn);
     const idxMap: number[] = [];
     const cols = visibleCols.filter((col, i) => {
       if (!rendered.has(col)) return false;
@@ -188,7 +203,7 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
       return true;
     });
     return { rowCols: cols, globalColIndexMap: idxMap };
-  }, [partition, visibleCols]);
+  }, [partition, visibleCols, editedColumn]);
 
   const mergePlans = React.useMemo(
     () => mergeLayout
@@ -313,11 +328,24 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
     return total;
   };
   const topSpacer = virtualScrollEnabled
-    ? Math.max(0, visibleRange.offsetTop + sizeOfRows(visibleRange.startIndex, bodyStart - 1) - sizeOfRows(0, frozenCount - 1))
+    ? Math.max(0, visibleRange.offsetTop + sizeOfRows(visibleRange.startIndex, bodyStart - 1) - sizeOfRows(0, frozenCount - 1)
+        - (editedAbove ? sizeOfRows(editedRow, bodyStart - 1) : 0))
     : 0;
   const bottomSpacer = virtualScrollEnabled
-    ? Math.max(0, visibleRange.offsetBottom - sizeOfRows(visibleRange.endIndex + 1, frozenCount - 1))
+    ? Math.max(0, visibleRange.offsetBottom - sizeOfRows(visibleRange.endIndex + 1, frozenCount - 1)
+        - (editedBelow ? sizeOfRows(bodyEnd + 1, editedRow) : 0))
     : 0;
+
+  // An edited row outside the window goes in the same keyed list as the rows
+  // in it (a gap stands in for the rows between), so React keeps its editor.
+  const withEditedRow = (rows: React.ReactNode[]): React.ReactNode[] => {
+    if (!editedAbove && !editedBelow) return rows;
+    const item = windowed ? windowed.loadedRows?.[editedRow] : items[editedRow];
+    if (item === undefined) return rows;
+    const gap = editedAbove ? sizeOfRows(editedRow + 1, bodyStart - 1) : sizeOfRows(bodyEnd + 1, editedRow - 1);
+    const spacer = gap > 0 ? <tr key="ogrid:edited-row-gap" style={{ height: gap }} aria-hidden /> : null;
+    return editedAbove ? [renderRow(item, editedRow), spacer, ...rows] : [...rows, spacer, renderRow(item, editedRow)];
+  };
 
   return (
     <Tbody>
@@ -328,11 +356,11 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
         <tr style={{ height: topSpacer }} aria-hidden />
       )}
       {windowed
-        ? renderWindowedRows(bodyStart, visibleRange.endIndex)
+        ? withEditedRow(renderWindowedRows(bodyStart, visibleRange.endIndex))
         : virtualScrollEnabled
-        ? items.slice(bodyStart, visibleRange.endIndex + 1).map((item, i) =>
+        ? withEditedRow(items.slice(bodyStart, visibleRange.endIndex + 1).map((item, i) =>
             renderRow(item, bodyStart + i)
-          )
+          ))
         : items.map((item, rowIndex) => renderRow(item, rowIndex))
       }
       {virtualScrollEnabled && bottomSpacer > 0 && (
