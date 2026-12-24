@@ -47,8 +47,8 @@ import { OGrid, type IFilters } from '@alaarab/ogrid-react-radix';
 
 function App() {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [sort, setSort] = useState({ field: 'name', direction: 'asc' as const });
+  const [pageSize, setPageSize] = useState<number | 'all'>(25);
+  const [sort, setSort] = useState<{ field: string; direction: 'asc' | 'desc' }>({ field: 'name', direction: 'asc' });
   const [filters, setFilters] = useState<IFilters>({});
 
   // Sync to URL, localStorage, or server on every change

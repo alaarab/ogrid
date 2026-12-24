@@ -126,8 +126,16 @@ import { ColumnChooser } from '@alaarab/ogrid-react-radix';
 <ColumnChooser
   columns={columns}
   visibleColumns={visibleColumns}
-  onVisibleColumnsChange={setVisibleColumns}
-/>
+  onVisibilityChange={(columnId, visible) =>
+    setVisibleColumns((prev) => {
+      const next = new Set(prev);
+      if (visible) next.add(columnId);
+      else next.delete(columnId);
+      return next;
+    })
+  }
+  onSetVisibleColumns={setVisibleColumns}
+/>;
 ```
 
 ### Hiding from the Header and Context Menu

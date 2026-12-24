@@ -119,7 +119,9 @@ const gridRef = useRef();
 gridRef.current.api.setRowData(newData);
 gridRef.current.api.getSelectedRows();
 gridRef.current.api.exportDataAsCsv();
+```
 
+```tsx
 // OGrid
 import { useRef } from 'react';
 import { OGrid, type IOGridApi, exportToCsv } from '@alaarab/ogrid-react-radix';
@@ -127,7 +129,8 @@ import { OGrid, type IOGridApi, exportToCsv } from '@alaarab/ogrid-react-radix';
 const gridRef = useRef<IOGridApi<MyRow>>(null);
 gridRef.current?.setRowData(newData);
 gridRef.current?.getSelectedRows();
-exportToCsv(items, columns); // standalone utility function
+// Standalone function: rows, columns, and how to read a cell
+exportToCsv(items, columns, (row, columnId) => gridRef.current?.getCellValue(row.id, columnId));
 ```
 
 | AG Grid API | OGrid API | Notes |

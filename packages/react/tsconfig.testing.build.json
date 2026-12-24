@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "paths": {},
     "types": ["node", "jest", "@testing-library/jest-dom"]
   },
   "include": ["src/testing"],

@@ -51,13 +51,13 @@ const grid = useHeadlessGrid({
       </tr>
     ))}
   </tbody>
-</table>
+</table>;
 
 <input
   value={grid.filters.name?.type === 'text' ? grid.filters.name.value : ''}
   onChange={(e) => grid.setFilter('name', e.target.value ? { type: 'text', value: e.target.value } : undefined)}
-/>
-<button onClick={() => grid.setPage(grid.page + 1)} disabled={grid.page >= grid.totalPages}>Next</button>
+/>;
+<button onClick={() => grid.setPage(grid.page + 1)} disabled={grid.page >= grid.totalPages}>Next</button>;
 ```
 
 ## Parameters

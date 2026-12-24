@@ -26,14 +26,14 @@ store the new arrays, the same way `onCellValueChanged` reports edits:
 
 ```tsx
 import { useRef, useState } from 'react';
-import { OGrid, type IOGridApi, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { OGrid, type IOGridApi, type IColumnDef, type IColumnGroupDef } from '@alaarab/ogrid-react-radix';
 
 let nextId = 1000;
 
 function Sheet() {
   const apiRef = useRef<IOGridApi<Row>>(null);
   const [data, setData] = useState<Row[]>(rows);
-  const [columns, setColumns] = useState<IColumnDef<Row>[]>(initialColumns);
+  const [columns, setColumns] = useState<(IColumnDef<Row> | IColumnGroupDef<Row>)[]>(initialColumns);
 
   return (
     <OGrid
@@ -143,14 +143,17 @@ a merge left as a single cell is dropped.
 ```tsx
 import { remapMergedCells } from '@alaarab/ogrid-react-radix';
 
-onRowsChange={(e) => {
-  setMerges((m) => remapMergedCells(m, 'row', data.map(getRowId), e.data.map(getRowId)));
-  setData(e.data);
-}}
-onColumnsChange={(e) => {
-  setMerges((m) => remapMergedCells(m, 'col', leafIds(columns), leafIds(e.columns)));
-  setColumns(e.columns);
-}}
+<OGrid
+  {...props}
+  onRowsChange={(e) => {
+    setMerges((m) => remapMergedCells(m, 'row', data.map(getRowId), e.data.map(getRowId)));
+    setData(e.data);
+  }}
+  onColumnsChange={(e) => {
+    setMerges((m) => remapMergedCells(m, 'col', leafIds(columns), leafIds(e.columns)));
+    setColumns(e.columns);
+  }}
+/>;
 ```
 
 Spans count displayed rows, so this matches the grid when rows show in data

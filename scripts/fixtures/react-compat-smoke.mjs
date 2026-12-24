@@ -42,6 +42,19 @@ const props = {
   ],
   getRowId: row => row.id,
 };
+/** Wait for a condition (lazy chunks and effects take longer on a busy runner) and return its value. */
+async function until(check, message, timeout = 10_000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    assert.ok(Date.now() < end, message);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+/** Let React flush the update a dispatched event caused, where nothing visible marks it. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+
 for (const name of ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent']) {
   const { OGrid, FindReplacePanel } = await import(name);
   const component = React.createElement(OGrid, { ...props, defaultSortBy: '', showRowNumbers: true, rowDragging: true, rangeMove: true, cellDrop: true, findReplace: true });
@@ -55,20 +68,17 @@ for (const name of ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent']
   if (React.version.startsWith('18.')) {
     root = (await import('react-dom/client')).hydrateRoot(container, component);
   } else ReactDOM.hydrate(component, container);
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await until(() => container.querySelector('[data-ogrid-row-drag-handle]'), `${name}: drag enhances after hydration`);
   assert.match(container.textContent, /Compatibility row/, `${name}: hydration must render data`);
-  assert.ok(container.querySelector('[data-ogrid-row-drag-handle]'), `${name}: drag enhances after hydration`);
   const region = container.querySelector('[role="region"]');
   region.querySelector('tbody [data-row-index]').dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
   region.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'h', ctrlKey: true, bubbles: true }));
   region.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
   assert.equal(region.querySelector('tbody input'), null, `${name}: loading Replace protects the selected cell`);
-  await new Promise(resolve => setTimeout(resolve, 400));
-  const findInput = container.querySelector('[role="search"] input');
-  assert.ok(findInput, `${name}: lazy Find input mounts`);
-  assert.equal(document.activeElement, findInput, `${name}: lazy Find input receives focus`);
+  const findInput = await until(() => container.querySelector('[role="search"] input'), `${name}: lazy Find input mounts`);
+  await until(() => document.activeElement === findInput, `${name}: lazy Find input receives focus`);
   findInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await until(() => !container.querySelector('[role="search"]'), `${name}: Escape closes Find`);
   const cell = container.querySelector('td[data-column-id="name"]');
   assert.ok(cell, `${name}: editable cell exists`);
   const cellContent = cell.querySelector('[data-row-index][data-col-index]');
@@ -76,29 +86,23 @@ for (const name of ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent']
   cellContent.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
   cellContent.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   cellContent.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 100));
-  const editor = cell.querySelector('input');
-  assert.ok(editor, `${name}: double click opens cell editor`);
+  const editor = await until(() => cell.querySelector('input'), `${name}: double click opens cell editor`);
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(editor, 'Edited row');
   editor.dispatchEvent(new window.Event('input', { bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await settle();
   editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(changes.at(-1)?.newValue, 'Edited row', `${name}: Enter commits edited value`);
+  await until(() => changes.at(-1)?.newValue === 'Edited row', `${name}: Enter commits edited value`);
   changes.length = 0;
   const ratingContent = container.querySelector('td[data-column-id="rating"] [data-row-index][data-col-index]');
   assert.ok(ratingContent, `${name}: rating cell content exists`);
   ratingContent.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
   ratingContent.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   ratingContent.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 100));
-  const slider = document.querySelector('[role="slider"]');
-  assert.ok(slider, `${name}: double click opens the react-inputs popover editor`);
+  const slider = await until(() => document.querySelector('[role="slider"]'), `${name}: double click opens the react-inputs popover editor`);
   slider.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await settle();
   slider.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(changes.at(-1)?.newValue, 4, `${name}: popover editor commits through onCellValueChanged`);
+  await until(() => changes.at(-1)?.newValue === 4, `${name}: popover editor commits through onCellValueChanged`);
   changes.length = 0;
   if (root) ReactDOM.flushSync(() => root.unmount());
   else ReactDOM.unmountComponentAtNode(container);

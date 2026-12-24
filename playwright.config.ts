@@ -16,14 +16,14 @@ const filteredProjectNames = process.env.OGRID_PLAYWRIGHT_PROJECTS
   .map((project) => project.trim())
   .filter(Boolean);
 
-const radixFirefox = {
-  name: 'react-radix-firefox',
-  use: { ...devices['Desktop Firefox'], ...defaultBrowserUse, baseURL: 'http://localhost:3003' },
+const firefoxProjects = allBrowserProjects.map((project) => ({
+  name: `${project.name}-firefox`,
+  use: { ...devices['Desktop Firefox'], ...defaultBrowserUse, baseURL: project.use?.baseURL },
   testMatch: ['e2e/rovingFocus.spec.ts', 'e2e/ogrid.spec.ts'],
-};
+}));
 
 const selectedProjects = filteredProjectNames?.length
-  ? [...allBrowserProjects, radixFirefox].filter((project) => filteredProjectNames.includes(project.name))
+  ? [...allBrowserProjects, ...firefoxProjects].filter((project) => filteredProjectNames.includes(project.name))
   : allBrowserProjects;
 
 const selectedPorts = new Set(

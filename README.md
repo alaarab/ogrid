@@ -177,20 +177,22 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 
 | Entry | Minified + Brotli | Budget |
 |---|---|---|
-| core | 29.96 kB | 31.2 kB |
-| core formula assist (lazy) | 5.34 kB | 5.4 kB |
-| react | 147.75 kB | 152 kB |
-| react-radix | 184.73 kB | 184.8 kB |
-| react-fluent | 224.61 kB | 226.1 kB |
-| react-xlsx | 508.20 kB | 509.7 kB |
-| react-xlsx streaming reader (lazy) | 12.11 kB | 14 kB |
-| react-xlsx-browser | 506.66 kB | 522 kB |
-| react validation form (lazy) | 6.66 kB | 6.7 kB |
-| react-radix validation dialog (lazy) | 9.68 kB | 29.7 kB |
-| react-fluent validation dialog (lazy) | 55.14 kB | 56.4 kB |
-| react-xlsx-browser validation dialog (lazy) | 9.39 kB | 29.3 kB |
+| core | 31.94 kB | 32.1 kB |
+| core formula assist (lazy) | 5.33 kB | 5.4 kB |
+| react | 155.59 kB | 155.7 kB |
+| react-radix | 189.06 kB | 189.5 kB |
+| react-radix (PaginationControls only) | 72.53 kB | 73 kB |
+| react-fluent | 228.74 kB | 229.2 kB |
+| react-fluent (PaginationControls only) | 124.96 kB | 125.5 kB |
+| react-xlsx | 511.33 kB | 512 kB |
+| react-xlsx streaming reader (lazy) | 12.12 kB | 14 kB |
+| react-xlsx-browser | 513.63 kB | 514.5 kB |
+| react validation form (lazy) | 6.65 kB | 6.7 kB |
+| react-radix validation dialog (lazy) | 9.71 kB | 10 kB |
+| react-fluent validation dialog (lazy) | 55.12 kB | 56.4 kB |
+| react-xlsx-browser validation dialog (lazy) | 9.43 kB | 9.7 kB |
 
-Main entries exclude the formula-assist module and validation dialogs where configured, and `react-xlsx` excludes its streaming reader. Size-limit otherwise follows dynamic imports without code splitting; separately emitted worker assets aren't included in these entry measurements. See [.size-limit.json](./.size-limit.json) for the exact scope.
+Main entries exclude the formula-assist module and validation dialogs where configured, and `react-xlsx` excludes its streaming reader. Size-limit otherwise follows dynamic imports without code splitting; separately emitted worker assets aren't included in these entry measurements. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
 
 Optional panels, notes, validation dialogs, XLSX controls/media and streaming code load lazily. ESM exports are tree-shakeable, so unused exports and optional editor imports can be removed by your bundler. ExcelJS is a static dependency of `react-xlsx`; lazy-load the route that imports it to keep it out of your app's initial bundle. No-bundler hosts must copy the browser package's complete `dist/` directory, including sibling chunks, CSS and the worker.
 
@@ -248,7 +250,7 @@ bun run mcp                       # Built MCP server
 
 Tests use `bun:test` and happy-dom. The optional `@alaarab/ogrid-react/testing` entry supplies shared test factories and needs React 18+ with Testing Library 16.
 
-[CI](./.github/workflows/ci.yml) runs on main pushes, pull requests targeting main and manual dispatch: lint, versions/exports, types, unit tests, build/size, packed types, React compatibility, browser bundle and smoke checks. [Full Verification](./.github/workflows/full-verification.yml) runs on main pushes or manually with coverage; [Playwright Matrix](./.github/workflows/playwright-matrix.yml) is manual. [Deploy Docs](./.github/workflows/deploy-docs.yml) publishes the site; [Publish Packages](./.github/workflows/publish.yml) handles lockstep npm releases. See [RELEASING.md](./RELEASING.md).
+[CI](./.github/workflows/ci.yml) runs on main pushes, pull requests targeting main and manual dispatch: lint, versions/exports, types, unit tests, build/size, packed types, docs code samples, React compatibility, the browser bundle, and the browser suites (Chromium and Firefox for both kits, and the built docs). [Full Verification](./.github/workflows/full-verification.yml) runs on main pushes or manually with coverage; [Playwright Matrix](./.github/workflows/playwright-matrix.yml) is manual. [Deploy Docs](./.github/workflows/deploy-docs.yml) publishes the site; [Publish Packages](./.github/workflows/publish.yml) handles lockstep npm releases. See [RELEASING.md](./RELEASING.md).
 
 ### Frozen adapters
 
