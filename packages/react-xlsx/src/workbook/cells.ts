@@ -19,6 +19,8 @@ export class DateValue {
   constructor(readonly serial: number, private readonly date1904 = false) {}
 
   get date(): Date { return serialToDate(this.serial, this.date1904); }
+  /** The format Excel gives a date typed into a plain cell. */
+  get defaultFormat(): string { return this.serial > 0 && this.serial < 1 ? 'h:mm:ss' : this.serial % 1 ? 'm/d/yy h:mm' : 'mm-dd-yy'; }
 }
 
 /** The cell a shared formula is written for, and its text there. */
@@ -58,7 +60,7 @@ const publicValue = (stored: Stored): FormulaResult | CellRichTextValue | null =
 export function displayText(value: Stored, numFmt: string | undefined): string {
   if (value === null) return '';
   if (value instanceof FormulaValue) return displayText(value.result, numFmt);
-  if (value instanceof DateValue) return formatWithNumFmt(value.serial, numFmt)?.text ?? value.date.toISOString();
+  if (value instanceof DateValue) return formatWithNumFmt(value.serial, numFmt ?? value.defaultFormat)?.text ?? value.date.toISOString();
   if (typeof value === 'object') return 'error' in value ? value.error : value.richText.map((run) => run.text).join('');
   return formatWithNumFmt(value, numFmt)?.text ?? String(value);
 }

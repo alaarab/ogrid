@@ -21,6 +21,7 @@ export class RowStore {
     return this.byNumber.get(number);
   }
   add(row: Row): Row {
+    if (row.index <= this.gone) throw new Error(`Row ${row.index} has already been streamed`);
     const last = this.order[this.order.length - 1];
     if (last && last.index > row.index) this.sorted = false;
     this.byNumber.set(row.index, row);
@@ -37,7 +38,17 @@ export class RowStore {
   }
   get last(): number {
     const rows = this.list();
-    return rows[rows.length - 1]?.index ?? 0;
+    return rows[rows.length - 1]?.index ?? this.gone;
+  }
+  /** Last row that was handed over and is no longer here. */
+  private gone = 0;
+  /** Hand over the rows and forget them. Rows can only be added below them from then on. */
+  take(): readonly Row[] {
+    const rows = this.list();
+    this.gone = this.last;
+    this.order = [];
+    this.byNumber.clear();
+    return rows;
   }
   /** Take a new set of rows, or the same ones after their numbers changed. */
   replace(rows: Row[]): void {

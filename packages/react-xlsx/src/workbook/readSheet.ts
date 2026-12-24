@@ -147,6 +147,34 @@ function readSections(text: string): { attrs: Record<string, string>; sections: 
   return { attrs, sections };
 }
 
+/** The settings that have a place of their own in the model. */
+function readSettings(content: SheetContent, sections: readonly Section[]): void {
+  for (const section of sections) {
+    const model = SECTIONS[section.name];
+    if (model && !section.raw.includes('AlternateContent')) model.read(parseXml(section.raw), content);
+  }
+  readPrintNames(content, new Map(content.worksheet.builtInNames.map(({ name, formula }) => [name, formula])));
+}
+
+/** Reads a sheet's rows as its text comes in, and hands them over instead of keeping them. */
+export class SheetStream {
+  private readonly reader: SheetReader;
+
+  constructor(private readonly content: SheetContent, context: SheetContext, handler: RowHandler = new ContentBuilder(content, context)) {
+    this.reader = new SheetReader(handler);
+  }
+  /** Rows completed by this piece of text. */
+  push(piece: string): readonly Row[] {
+    this.reader.push(piece);
+    return this.content.rows.take();
+  }
+  /** Read the settings around the rows: sizes, merges, filters. */
+  finish(): void {
+    const { head, tail } = this.reader.finish();
+    readSettings(this.content, readSections(head + tail).sections);
+  }
+}
+
 export function readSheet(content: SheetContent, part: string, context: SheetContext): void {
   const { pkg, styles } = context;
   const { worksheet } = content;
@@ -160,14 +188,10 @@ export function readSheet(content: SheetContent, part: string, context: SheetCon
 
   const find = (name: string) => sections.filter((section) => section.name === name);
   const mark = (name: string, print: string) => { for (const section of find(name)) section.print = print; };
-  for (const section of sections) {
-    const model = SECTIONS[section.name];
-    if (model && !section.raw.includes('AlternateContent')) model.read(parseXml(section.raw), content);
-  }
-  const names = new Map(worksheet.builtInNames.map(({ name, formula }) => [name, formula]));
-  readPrintNames(content, names);
+  readSettings(content, sections);
 
-  for (const { raw } of find('hyperlinks')) readLinks(parseXml(raw), content, (id) => pkg.rels(part).find((rel) => rel.id === id)?.target);
+  const targets = new Map(pkg.rels(part).map(({ id, target }) => [id, target]));
+  for (const { raw } of find('hyperlinks')) readLinks(parseXml(raw), content, (id) => id === undefined ? undefined : targets.get(id));
   for (const { raw } of find('dataValidations')) readValidations(raw, content.validations, false);
   const extensions = find('extLst').flatMap(({ raw }) => kids(parseXml(raw), 'ext'));
   const extension = (uri: string) => extensions.find((ext) => ext.attrs.uri?.toUpperCase() === uri.toUpperCase());

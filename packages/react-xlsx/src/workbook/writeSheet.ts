@@ -9,7 +9,7 @@ import { RelationshipList, type PackageBuilder, type SourcePackage } from './pac
 import { linksPrint } from './readSheet';
 import { SECTION_ORDER, SECTIONS } from './sections';
 import type { SheetContent } from './sheetContent';
-import type { StringTable } from './sharedStrings';
+import { sharedXml, type StringTable } from './sharedStrings';
 import { MAIN_NS, type StyleTable } from './styles';
 import { tablePrint, writeTable } from './tableParts';
 import { VALIDATIONS_EXT, writeValidations } from './validations';
@@ -24,7 +24,8 @@ export interface SheetWriteContext {
   builder: PackageBuilder;
   source: SourcePackage | undefined;
   styles: StyleTable;
-  strings: StringTable;
+  /** Where texts are kept. Without it every cell has its own. */
+  strings: StringTable | undefined;
   date1904: boolean;
   /** The metadata record that marks a formula as spilling by itself. */
   dynamicRecord(): string;
@@ -36,14 +37,34 @@ export interface SheetWriteContext {
 
 interface SharedGroup { id: number; range: Range; count: number; text: string; row: number; col: number }
 
-/** What has to be known before the first cell is written. */
-export function surveySheet({ rows }: SheetContent): { shared: Map<SharedFormula, SharedGroup>; dynamic: boolean; unsolved: boolean } {
+export interface RowSurvey {
+  shared: ReadonlyMap<SharedFormula, SharedGroup>;
+  /** Some formula spills. */
+  dynamic: boolean;
+  /** Some formula has no result yet. */
+  unsolved: boolean;
+  /** The next free number for a shared formula. */
+  nextId: number;
+}
+
+/** What has to be known about rows before the first of their cells is written. */
+export function surveyRows(rows: readonly Row[], styles: StyleTable, firstId = 0): RowSurvey {
   const shared = new Map<SharedFormula, SharedGroup>();
+  const dated = new Map<string, number>();
   let dynamic = false;
   let unsolved = false;
-  for (const { index, cells } of rows.list()) for (const cell of cells) {
+  for (const { index, cells } of rows) for (const cell of cells) {
     const stored = cell?.stored;
-    if (!cell || !(stored instanceof FormulaValue)) continue;
+    if (!cell || typeof stored !== 'object') continue;
+    const value = stored instanceof FormulaValue ? stored.result : stored;
+    // A date is a number with a date format, so one without a format gets one, as when it is typed into Excel.
+    if (value instanceof DateValue && !styles.get(cell.styleId).numFmt) {
+      const key = `${cell.styleId} ${value.defaultFormat}`;
+      const id = dated.get(key) ?? styles.add({ ...styles.get(cell.styleId), numFmt: value.defaultFormat });
+      dated.set(key, id);
+      cell.styleId = id;
+    }
+    if (!(stored instanceof FormulaValue)) continue;
     if (stored.dynamic) dynamic = true;
     if (stored.result === null) unsolved = true;
     const { source } = stored;
@@ -58,13 +79,13 @@ export function surveySheet({ rows }: SheetContent): { shared: Map<SharedFormula
     if (cell.col < group.range.left) group.range.left = cell.col;
     if (cell.col > group.range.right) group.range.right = cell.col;
   }
-  let id = 0;
+  let nextId = firstId;
   for (const [source, group] of shared) {
     // Excel expects the formula in the block's top-left cell. Anything else gets formulas of its own.
-    if (group.count > 1 && group.col === group.range.left && group.text !== '') group.id = id++;
+    if (group.count > 1 && group.col === group.range.left && group.text !== '') group.id = nextId++;
     else shared.delete(source);
   }
-  return { shared, dynamic, unsolved };
+  return { shared, dynamic, unsolved, nextId };
 }
 
 class CellWriter {
@@ -73,16 +94,7 @@ class CellWriter {
   }
   private readonly styledColumns: boolean;
 
-  *rows(): Iterable<string> {
-    yield '<sheetData>';
-    for (const row of this.content.rows.list()) {
-      const xml = this.row(row);
-      if (xml) yield xml;
-    }
-    yield '</sheetData>';
-  }
-
-  private row(row: Row): string {
+  row(row: Row): string {
     let cells = '';
     for (const cell of row.cells) if (cell) cells += this.cell(cell, row);
     const { height, styleId, hidden, outlineLevel, collapsed, attrs } = row;
@@ -122,7 +134,8 @@ class CellWriter {
     if (value instanceof DateValue) return `${open}>${formula}<v>${value.serial}</v></c>`;
     if (typeof value === 'object' && 'error' in value) return `${open} t="e">${formula}<v>${value.error}</v></c>`;
     const text = typeof value === 'string' && value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) : value;
-    return `${open} t="s"><v>${this.context.strings.add(text)}</v></c>`;
+    const { strings } = this.context;
+    return strings ? `${open} t="s"><v>${strings.add(text)}</v></c>` : `${open} t="inlineStr"><is>${sharedXml(text)}</is></c>`;
   }
 
   private formula(stored: FormulaValue, row: number, col: number): string {
@@ -149,48 +162,88 @@ function dimensionXml({ rows }: SheetContent): string {
 
 // ---- The sheet and its parts --------------------------------------------------------
 
-/** Put the sheet and all it needs into the package. Cells are written later, when the package is. */
-export function writeSheet(content: SheetContent, part: string, shared: ReadonlyMap<SharedFormula, SharedGroup>, context: SheetWriteContext): void {
-  const { builder, source } = context;
-  const rels = new RelationshipList(source?.rels(part) ?? []);
-  const found = new Map<string, string[]>();
-  for (const { name, raw } of content.source?.sections ?? []) found.set(name, [...found.get(name) ?? [], raw]);
-  const prints = new Map(content.source?.sections.map(({ name, print }) => [name, print]));
-  const out = new Map<string, string>([...found].map(([name, raws]) => [name, raws.join('')]));
+const DATA = SECTION_ORDER.indexOf('sheetData');
+const [BEFORE, AFTER] = [SECTION_ORDER.slice(0, DATA), SECTION_ORDER.slice(DATA + 1, -1)];
 
-  for (const [name, model] of Object.entries(SECTIONS)) {
-    const state = model.state(content);
-    const before = found.get(name)?.[0];
-    if (before !== undefined && state !== undefined && prints.get(name) === JSON.stringify(state)) continue;
-    out.set(name, model.write(content, before === undefined ? element(name) : parseXml(before)));
-  }
-  out.set('dimension', dimensionXml(content));
-  writeRules(content, out, context);
-  if (!found.has('hyperlinks') || prints.get('hyperlinks') !== linksPrint(content)) {
-    rels.drop('hyperlink');
-    out.set('hyperlinks', linksXml(content, rels));
-  }
-  if (!found.has('picture') || prints.get('picture') !== String(content.background)) {
-    const { background } = content;
-    out.set('picture', background === undefined ? '' : tag('picture', { 'xmlns:r': REL_NS, 'r:id': rels.add('image', context.imagePart(background)) }));
-  }
-  writeDrawingPart(content, out, rels, context);
-  writeNoteParts(content, out, rels, context);
-  writeTables(content, out, rels, context);
+/** A sheet's XML: the settings before the rows, the rows, and what follows them together with the parts it needs. */
+export class SheetXml {
+  private readonly rels: RelationshipList;
+  /** Elements as the file has them. */
+  private readonly found = new Map<string, string[]>();
+  private readonly prints: ReadonlyMap<string, string | undefined>;
+  private readonly out: Map<string, string>;
 
-  const attrs = { ...content.source?.attrs };
-  const main = Object.values(attrs).find((value) => value === MAIN_NS || value.endsWith('/spreadsheetml/main')) ?? MAIN_NS;
-  const settings = (names: string[]) => names.map((name) => out.get(name) ?? '').join('');
-  const at = SECTION_ORDER.indexOf('sheetData');
-  const unknown = [...out.keys()].filter((name) => !SECTION_ORDER.includes(name));
-  const head = `${XML_HEADER}${tag('worksheet', { ...attrs, xmlns: main, 'xmlns:r': attrs['xmlns:r'] ?? REL_NS }).slice(0, -2)}>${settings(SECTION_ORDER.slice(0, at))}`;
-  const tail = `${settings(SECTION_ORDER.slice(at + 1, -1))}${settings(unknown)}${settings(['extLst'])}</worksheet>`;
-  const cells = new CellWriter(content, shared, context);
-  builder.put(part, `${SPREADSHEET}.worksheet+xml`, function* () {
+  constructor(private readonly content: SheetContent, readonly part: string, private readonly context: SheetWriteContext) {
+    this.rels = new RelationshipList(context.source?.rels(part) ?? []);
+    const sections = content.source?.sections ?? [];
+    for (const { name, raw } of sections) this.found.set(name, [...this.found.get(name) ?? [], raw]);
+    this.prints = new Map(sections.map(({ name, print }) => [name, print]));
+    this.out = new Map([...this.found].map(([name, raws]) => [name, raws.join('')]));
+  }
+
+  private settle(names: readonly string[]): void {
+    for (const name of names) {
+      const model = SECTIONS[name];
+      if (!model) continue;
+      const state = model.state(this.content);
+      const before = this.found.get(name)?.[0];
+      if (before !== undefined && state !== undefined && this.prints.get(name) === JSON.stringify(state)) continue;
+      this.out.set(name, model.write(this.content, before === undefined ? element(name) : parseXml(before)));
+    }
+  }
+  private join(names: readonly string[]): string { return names.map((name) => this.out.get(name) ?? '').join(''); }
+
+  /** @param complete All rows are here, so their extent is known. */
+  head(complete: boolean): string {
+    this.settle(BEFORE);
+    if (complete) this.out.set('dimension', dimensionXml(this.content));
+    const attrs = { ...this.content.source?.attrs };
+    const main = Object.values(attrs).find((value) => value === MAIN_NS || value.endsWith('/spreadsheetml/main')) ?? MAIN_NS;
+    return `${XML_HEADER}${tag('worksheet', { ...attrs, xmlns: main, 'xmlns:r': attrs['xmlns:r'] ?? REL_NS }).slice(0, -2)}>${this.join(BEFORE)}<sheetData>`;
+  }
+
+  *rows(rows: readonly Row[], { shared }: RowSurvey): Iterable<string> {
+    const cells = new CellWriter(this.content, shared, this.context);
+    for (const row of rows) {
+      const xml = cells.row(row);
+      if (xml) yield xml;
+    }
+  }
+
+  tail(): string {
+    const { content, context, out, rels, found, prints } = this;
+    this.settle(AFTER);
+    writeRules(content, out, context);
+    if (!found.has('hyperlinks') || prints.get('hyperlinks') !== linksPrint(content)) {
+      rels.drop('hyperlink');
+      out.set('hyperlinks', linksXml(content, rels));
+    }
+    if (!found.has('picture') || prints.get('picture') !== String(content.background)) {
+      const { background } = content;
+      out.set('picture', background === undefined ? '' : tag('picture', { 'xmlns:r': REL_NS, 'r:id': rels.add('image', context.imagePart(background)) }));
+    }
+    writeDrawingPart(content, out, rels, context);
+    writeNoteParts(content, out, rels, context);
+    writeTables(content, out, rels, context);
+    const unknown = [...out.keys()].filter((name) => !SECTION_ORDER.includes(name));
+    return `</sheetData>${this.join(AFTER)}${this.join(unknown)}${this.join(['extLst'])}</worksheet>`;
+  }
+
+  /** Add the sheet to the package, now that `tail` has said what it points to. A `null` content was written already. */
+  finish(content: (() => Iterable<string>) | null): void {
+    this.context.builder.put(this.part, `${SPREADSHEET}.worksheet+xml`, content, this.rels);
+  }
+}
+
+/** Put a whole sheet and all it needs into the package. Cells are written later, when the package is. */
+export function writeSheet(content: SheetContent, part: string, survey: RowSurvey, context: SheetWriteContext): void {
+  const xml = new SheetXml(content, part, context);
+  const [head, tail] = [xml.head(true), xml.tail()];
+  xml.finish(function* () {
     yield head;
-    yield* cells.rows();
+    yield* xml.rows(content.rows.list(), survey);
     yield tail;
-  }, rels);
+  });
 }
 
 /** Conditional formats and validations, each split over the main list and Excel 2010's extensions. */

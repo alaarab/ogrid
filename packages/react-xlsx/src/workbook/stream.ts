@@ -1,0 +1,167 @@
+// Files too large to hold: reading and writing them a stretch of rows at a
+// time. Rows and cells are the same objects as everywhere else.
+
+import type { Row } from './cells';
+import { SourcePackage } from './package';
+import { SheetStream } from './readSheet';
+import { workbookFrom, type ReadXlsxOptions, type WorkbookFile } from './readWorkbook';
+import type { RowHandler } from './rowParser';
+import { SheetContent } from './sheetContent';
+import { Workbook, type AddWorksheetOptions } from './workbook';
+import { WorkbookOutput, type WriteXlsxOptions } from './writeWorkbook';
+import type { RowInput, Worksheet } from './worksheet';
+import { SheetXml } from './writeSheet';
+import { BlobZip, ZipWriter, type PieceOptions } from './zip';
+
+/** Parts that streaming has no use for, and the sheets, which it reads bit by bit. */
+const LATER = /(?:^|\/)(?:worksheets|chartsheets|dialogsheets|macrosheets|media|drawings|charts|embeddings|pivot\w*|externalLinks|printerSettings|threadedComments|ctrlProps|activeX)\/|\.bin$/i;
+
+export class XlsxStreamReader {
+  private constructor(
+    private readonly zip: BlobZip,
+    /**
+     * Sheet names, styles, defined names and properties. Its worksheets have
+     * no cells; once a sheet's rows have been read it has its settings.
+     */
+    readonly workbook: Workbook,
+  ) {}
+
+  /** @internal Use `openXlsxStream`. */
+  static async open(blob: Blob, { maxUncompressedBytes }: ReadXlsxOptions = {}): Promise<XlsxStreamReader> {
+    const zip = await BlobZip.open(blob, maxUncompressedBytes);
+    const workbook = workbookFrom(new SourcePackage(await zip.load((name) => !LATER.test(name))));
+    for (const sheet of workbook.worksheets) sheet.opened = new SheetContent(sheet);
+    return new XlsxStreamReader(zip, workbook);
+  }
+
+  /** Compressed size of a sheet, for progress. */
+  size(sheet: Worksheet): number { return this.zip.compressed(sheet.part as string); }
+
+  /** A sheet's rows, one by one. A row is free to be thrown away once the next one is asked for. */
+  async *rows(sheet: string | number | Worksheet, options?: PieceOptions): AsyncGenerator<Row, void, undefined> {
+    for await (const rows of this.batches(sheet, options)) yield* rows;
+  }
+
+  /** A sheet's rows in stretches of whatever has been unpacked, which saves waiting for every row. */
+  batches(sheet: string | number | Worksheet, options?: PieceOptions): AsyncGenerator<readonly Row[], void, undefined> {
+    return this.read(sheet, options);
+  }
+
+  /** @internal Read with a handler of one's own, which then gets the rows instead. */
+  async *read(which: string | number | Worksheet, options?: PieceOptions, handler?: RowHandler): AsyncGenerator<readonly Row[], void, undefined> {
+    const { workbook } = this;
+    const sheet = typeof which === 'object' ? which : workbook.getWorksheet(which);
+    if (!sheet?.part || sheet.workbook !== workbook) throw new Error(`No worksheet ${typeof which === 'object' ? which.name : which}`);
+    const content = new SheetContent(sheet);
+    sheet.opened = content;
+    const stream = new SheetStream(content, (workbook.source as WorkbookFile).context(workbook), handler);
+    for await (const piece of this.zip.pieces(sheet.part, options)) {
+      const rows = stream.push(piece);
+      if (rows.length || handler) yield rows;
+    }
+    stream.finish();
+  }
+}
+
+/** Open an .xlsx file to read its rows without loading all of it. In Node, `fs.openAsBlob(path)` gives the blob. */
+export const openXlsxStream = (blob: Blob, options?: ReadXlsxOptions): Promise<XlsxStreamReader> => XlsxStreamReader.open(blob, options);
+
+export interface XlsxStreamWriterOptions extends WriteXlsxOptions {
+  /** `shared` keeps each text once, for smaller files. It takes memory for every different text. Default `inline`. */
+  strings?: 'inline' | 'shared';
+}
+
+type Target = WritableStream<Uint8Array> | ((chunk: Uint8Array) => unknown);
+
+/** Writes an .xlsx file row by row. Only rows that haven't been flushed are in memory. */
+export class XlsxStreamWriter {
+  /** For document properties, defined names, images. Add worksheets with `addWorksheet`. */
+  readonly workbook = new Workbook();
+  private readonly queue: Uint8Array[] = [];
+  private readonly zip: ZipWriter;
+  private readonly send: (chunk: Uint8Array) => unknown;
+  private readonly close: () => Promise<void>;
+  private output: WorkbookOutput | undefined;
+  private current: { sheet: Worksheet; xml: SheetXml; entry: ReturnType<ZipWriter['stream']>; nextId: number } | undefined;
+  private readonly done = new Set<Worksheet>();
+
+  constructor(target: Target, private readonly options: XlsxStreamWriterOptions = {}) {
+    this.zip = new ZipWriter((chunk) => { this.queue.push(chunk); }, options.compressionLevel);
+    if (typeof target === 'function') {
+      this.send = target;
+      this.close = async () => {};
+    } else {
+      const writer = target.getWriter();
+      // Waiting for `ready` keeps the queue short when the receiver is slow.
+      this.send = async (chunk) => { await writer.ready; writer.write(chunk).catch(() => { /* `ready` and `close` report it. */ }); };
+      this.close = () => writer.close();
+    }
+  }
+
+  addWorksheet(name?: string, options?: AddWorksheetOptions): Worksheet {
+    return this.workbook.addWorksheet(name, options);
+  }
+
+  /**
+   * Write the rows a sheet has so far and let go of them. Column widths and
+   * views have to be set before the first time. Sheets are written one after
+   * the other: starting the next one finishes the one before.
+   */
+  async flush(sheet: Worksheet): Promise<void> {
+    const { rows } = sheet.content;
+    if (this.done.has(sheet)) throw new Error(`Worksheet ${sheet.name} has already been finished`);
+    if (this.current?.sheet !== sheet) this.begin(sheet);
+    const { current, output } = this;
+    if (!current || !output) return;
+    const batch = rows.take();
+    const survey = output.survey(sheet.content, batch, current.nextId);
+    current.nextId = survey.nextId;
+    let text = '';
+    for (const row of current.xml.rows(batch, survey)) {
+      text += row;
+      if (text.length >= 65536) { current.entry.write(text); text = ''; }
+    }
+    if (text) current.entry.write(text);
+    await this.drain();
+  }
+
+  /** Add rows and write them as they come. */
+  async addRows(sheet: Worksheet, rows: Iterable<RowInput> | AsyncIterable<RowInput>, batch = 1000): Promise<void> {
+    let waiting = 0;
+    for await (const row of rows) {
+      sheet.addRow(row);
+      if (++waiting >= batch) { await this.flush(sheet); waiting = 0; }
+    }
+    await this.flush(sheet);
+  }
+
+  /** Write everything that is left and end the file. */
+  async finish(): Promise<void> {
+    for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.flush(sheet);
+    this.end();
+    (this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip);
+    await this.drain();
+    await this.close();
+  }
+
+  private begin(sheet: Worksheet): void {
+    this.end();
+    this.output ??= new WorkbookOutput(this.workbook, this.options.strings !== 'shared');
+    const xml = new SheetXml(sheet.content, this.output.partOf(sheet), this.output.context);
+    const entry = this.zip.stream(xml.part);
+    entry.write(xml.head(false));
+    this.current = { sheet, xml, entry, nextId: 0 };
+  }
+  private end(): void {
+    const { current } = this;
+    if (!current) return;
+    current.entry.write(current.xml.tail());
+    current.entry.close();
+    current.xml.finish(null);
+    this.done.add(current.sheet);
+    this.current = undefined;
+  }
+  private async drain(): Promise<void> {
+    for (const chunk of this.queue.splice(0)) await this.send(chunk);
+  }
+}

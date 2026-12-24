@@ -105,7 +105,7 @@ function readBorder(node: XmlElement): Borders {
     if (!item.attrs.style && !color) continue;
     out[side] = {
       ...(item.attrs.style ? { style: item.attrs.style as BorderStyle } : {}), ...(color ? { color } : {}),
-      ...(side === 'diagonal' ? { up: isOn(node.attrs.diagonalUp), down: isOn(node.attrs.diagonalDown) } : {}),
+      ...(side === 'diagonal' ? { ...(isOn(node.attrs.diagonalUp) ? { up: true } : {}), ...(isOn(node.attrs.diagonalDown) ? { down: true } : {}) } : {}),
     };
   }
   return out;
@@ -313,7 +313,7 @@ export class StyleTable {
     const id = this.formats.add({
       numFmtId: this.numFmtId(numFmt),
       // A font that only says "bold" is bold in the workbook's own typeface and size.
-      fontId: used(font) ? this.fonts.add({ ...this.defaultFont, ...withoutUndefined(font as Font) }) : this.formats.items[0]?.fontId ?? 0,
+      fontId: used(font) ? this.fonts.add({ ...this.baseFor(font as Font), ...withoutUndefined(font as Font) }) : this.formats.items[0]?.fontId ?? 0,
       fillId: this.fills.add(fill ?? NO_FILL),
       borderId: this.borders.add(border ?? {}),
       xfId,
@@ -322,6 +322,14 @@ export class StyleTable {
     this.styles[id] ??= freeze(style);
     this.known.set(style, id);
     return id;
+  }
+
+  /** What a font takes from the workbook's own. Its family and theme slot are about its typeface: with them, Excel would show that one. */
+  private baseFor({ name }: Font): Font {
+    const { defaultFont } = this;
+    if (name === undefined || name === defaultFont.name) return defaultFont;
+    const { family: _family, charset: _charset, scheme: _scheme, ...rest } = defaultFont;
+    return rest;
   }
 
   private numFmtId(code: string | undefined): number {

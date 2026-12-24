@@ -9,15 +9,17 @@ import { withDynamicRecord } from './metadata';
 import { kindOf, PackageBuilder, RelationshipList, type SourcePackage } from './package';
 import { WorkbookFile } from './readWorkbook';
 import { StringTable } from './sharedStrings';
+import type { Row } from './cells';
+import type { SheetContent } from './sheetContent';
 import { moveXml } from './structure';
 import { MAIN_NS } from './styles';
 import type { Table } from './tables';
 import { OFFICE_THEME } from './theme';
-import type { StoredImage, Workbook } from './workbook';
+import type { OtherSheet, StoredImage, Workbook } from './workbook';
 import { Worksheet } from './worksheet';
-import { surveySheet, writeSheet, type SheetWriteContext } from './writeSheet';
+import { surveyRows, writeSheet, type RowSurvey, type SheetWriteContext } from './writeSheet';
 import { child, element, escapeText, isElement, kids, localName, relIdOf, tag, xmlOf, XML_HEADER } from './xml';
-import type { CompressionLevel } from './zip';
+import { ZipWriter, type CompressionLevel } from './zip';
 
 export interface WriteXlsxOptions {
   /** 0 stores, 1 is fast, 9 is small. Default 6. */
@@ -45,88 +47,111 @@ export function writeXlsx(workbook: Workbook, options: WriteXlsxOptions = {}): U
 
 /** The same, handing over the file piece by piece. */
 export function writeXlsxTo(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions = {}): void {
-  if (!workbook.tabs.some((tab) => tab.state === 'visible')) throw new Error('A workbook needs at least one visible worksheet');
-  const file = workbook.source instanceof WorkbookFile ? workbook.source : undefined;
-  const source = file?.pkg;
-  if (source) openStaleSheets(workbook, source);
-  const open = workbook.worksheets.filter((sheet) => sheet.opened);
+  const output = new WorkbookOutput(workbook);
+  for (const tab of workbook.tabs) output.add(tab);
+  output.finish(new ZipWriter(sink, compressionLevel));
+}
 
-  const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
-  const builder = new PackageBuilder(source, (part, type, owner) => {
-    if (!workbook.moves.length || !/(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i.test(type)) return undefined;
-    const before = source?.text(part) ?? '';
-    const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), before);
-    return after === before ? undefined : after;
-  });
+/** Puts a workbook's package together: first its sheets, then everything around them. */
+export class WorkbookOutput {
+  readonly context: SheetWriteContext;
+  private readonly file: WorkbookFile | undefined;
+  private readonly source: SourcePackage | undefined;
+  private readonly builder: PackageBuilder;
+  private readonly strings: StringTable | undefined;
+  private readonly names = new Map<Worksheet, string>();
+  private readonly taken = new Set<string>();
+  private metadata: { xml: string; record: string } | undefined;
+  /** Some formula's result is missing or may be out of date. */
+  private unsolved = false;
 
-  const bookPart = file?.part ?? 'xl/workbook.xml';
-  const rels = new RelationshipList(source?.rels(bookPart) ?? []);
-  const parts = new Set(workbook.tabs.map((tab) => tab.part));
-  rels.drop('worksheet', (rel) => !parts.has(rel.target));
-  // Excel makes these again, and calls the file damaged when they name cells without a formula.
-  if (open.length || workbook.moves.length) rels.drop('calcChain');
+  /** @param inline Keep texts in their cells instead of in a table of their own. */
+  constructor(private readonly workbook: Workbook, inline = false) {
+    const file = workbook.source instanceof WorkbookFile ? workbook.source : undefined;
+    const source = file?.pkg;
+    this.file = file;
+    this.source = source;
+    if (source) openStaleSheets(workbook, source);
 
-  // The writer hands out part names as it goes, so all sheets get theirs first.
-  const names = new Map<Worksheet, string>();
-  const taken = new Set<string>();
-  for (const sheet of workbook.worksheets) {
-    let name = sheet.part;
-    for (let n = 1; name === undefined; n++) {
-      const free = `xl/worksheets/sheet${n}.xml`;
-      if (!taken.has(free) && !source?.has(free)) name = free;
+    const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
+    this.builder = new PackageBuilder(source, (part, type, owner) => {
+      if (!workbook.moves.length || !/(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i.test(type)) return undefined;
+      const before = source?.text(part) ?? '';
+      const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), before);
+      return after === before ? undefined : after;
+    });
+
+    if (!inline) {
+      const kept = workbook.worksheets.filter((sheet) => !sheet.opened);
+      const changed = kept.length < workbook.worksheets.length;
+      this.strings = new StringTable(changed ? file?.strings : undefined, kept.length > 0);
+      if (changed && source) for (const sheet of kept) keepStrings(source.text(sheet.part as string) ?? '', this.strings);
     }
-    taken.add(name);
-    names.set(sheet, name);
+    this.context = {
+      builder: this.builder, source, strings: this.strings, styles: workbook.styles, date1904: workbook.properties.date1904 === true,
+      dynamicRecord: () => (this.metadata ??= withDynamicRecord(file?.metadataPart && source?.text(file.metadataPart))).record,
+      imagePart: (id) => imagePart(workbook.images[id], id, this.builder),
+      tableId: tableNumbers(workbook, file),
+    };
   }
 
-  const kept = workbook.worksheets.filter((sheet) => !sheet.opened);
-  const strings = new StringTable(open.length ? file?.strings : undefined, kept.length > 0);
-  if (open.length && source) for (const sheet of kept) keepStrings(source.text(sheet.part as string) ?? '', strings);
-  let metadata: { xml: string; record: string } | undefined;
-  const context: SheetWriteContext = {
-    builder, source, strings, styles: workbook.styles, date1904: workbook.properties.date1904 === true,
-    dynamicRecord: () => (metadata ??= withDynamicRecord(file?.metadataPart && source?.text(file.metadataPart))).record,
-    imagePart: (id) => imagePart(workbook.images[id], id, builder),
-    tableId: tableNumbers(workbook, file),
-  };
-  let unsolved = false;
-  for (const tab of workbook.tabs) {
-    if (!(tab instanceof Worksheet) || !tab.opened) { builder.keep(tab.part as string); continue; }
-    const survey = surveySheet(tab.opened);
-    unsolved ||= survey.unsolved || (tab.opened.edited && file !== undefined);
-    if (survey.dynamic) context.dynamicRecord();
-    writeSheet(tab.opened, names.get(tab) as string, survey.shared, context);
+  /** The part a sheet goes in. */
+  partOf(sheet: Worksheet): string {
+    let name = sheet.part ?? this.names.get(sheet);
+    for (let n = this.taken.size + 1; name === undefined; n++) {
+      const free = `xl/worksheets/sheet${n}.xml`;
+      if (!this.taken.has(free) && !this.source?.has(free)) name = free;
+    }
+    this.taken.add(name);
+    this.names.set(sheet, name);
+    return name;
   }
 
-  if (metadata) {
-    const part = file?.metadataPart ?? 'xl/metadata.xml';
-    builder.put(part, `${SPREADSHEET}.sheetMetadata+xml`, metadata.xml, new RelationshipList(source?.rels(part) ?? []));
-    rels.add('sheetMetadata', part);
+  survey(content: SheetContent, rows: readonly Row[], firstId?: number): RowSurvey {
+    const survey = surveyRows(rows, this.workbook.styles, firstId);
+    this.unsolved ||= survey.unsolved || (content.edited && this.file !== undefined);
+    if (survey.dynamic) this.context.dynamicRecord();
+    return survey;
   }
-  if (!file?.stylesPart || workbook.styles.changed) {
-    const part = file?.stylesPart ?? 'xl/styles.xml';
-    builder.put(part, `${SPREADSHEET}.styles+xml`, workbook.styles.toXml(), new RelationshipList(source?.rels(part) ?? []));
-    rels.add('styles', part);
+
+  add(tab: Worksheet | OtherSheet): void {
+    const opened = tab instanceof Worksheet ? tab.opened : undefined;
+    if (opened) writeSheet(opened, this.partOf(opened.worksheet), this.survey(opened, opened.rows.list()), this.context);
+    else this.builder.keep(tab.part as string);
   }
-  const theme = workbook.theme ?? OFFICE_THEME;
-  if (!file?.themePart || (source?.text(file.themePart) ?? '') !== theme) {
-    const part = file?.themePart ?? 'xl/theme/theme1.xml';
-    builder.put(part, 'application/vnd.openxmlformats-officedocument.theme+xml', theme, new RelationshipList(source?.rels(part) ?? []));
-    rels.add('theme', part);
-  }
-  if (open.length) {
-    const part = file?.stringsPart ?? 'xl/sharedStrings.xml';
+
+  finish(zip: ZipWriter): void {
+    const { workbook, file, source, builder, strings } = this;
+    if (!workbook.tabs.some((tab) => tab.state === 'visible')) throw new Error('A workbook needs at least one visible worksheet');
+    const opened = workbook.worksheets.some((sheet) => sheet.opened);
+    const bookPart = file?.part ?? 'xl/workbook.xml';
+    const rels = new RelationshipList(source?.rels(bookPart) ?? []);
+    const parts = new Set(workbook.tabs.map((tab) => tab.part));
+    rels.drop('worksheet', (rel) => !parts.has(rel.target));
+    // Excel makes these again, and calls the file damaged when they name cells without a formula.
+    if (opened || workbook.moves.length) rels.drop('calcChain');
+
+    /** Add or replace one of the workbook's own parts. */
+    const put = (kind: string, known: string | undefined, name: string, type: string, content: string | (() => Iterable<string>)) => {
+      const part = known ?? name;
+      builder.put(part, type, content, new RelationshipList(source?.rels(part) ?? []));
+      rels.add(kind, part);
+    };
+    if (this.metadata) put('sheetMetadata', file?.metadataPart, 'xl/metadata.xml', `${SPREADSHEET}.sheetMetadata+xml`, this.metadata.xml);
+    if (!file?.stylesPart || workbook.styles.changed) put('styles', file?.stylesPart, 'xl/styles.xml', `${SPREADSHEET}.styles+xml`, workbook.styles.toXml());
+    const theme = workbook.theme ?? OFFICE_THEME;
+    if (!file?.themePart || source?.text(file.themePart) !== theme) put('theme', file?.themePart, 'xl/theme/theme1.xml', 'application/vnd.openxmlformats-officedocument.theme+xml', theme);
     // Texts are numbered while the cells are written, so this comes after them.
-    builder.put(part, `${SPREADSHEET}.sharedStrings+xml`, () => strings.toXml(file?.stringsPart && source?.text(file.stringsPart)));
-    rels.add('sharedStrings', part);
-  }
-  dropUnusedCaches(workbook, file, rels);
+    if (opened && strings) put('sharedStrings', file?.stringsPart, 'xl/sharedStrings.xml', `${SPREADSHEET}.sharedStrings+xml`, () => strings.toXml(file?.stringsPart && source?.text(file.stringsPart)));
+    dropUnusedCaches(workbook, file, rels);
 
-  const type = source ? source.typeOf(bookPart) : `${SPREADSHEET}.sheet.main+xml`;
-  builder.put(bookPart, type, workbookXml(workbook, file, rels, names, unsolved), rels);
-  const root = documentParts(workbook, file, builder, open.length > 0 || workbook.moves.length > 0);
-  if (!source) root.add('officeDocument', bookPart);
-  builder.write(sink, compressionLevel, root);
+    const type = source ? source.typeOf(bookPart) : `${SPREADSHEET}.sheet.main+xml`;
+    builder.put(bookPart, type, workbookXml(workbook, file, rels, (sheet) => this.partOf(sheet), this.unsolved), rels);
+    const root = documentParts(workbook, file, builder, opened || workbook.moves.length > 0);
+    if (!source) root.add('officeDocument', bookPart);
+    builder.write(zip, root);
+    zip.finish();
+  }
 }
 
 /** Read the sheets that mention something renamed, moved or removed since the file was opened, so that they can follow. */
@@ -135,7 +160,8 @@ function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
     if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
     const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => escapeText(move.sheet.replace(/'/g, "''")).toLowerCase()));
     const xml = (source.text(sheet.part as string) ?? '').toLowerCase();
-    if ([...names].some((name) => xml.includes(name))) void sheet.content;
+    // As in One!A1, 'One more'!A1 and One:Two!A1, so that a sheet called "One" isn't found in the word "standalone".
+    if ([...names].some((name) => ['!', "'!", '&apos;!', ':'].some((end) => xml.includes(name + end)))) void sheet.content;
   }
 }
 
@@ -178,7 +204,7 @@ function dropUnusedCaches(workbook: Workbook, file: WorkbookFile | undefined, re
   rels.drop('pivotCacheDefinition', (rel) => !used.has(rel.target));
 }
 
-function workbookXml(workbook: Workbook, file: WorkbookFile | undefined, rels: RelationshipList, names: ReadonlyMap<Worksheet, string>, unsolved: boolean): string {
+function workbookXml(workbook: Workbook, file: WorkbookFile | undefined, rels: RelationshipList, partOf: (sheet: Worksheet) => string, unsolved: boolean): string {
   const node = file?.node ?? element('workbook', { xmlns: MAIN_NS });
   const out = new Map<string, string>();
   for (const item of kids(node)) out.set(localName(item), (out.get(localName(item)) ?? '') + xmlOf(item));
@@ -202,7 +228,7 @@ function workbookXml(workbook: Workbook, file: WorkbookFile | undefined, rels: R
 
   const relPrefix = Object.keys(node.attrs).find((key) => key.startsWith('xmlns:') && node.attrs[key]?.endsWith('/officeDocument/relationships') || node.attrs[key] === OFFICE_RELS)?.slice(6) ?? 'r';
   out.set('sheets', tag('sheets', {}, tabs.map((tab) => {
-    const part = tab instanceof Worksheet ? names.get(tab) as string : tab.part;
+    const part = tab instanceof Worksheet ? partOf(tab) : tab.part;
     const id = rels.items.find((rel) => rel.target === part && !rel.external)?.id ?? rels.add('worksheet', part);
     return tag('sheet', { name: tab.name, sheetId: tab.id, state: tab.state === 'visible' ? undefined : tab.state, [`${relPrefix}:id`]: id });
   }).join('')));

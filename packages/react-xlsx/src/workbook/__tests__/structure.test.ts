@@ -1,0 +1,251 @@
+/** Rows, columns and sheets that come and go, and everything that refers to them. */
+import { describe, expect, test } from 'bun:test';
+import { columnLetter, readXlsx, Workbook, writeXlsx, type Worksheet } from '../index';
+import { partsOf, patch, PNG, withExcelJs } from './helpers';
+
+const formulas = (sheet: Worksheet, ...cells: string[]) => cells.map((at) => sheet.getCell(at).formula);
+
+describe('formulas follow', () => {
+  function book() {
+    const workbook = new Workbook();
+    const data = workbook.addWorksheet('Data');
+    const other = workbook.addWorksheet('My Sheet');
+    return { workbook, data, other };
+  }
+
+  test('rows put in and taken out above, inside and below what they refer to', () => {
+    const { data } = book();
+    data.getCell('A20').value = { formula: 'SUM(B2:B10)+$C$5+D5' };
+    data.insertRows(4, [[], []]);
+    expect(formulas(data, 'A22')).toEqual(['SUM(B2:B12)+$C$7+D7']);
+    data.deleteRows(6, 2);
+    expect(formulas(data, 'A20')).toEqual(['SUM(B2:B10)+#REF!+#REF!']);
+    data.deleteRows(1, 10);
+    expect(formulas(data, 'A10')).toEqual(['SUM(#REF!)+#REF!+#REF!']);
+  });
+
+  test('columns, whole rows and whole columns', () => {
+    const { data } = book();
+    data.getCell('A1').value = { formula: 'SUM(C:D)+SUM(3:4)+E9' };
+    data.insertColumns(4, 2);
+    expect(formulas(data, 'A1')).toEqual(['SUM(C:F)+SUM(3:4)+G9']);
+    data.deleteColumns(3);
+    expect(formulas(data, 'A1')).toEqual(['SUM(C:E)+SUM(3:4)+F9']);
+    data.insertRow(4, []);
+    expect(formulas(data, 'A1')).toEqual(['SUM(C:E)+SUM(3:5)+F10']);
+  });
+
+  test('from other sheets, but not when they mean another sheet, a string or a name', () => {
+    const { workbook, data, other } = book();
+    other.getCell('A1').value = { formula: 'Data!B5&"Data!B5"&B5&DATA!$B$5' };
+    data.getCell('A9').value = { formula: "'My Sheet'!B5+LOG10(5)+TAXES2024" };
+    workbook.definedNames.set('Where', 'Data!$B$5:$B$9');
+    data.insertRow(1, []);
+    expect(formulas(other, 'A1')).toEqual(['Data!B6&"Data!B5"&B5&DATA!$B$6']);
+    expect(formulas(data, 'A10')).toEqual(["'My Sheet'!B5+LOG10(5)+TAXES2024"]);
+    expect(workbook.definedNames.get('Where')?.formula).toBe('Data!$B$6:$B$10');
+  });
+
+  test('a renamed and a removed sheet', () => {
+    const { workbook, data, other } = book();
+    data.getCell('A1').value = { formula: "SUM('My Sheet'!A1:A3)+'my sheet'!B1" };
+    workbook.definedNames.set('There', "'My Sheet'!$A$1");
+    other.name = "It's";
+    expect(formulas(data, 'A1')).toEqual(["SUM('It''s'!A1:A3)+'It''s'!B1"]);
+    workbook.removeWorksheet("It's");
+    expect(formulas(data, 'A1')).toEqual(['SUM(#REF!)+#REF!']);
+    expect(workbook.definedNames.get('There')?.formula).toBe('#REF!');
+  });
+
+  test('rows deleted from under a shared formula leave each cell with the right one', () => {
+    const { data } = book();
+    // Its first cells lose what they refer to, so the others can't be based on them any more.
+    data.fillFormula('A12:A17', 'SUM(C3:D4,5)');
+    data.deleteRows(2, 3);
+    expect(formulas(data, 'A9', 'A10', 'A11', 'A12', 'A13', 'A14')).toEqual(['SUM(#REF!,5)', 'SUM(C2:D2,5)', 'SUM(C2:D3,5)', 'SUM(C3:D4,5)', 'SUM(C4:D5,5)', 'SUM(C5:D6,5)']);
+  });
+});
+
+/**
+ * A shared formula is an economy: whatever happens to the sheet, its cells
+ * have to end up with the same formulas as if each had been typed.
+ */
+test('shared formulas and typed ones stay the same through random edits', () => {
+  let state = 42;
+  const random = (from: number, to: number) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return from + Math.floor((state / 2147483648) * (to - from + 1));
+  };
+  const reference = () => {
+    const cell = (fixed: boolean) => `${fixed && random(0, 1) ? '$' : ''}${columnLetter(random(3, 9))}${fixed && random(0, 1) ? '$' : ''}${random(3, 20)}`;
+    return `${['', '', 'Data!', "'My Sheet'!"][random(0, 3)]}${random(0, 1) ? cell(true) : `${columnLetter(random(3, 5))}${random(3, 9)}:${columnLetter(random(6, 9))}${random(10, 20)}`}`;
+  };
+  for (let round = 0; round < 150; round++) {
+    const [shared, typed] = [new Workbook(), new Workbook()];
+    const text = `SUM(${reference()},${reference()})`;
+    const [top, left] = [random(2, 15), random(2, 8)];
+    for (const workbook of [shared, typed]) {
+      workbook.addWorksheet('Data');
+      workbook.addWorksheet('My Sheet');
+    }
+    const target = random(0, 1) ? 'Data' : 'My Sheet';
+    const block = `${columnLetter(left)}${top}:${columnLetter(left + 1)}${top + 5}`;
+    shared.getWorksheet(target)?.fillFormula(block, text);
+    shared.getWorksheet(target)?.eachRow((row) => {
+      row.eachCell(({ row: number, col, formula = '' }) => {
+        const cell = typed.getWorksheet(target)?.getCell(number, col);
+        if (cell) cell.value = { formula };
+      });
+    });
+    const steps: string[] = [];
+    for (let i = random(1, 4); i > 0; i--) {
+      const [name, at, count, kind] = [random(0, 1) ? 'Data' : 'My Sheet', random(1, 22), random(1, 3), random(0, 3)];
+      steps.push(`${['insertRows', 'deleteRows', 'insertColumns', 'deleteColumns'][kind]} ${at} ${count} on ${name}`);
+      for (const workbook of [shared, typed]) {
+        const sheet = workbook.getWorksheet(name);
+        if (kind === 0) sheet?.insertRows(at, Array.from({ length: count }, () => []));
+        if (kind === 1) sheet?.deleteRows(at, count);
+        if (kind === 2) sheet?.insertColumns(at, count);
+        if (kind === 3) sheet?.deleteColumns(at, count);
+      }
+    }
+    const all = (workbook: Workbook) => {
+      const out: string[] = [];
+      workbook.getWorksheet(target)?.eachRow((row) => { row.eachCell((cell) => { out.push(`${cell.address} ${cell.formula}`); }); });
+      return out;
+    };
+    expect({ text, block, steps, formulas: all(shared) }).toEqual({ text, block, steps, formulas: all(typed) });
+    // And saved, where Excel's own rules for sharing apply.
+    expect(all(readXlsx(writeXlsx(shared)))).toEqual(all(typed));
+  }
+});
+
+describe('what isn\'t a formula follows as well', () => {
+  function book(): Workbook {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.addRows([['h1', 'h2', 'h3'], [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]);
+    sheet.getCell('A8').value = 'merged';
+    sheet.mergeCells('A8:C9');
+    sheet.getCell('B4').note = 'note';
+    sheet.getCell('C4').value = { text: 'link', hyperlink: 'https://x.org' };
+    sheet.dataValidations.add('B2:B5', { type: 'whole', operator: 'greaterThan', formulae: ['$A2'] });
+    sheet.addConditionalFormatting({ ref: 'A2:C5', rules: [{ type: 'expression', formulae: ['$A2>3'], style: { font: { bold: true } } }] });
+    sheet.addTable({ name: 'T', ref: 'E1', columns: [{ name: 'a' }, { name: 'b' }], rows: [[1, 2], [3, 4], [5, 6]] });
+    sheet.addImage(workbook.addImage({ extension: 'png', base64: PNG }), 'H3:I6');
+    sheet.pageSetup.printArea = 'A1:C9';
+    sheet.autoFilter = 'A1:C5';
+    sheet.getRow(5).addPageBreak();
+    sheet.getRow(4).height = 50;
+    return workbook;
+  }
+  const summary = (workbook: Workbook) => {
+    const [sheet] = workbook.worksheets;
+    if (!sheet) throw new Error('No sheet');
+    const rule = sheet.conditionalFormattings[0];
+    return {
+      merges: sheet.merges, notes: ['B4', 'B6', 'B3', 'C4'].filter((at) => sheet.getCell(at).note), links: ['C4', 'C6', 'C3', 'D4'].filter((at) => sheet.getCell(at).hyperlink),
+      validation: ['B2', 'B3', 'B4', 'B6', 'B7', 'C3'].filter((at) => sheet.getCell(at).dataValidation), format: `${rule?.ref} ${rule?.rules[0]?.formulae?.[0]}`,
+      table: sheet.getTable('T')?.ref, image: `${sheet.getImages()[0]?.range.tl.col},${sheet.getImages()[0]?.range.tl.row}`,
+      print: sheet.pageSetup.printArea, filter: sheet.autoFilter, breaks: sheet.rowBreaks.map(({ id }) => id), tall: [3, 4, 5, 6].filter((row) => sheet.getRow(row).height === 50),
+    };
+  };
+  const inserted = {
+    merges: ['A10:C11'], notes: ['B6'], links: ['C6'], validation: ['B2', 'B3', 'B4', 'B6', 'B7'], format: 'A2:C7 $A2>3', table: 'E1:F6', image: '7,4',
+    print: 'A1:C11', filter: 'A1:C7', breaks: [7], tall: [6],
+  };
+
+  test('when rows are inserted, in memory and in the file', async () => {
+    const workbook = book();
+    workbook.worksheets[0]?.insertRows(3, [[], []]);
+    expect(summary(workbook)).toEqual(inserted);
+    const bytes = writeXlsx(workbook);
+    expect(summary(readXlsx(bytes))).toEqual(inserted);
+    expect((await withExcelJs(bytes)).worksheets[0]?.getCell('C10').isMerged).toBe(true);
+  });
+
+  test('when the sheet is one nobody opened yet', () => {
+    const workbook = readXlsx(writeXlsx(book()));
+    workbook.worksheets[0]?.insertRows(3, [[], []]);
+    expect(summary(workbook)).toEqual(inserted);
+  });
+
+  test('when rows are deleted', () => {
+    const workbook = book();
+    workbook.worksheets[0]?.deleteRows(2, 1);
+    expect(summary(workbook)).toEqual({
+      merges: ['A7:C8'], notes: ['B3'], links: ['C3'], validation: ['B2', 'B3', 'B4'], format: 'A2:C4 $A2>3', table: 'E1:F3', image: '7,1',
+      print: 'A1:C8', filter: 'A1:C4', breaks: [4], tall: [3],
+    });
+  });
+
+  test('when columns are inserted', () => {
+    const workbook = book();
+    workbook.worksheets[0]?.insertColumns(2);
+    expect(summary(workbook)).toMatchObject({ merges: ['A8:D9'], links: ['D4'], validation: ['C3'], format: 'A2:D5 $A2>3', table: 'F1:G4', image: '8,2', print: 'A1:D9', filter: 'A1:D5' });
+  });
+
+  test('a merge that is down to one cell is gone, one that lost its first column is not', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.mergeCells('A1:B1');
+    sheet.mergeCells('A3:C4');
+    sheet.deleteColumns(1);
+    expect(sheet.merges).toEqual(['A3:B4']);
+  });
+
+  test('rows can\'t be pushed off the end of the sheet', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.getCell(1_048_576, 1).value = 'last';
+    expect(() => sheet.insertRow(1, [])).toThrow();
+    expect(sheet.getCell(1_048_576, 1).value).toBe('last');
+  });
+});
+
+describe('sheets nobody opened', () => {
+  function file(): Uint8Array {
+    const workbook = new Workbook();
+    workbook.addWorksheet('One').addRows([[1], [2], [3]]);
+    workbook.addWorksheet('Two').getCell('A1').value = { formula: 'One!A3', result: 3 };
+    workbook.addWorksheet('Three').getCell('A1').value = 'far away';
+    // Something only the file knows about.
+    return patch(writeXlsx(workbook), { 'xl/worksheets/sheet3.xml': (xml) => xml.replace('</worksheet>', '<!-- untouched --></worksheet>') });
+  }
+
+  test('follow a change when they are read', () => {
+    const workbook = readXlsx(file());
+    workbook.getWorksheet('One')?.insertRow(1, []);
+    expect(workbook.getWorksheet('Two')?.getCell('A1').formula).toBe('One!A4');
+  });
+
+  test('follow it when they are only saved, and are copied as they were if it doesn\'t concern them', () => {
+    const workbook = readXlsx(file());
+    const [one] = workbook.worksheets;
+    if (one) one.name = 'Uno';
+    workbook.getWorksheet('Uno')?.insertRow(1, []);
+    const parts = partsOf(workbook);
+    expect(parts['xl/worksheets/sheet2.xml']).toContain('<f>Uno!A4</f>');
+    expect(parts['xl/worksheets/sheet3.xml']).toContain('<!-- untouched -->');
+    expect(readXlsx(writeXlsx(workbook)).getWorksheet('Three')?.getCell('A1').value).toBe('far away');
+  });
+
+  test('nothing is read or written anew for a workbook that is only opened and saved', () => {
+    const bytes = file();
+    const [before, after] = [partsOf(bytes), partsOf(readXlsx(bytes))];
+    for (const name of Object.keys(before)) if (!/Content_Types|\.rels$|workbook\.xml$/.test(name)) expect(after[name]).toBe(before[name] as string);
+  });
+});
+
+test('text that no sheet uses any more is not left behind in the file', () => {
+  const workbook = new Workbook();
+  workbook.addWorksheet('A').getCell('A1').value = 'secret';
+  workbook.addWorksheet('B').getCell('A1').value = 'public';
+  const read = readXlsx(writeXlsx(workbook));
+  const [sheet] = read.worksheets;
+  if (sheet) sheet.getCell('A1').value = null;
+  const parts = partsOf(read);
+  expect(parts['xl/sharedStrings.xml']).not.toContain('secret');
+  // Sheet B wasn't opened and still points at the same entry.
+  expect(readXlsx(writeXlsx(read)).getWorksheet('B')?.getCell('A1').value).toBe('public');
+});

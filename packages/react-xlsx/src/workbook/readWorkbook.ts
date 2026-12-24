@@ -47,12 +47,13 @@ export class WorkbookFile implements WorkbookSource {
   }
 
   read(content: SheetContent): void {
-    const { worksheet } = content;
-    if (worksheet.part === undefined) return;
+    const { workbook, part } = content.worksheet;
+    if (part !== undefined) readSheet(content, part, this.context(workbook));
+  }
+  /** What reading a sheet needs to know about the rest of the file. */
+  context({ images, properties }: Workbook): SheetContext {
     const { pkg, styles, strings, dynamicRecords } = this;
-    const { images, properties } = worksheet.workbook;
-    const context: SheetContext = { pkg, styles, strings, dynamicRecords, date1904: properties.date1904 === true, image: (part) => imageFor(images, pkg, part) };
-    readSheet(content, worksheet.part, context);
+    return { pkg, styles, strings, dynamicRecords, date1904: properties.date1904 === true, image: (part) => imageFor(images, pkg, part) };
   }
 
   tabColor(worksheet: Worksheet): ColorValue | undefined {
@@ -105,7 +106,10 @@ function readDynamicRecords(xml: string | undefined): ReadonlySet<string> {
 
 /** Read an .xlsx or .xlsm file. */
 export function readXlsx(data: ArrayBuffer | Uint8Array, { maxUncompressedBytes }: ReadXlsxOptions = {}): Workbook {
-  const pkg = openPackage(data, maxUncompressedBytes);
+  return workbookFrom(openPackage(data, maxUncompressedBytes));
+}
+
+export function workbookFrom(pkg: SourcePackage): Workbook {
   const part = pkg.targets('', 'officeDocument')[0] ?? (pkg.has('xl/workbook.xml') ? 'xl/workbook.xml' : undefined);
   if (part?.endsWith('.bin')) throw new Error('Binary .xlsb files are not supported. Save the workbook as .xlsx first');
   const xml = part && pkg.text(part);

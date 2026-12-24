@@ -13,6 +13,9 @@ export function readText(node: XmlElement): SharedString {
   return decodeExcelText(textOf(child(node, 't')));
 }
 
+/** What goes into an `<si>` or `<is>` element. */
+export const sharedXml = (value: SharedString): string => typeof value === 'string' ? textXml(value) : runsXml(value.richText);
+
 /** Visit every entry with its place in the source. */
 export function eachString(xml: string, visit: (value: () => SharedString, from: number, to: number) => void): void {
   const scan = new XmlScanner(xml);
@@ -98,7 +101,7 @@ export class StringTable {
       const place = places[this.from[id] as number];
       if (value === undefined) yield '<si><t/></si>';
       else if (place && source) yield source.slice(place[0], place[1]);
-      else yield `<si>${typeof value === 'string' ? textXml(value) : runsXml(value.richText)}</si>`;
+      else yield `<si>${sharedXml(value)}</si>`;
     }
     yield '</sst>';
   }

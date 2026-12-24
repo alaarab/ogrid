@@ -3,7 +3,7 @@
 // names, and puts together the package that gets saved.
 
 import { escapeAttribute, kids, parseXml, tag, XML_HEADER } from './xml';
-import { ZipReader, ZipWriter, type CompressionLevel, type RawEntry } from './zip';
+import { ZipReader, type RawEntry, type ZipWriter } from './zip';
 
 export interface Relationship {
   id: string;
@@ -100,29 +100,41 @@ function safeDecode(path: string): string {
 export class RelationshipList {
   readonly items: Relationship[];
   private next = 1;
+  private readonly ids: Set<string>;
+  /** Ids by what they lead to. A sheet can have tens of thousands of links. */
+  private readonly byTarget = new Map<string, string>();
 
-  constructor(items: readonly Relationship[] = []) { this.items = [...items]; }
+  constructor(items: readonly Relationship[] = []) {
+    this.items = [...items];
+    this.ids = new Set(items.map(({ id }) => id));
+    for (const rel of items) this.byTarget.set(keyOf(rel), rel.id);
+  }
 
   add(kind: string, target: string, external = false): string {
     const type = kind.includes('/') ? kind : `${OFFICE_RELS}/${kind}`;
-    const same = this.items.find((rel) => rel.target === target && rel.external === external && rel.type === type);
-    if (same) return same.id;
-    while (this.items.some(({ id }) => id === `rId${this.next}`)) this.next++;
+    const key = keyOf({ type, target, external });
+    const same = this.byTarget.get(key);
+    if (same !== undefined) return same;
+    while (this.ids.has(`rId${this.next}`)) this.next++;
     const id = `rId${this.next}`;
     this.items.push({ id, type, target, external });
+    this.ids.add(id);
+    this.byTarget.set(key, id);
     return id;
   }
   /** Drop those of a kind, all of them or some. */
   drop(kind: string, which: (rel: Relationship) => boolean = () => true): void {
-    for (let i = this.items.length - 1; i >= 0; i--) {
-      const rel = this.items[i] as Relationship;
-      if (kindOf(rel) === kind && which(rel)) this.items.splice(i, 1);
-    }
+    this.keep((rel) => kindOf(rel) !== kind || !which(rel));
+  }
+  private keep(wanted: (rel: Relationship) => boolean): void {
+    const kept = this.items.filter(wanted);
+    for (const rel of this.items) if (!wanted(rel)) { this.ids.delete(rel.id); this.byTarget.delete(keyOf(rel)); }
+    this.items.splice(0, this.items.length);
+    for (const rel of kept) this.items.push(rel);
   }
   /** Drop those the part's text doesn't mention. */
   prune(xml: string): void {
-    const used = this.items.filter(({ id }) => xml.includes(`"${escapeAttribute(id)}"`));
-    this.items.splice(0, this.items.length, ...used);
+    this.keep(({ id }) => xml.includes(`"${escapeAttribute(id)}"`));
   }
   toXml(part: string): string {
     return XML_HEADER + tag('Relationships', { xmlns: PACKAGE_RELS }, this.items.map(({ id, type, target, external }) =>
@@ -130,7 +142,10 @@ export class RelationshipList {
   }
 }
 
-type Content = Uint8Array | string | Iterable<string> | (() => string | Iterable<string>);
+const keyOf = ({ type, target, external }: Omit<Relationship, 'id'>) => `${external} ${type} ${target}`;
+
+/** `null` is a part that has already been written. */
+type Content = Uint8Array | string | Iterable<string> | (() => string | Iterable<string>) | null;
 
 export class PackageBuilder {
   private readonly parts = new Map<string, { type: string; content: Content | { copy: RawEntry }; rels?: string }>();
@@ -169,17 +184,15 @@ export class PackageBuilder {
     for (const rel of rels) if (!rel.external) this.keep(rel.target, owner);
   }
 
-  write(sink: (chunk: Uint8Array) => void, level: CompressionLevel | undefined, root: RelationshipList): void {
-    const zip = new ZipWriter(sink, level);
+  write(zip: ZipWriter, root: RelationshipList): void {
     zip.add('[Content_Types].xml', this.contentTypes());
     zip.add('_rels/.rels', root.toXml(''));
     for (const [key, { content, rels }] of this.parts) {
       const name = this.names.get(key) as string;
-      if (typeof content === 'object' && 'copy' in content) zip.copy(name, content.copy);
-      else zip.add(name, typeof content === 'function' ? content() : content);
+      if (content !== null && typeof content === 'object' && 'copy' in content) zip.copy(name, content.copy);
+      else if (content !== null) zip.add(name, typeof content === 'function' ? content() : content);
       if (rels) zip.add(relsPart(name), rels);
     }
-    zip.finish();
   }
 
   private contentTypes(): string {
@@ -206,7 +219,7 @@ export function openPackage(data: ArrayBuffer | Uint8Array, maxUncompressedBytes
     const found = bytes.some((byte, at) => byte === encrypted[0] && encrypted.every((other, i) => bytes[at + i] === other));
     throw new Error(found ? 'Password-protected files are not supported' : 'Old .xls files are not supported. Save the workbook as .xlsx first');
   }
-  return new SourcePackage(new ZipReader(bytes, maxUncompressedBytes));
+  return new SourcePackage(ZipReader.from(bytes, maxUncompressedBytes));
 }
 
 export const isZip = (data: ArrayBuffer | Uint8Array): boolean => {

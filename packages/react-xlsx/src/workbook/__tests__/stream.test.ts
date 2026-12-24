@@ -1,0 +1,132 @@
+import { describe, expect, test } from 'bun:test';
+// The test page's own streams are something else.
+import { WritableStream } from 'node:stream/web';
+import { openXlsxStream, readXlsx, Workbook, writeXlsx, XlsxStreamWriter, type XlsxStreamWriterOptions } from '../index';
+import { partsOf, withExcelJs, zipEntries } from './helpers';
+
+const blobOf = (bytes: Uint8Array) => new Blob([bytes.slice()]);
+
+async function written(fill: (writer: XlsxStreamWriter) => Promise<void>, options?: XlsxStreamWriterOptions): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  const writer = new XlsxStreamWriter((chunk) => { chunks.push(chunk); }, options);
+  await fill(writer);
+  await writer.finish();
+  return new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
+}
+
+describe('reading a file bit by bit', () => {
+  function book(): Uint8Array {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('Data');
+    for (let i = 1; i <= 5000; i++) sheet.addRow([i, `text ${i % 7}`, new Date(Date.UTC(2024, 0, 1 + (i % 28)))]);
+    sheet.getColumn(3).numFmt = 'yyyy-mm-dd';
+    sheet.fillFormula('D1:D5000', 'A1*2', Array.from({ length: 5000 }, (_, i) => (i + 1) * 2));
+    sheet.getCell('A1').font = { bold: true };
+    sheet.mergeCells('F1:G2');
+    workbook.addWorksheet('Empty');
+    return writeXlsx(workbook);
+  }
+
+  test('gives the same rows as reading it whole', async () => {
+    const bytes = book();
+    const whole = readXlsx(bytes).getWorksheet('Data');
+    const file = await openXlsxStream(blobOf(bytes));
+    expect(file.workbook.worksheets.map(({ name }) => name)).toEqual(['Data', 'Empty']);
+    let count = 0;
+    for await (const row of file.rows('Data')) {
+      count++;
+      if (row.number % 997 === 1) expect(row.values).toEqual(whole?.getRow(row.number).values as never);
+      if (row.number === 1) expect(row.getCell(1).font?.bold).toBe(true);
+    }
+    expect(count).toBe(5000);
+    // What comes after the rows in the file is known once they have been read.
+    expect(file.workbook.getWorksheet('Data')?.merges).toEqual(['F1:G2']);
+    for await (const _ of file.rows('Empty')) throw new Error('No rows expected');
+  });
+
+  test('can be stopped, reports progress and says what is wrong', async () => {
+    const file = await openXlsxStream(blobOf(book()));
+    const stop = new AbortController();
+    const seen: number[] = [];
+    await (async () => { for await (const _ of file.batches('Data', { onProgress: (bytes) => { seen.push(bytes); } })) { /* Only the progress matters. */ } })();
+    expect(seen[seen.length - 1]).toBe(file.size(file.workbook.getWorksheet('Data') as never));
+    stop.abort();
+    expect((async () => { for await (const _ of file.rows('Data', { signal: stop.signal })) throw new Error('Not stopped'); })()).rejects.toThrow(/abort/i);
+    expect((async () => { for await (const _ of file.rows('Nope')) throw new Error('No such sheet'); })()).rejects.toThrow('No worksheet Nope');
+    expect(openXlsxStream(new Blob(['nonsense']))).rejects.toThrow('Invalid XLSX ZIP directory');
+    expect(openXlsxStream(blobOf(book()), { maxUncompressedBytes: 1000 })).rejects.toThrow('XLSX exceeds maxUncompressedBytes (1000)');
+  });
+
+  test('leaving the loop early is fine', async () => {
+    const file = await openXlsxStream(blobOf(book()));
+    for await (const row of file.rows('Data')) if (row.number === 3) break;
+    let count = 0;
+    for await (const _ of file.rows('Data')) count++;
+    expect(count).toBe(5000);
+  });
+});
+
+describe('writing a file bit by bit', () => {
+  test.each(['inline', 'shared'] as const)('with %s strings', async (strings) => {
+    const bytes = await written(async (writer) => {
+      writer.workbook.title = 'Streamed';
+      const sheet = writer.addWorksheet('Big', { views: [{ state: 'frozen', ySplit: 1 }] });
+      sheet.columns = [{ header: 'n', key: 'n', width: 12 }, { header: 't', key: 't' }, { header: 'f', key: 'f' }];
+      sheet.mergeCells('E1:F1');
+      await writer.addRows(sheet, (async function* () {
+        for (let i = 0; i < 2500; i++) yield { n: i, t: ` <${i % 3}> `, f: { formula: `A${i + 2}+1`, result: i + 1 } };
+      })(), 400);
+      sheet.autoFilter = 'A1:C1';
+      const second = writer.addWorksheet('Second');
+      second.addRow(['x', { text: 'link', hyperlink: 'https://x.org' }]);
+      second.getCell('A1').note = 'note';
+    }, { strings });
+    expect(zipEntries(bytes).slice(0, 2)).toEqual(['xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']);
+    expect(Object.keys(partsOf(bytes)).includes('xl/sharedStrings.xml')).toBe(strings === 'shared');
+    for (const workbook of [readXlsx(bytes), await withExcelJs(bytes)]) {
+      const sheet = workbook.getWorksheet('Big');
+      expect(workbook.title).toBe('Streamed');
+      expect(sheet?.rowCount).toBe(2501);
+      expect(sheet?.getCell('B2501').value).toBe(' <0> ');
+      expect(sheet?.getCell('C2501').value).toEqual({ formula: 'A2501+1', result: 2500 });
+      expect(sheet?.getColumn(1).width).toBe(12);
+      expect(sheet?.getCell('F1').isMerged).toBe(true);
+      expect(workbook.getWorksheet('Second')?.getCell('A1').note).toBeDefined();
+    }
+  });
+
+  test('shared formulas work across rows that were written apart', async () => {
+    const bytes = await written(async (writer) => {
+      const sheet = writer.addWorksheet('S');
+      sheet.fillFormula('A1:A10', 'B1*2');
+      await writer.flush(sheet);
+      sheet.fillFormula('A11:A20', 'B11*3');
+    });
+    const sheet = readXlsx(bytes).getWorksheet('S');
+    expect(['A1', 'A10', 'A11', 'A20'].map((at) => sheet?.getCell(at).formula)).toEqual(['B1*2', 'B10*2', 'B11*3', 'B20*3']);
+  });
+
+  test('to a stream that can only take so much at a time', async () => {
+    const chunks: Uint8Array[] = [];
+    let closed = false;
+    const target = new WritableStream<Uint8Array>({
+      write: async (chunk) => { await new Promise((resolve) => { setTimeout(resolve, 1); }); chunks.push(chunk); },
+      close: () => { closed = true; },
+    });
+    const writer = new XlsxStreamWriter(target as globalThis.WritableStream<Uint8Array>);
+    const sheet = writer.addWorksheet('S');
+    await writer.addRows(sheet, Array.from({ length: 300 }, (_, i) => [i]), 50);
+    await writer.finish();
+    expect(closed).toBe(true);
+    expect(readXlsx(new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer())).worksheets[0]?.rowCount).toBe(300);
+  });
+
+  test('rows that are gone can\'t be changed any more', async () => {
+    const writer = new XlsxStreamWriter(() => {});
+    const sheet = writer.addWorksheet('S');
+    sheet.addRow([1]);
+    await writer.flush(sheet);
+    expect(() => sheet.getCell('A1')).toThrow('Row 1 has already been streamed');
+    expect(sheet.addRow([2]).number).toBe(2);
+  });
+});

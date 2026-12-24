@@ -1,0 +1,204 @@
+// CSV as people have it: with commas, semicolons or tabs, quotes around line
+// breaks, and in whatever encoding their Excel saved it.
+
+import { displayText } from './cells';
+import type { CellErrorValue, CellInput, CellValue } from './types';
+import { Workbook } from './workbook';
+import type { Worksheet } from './worksheet';
+
+export interface ParseCsvOptions {
+  /** Found out from the text when left out. */
+  delimiter?: string;
+  /** Default `"`. An empty string turns quoting off. */
+  quote?: string;
+}
+
+/** Split CSV text into rows of fields. */
+export function parseCsv(text: string, { delimiter, quote = '"' }: ParseCsvOptions = {}): string[][] {
+  let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  // Excel's own way to name the delimiter: a first line that says "sep=;".
+  const named = /^sep=(.)\r?\n/i.exec(text.slice(pos, pos + 8));
+  if (named) pos += named[0].length;
+  const split = delimiter ?? named?.[1] ?? detectDelimiter(text.slice(pos, pos + 65536), quote);
+  if (!split || split === quote) throw new Error('A CSV delimiter must be a character other than the quote');
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  const { length } = text;
+  /** The next place one of these is at, looked up again only once it has been passed. */
+  const finder = (wanted: string) => {
+    let at = -2;
+    return () => { if (at !== -1 && at < pos) at = text.indexOf(wanted, pos); return at < 0 ? length : at; };
+  };
+  const [nextSplit, nextLf, nextCr] = [finder(split), finder('\n'), finder('\r')];
+  while (pos < length) {
+    let field = '';
+    if (quote && text.startsWith(quote, pos)) {
+      pos += quote.length;
+      for (;;) {
+        const end = text.indexOf(quote, pos);
+        // An unclosed quote takes the rest of the text, as in Excel.
+        field += text.slice(pos, end < 0 ? length : end);
+        pos = end < 0 ? length : end + quote.length;
+        if (end < 0 || !text.startsWith(quote, pos)) break;
+        field += quote;
+        pos += quote.length;
+      }
+    }
+    // Text after a closing quote isn't valid, but belongs to the field.
+    const end = Math.min(nextSplit(), nextLf(), nextCr());
+    row.push(field + text.slice(pos, end));
+    pos = end;
+    if (pos < length && text.startsWith(split, pos)) {
+      pos += split.length;
+      if (pos < length) continue;
+      row.push('');
+    } else if (text.startsWith('\r\n', pos)) pos += 2;
+    else pos++;
+    rows.push(row);
+    row = [];
+  }
+  return rows;
+}
+
+/** The candidate that splits the first lines most evenly. */
+function detectDelimiter(sample: string, quote: string): string {
+  const lines = (quote ? sample.split(quote).filter((_, i) => i % 2 === 0).join('') : sample).split(/\r\n?|\n/).filter(Boolean).slice(0, 20);
+  /** The share of lines with as many as the first; more of them decide between equals. */
+  const score = (candidate: string, texts: readonly string[]) => {
+    const counts = texts.map((line) => line.split(candidate).length - 1);
+    const [usual = 0] = counts;
+    return usual ? counts.filter((count) => count === usual).length / counts.length + usual / 1000 : 0;
+  };
+  const [best = ';'] = [';', '\t', '|'].sort((a, b) => score(b, lines) - score(a, lines));
+  const rival = score(best, lines);
+  // Where numbers are written 1,5 the comma can't be what separates them, if something else could be.
+  const commas = score(',', rival > 1 ? lines.map((line) => line.replace(/\d,(?=\d)/g, '')) : lines);
+  return rival > commas ? best : ',';
+}
+
+export interface ReadCsvOptions extends ParseCsvOptions {
+  /** Default `Sheet1`. */
+  sheetName?: string;
+  /** Add the sheet to this workbook instead of a new one. */
+  workbook?: Workbook;
+  /** How to read dates such as 3/4/2024. Without it only dates like 2024-03-04 are dates and the rest stays text. */
+  dateOrder?: 'mdy' | 'dmy';
+  /** Turn a field into a value yourself. `column` and `row` start at 0. */
+  map?: (text: string, column: number, row: number) => CellInput;
+}
+
+/** Read CSV text or a CSV file's bytes as a workbook with one sheet. */
+export function readCsv(data: string | ArrayBuffer | Uint8Array, { workbook = new Workbook(), sheetName, dateOrder, map, ...format }: ReadCsvOptions = {}): Workbook {
+  const sheet = workbook.addWorksheet(sheetName);
+  const convert = map ?? ((text: string) => csvValue(text, dateOrder));
+  parseCsv(typeof data === 'string' ? data : decodeCsv(data), format).forEach((fields, row) => {
+    fields.forEach((text, column) => {
+      const value = convert(text, column, row);
+      if (value !== null && value !== undefined && value !== '') sheet.getCell(row + 1, column + 1).value = value;
+    });
+  });
+  return workbook;
+}
+
+function decodeCsv(data: ArrayBuffer | Uint8Array): string {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // What Excel's plain "CSV" type writes in most of the world.
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d{1,3})?$/i;
+const ERRORS: ReadonlySet<string> = new Set(['#N/A', '#REF!', '#NAME?', '#DIV/0!', '#NULL!', '#VALUE!', '#NUM!', '#SPILL!', '#CALC!']);
+const DATE = /^(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3})\d*)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
+const LOCAL_DATE = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4})$/;
+
+function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
+  const trimmed = text.trim();
+  if (NUMBER.test(trimmed)) {
+    // Codes such as 00123 and numbers with more digits than Excel has would not survive as numbers.
+    const digits = trimmed.replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '');
+    return /^[+-]?0\d/.test(trimmed) || digits.length > 15 ? text : Number(trimmed);
+  }
+  if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
+  if (ERRORS.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
+  return dateOf(trimmed, order) ?? text;
+}
+
+function dateOf(text: string, order: ReadCsvOptions['dateOrder']): Date | undefined {
+  const local = order && LOCAL_DATE.exec(text);
+  const match = local ? undefined : DATE.exec(text);
+  if (!local && !match) return undefined;
+  const number = (index: number) => Number(match?.[index] ?? 0);
+  const [year, month, day] = local ? [Number(local[3]), Number(local[order === 'mdy' ? 1 : 2]), Number(local[order === 'mdy' ? 2 : 1])] : [number(1), number(2), number(3)];
+  const midnight = new Date(Date.UTC(year, month - 1, day));
+  // The 31st of June is text.
+  if (midnight.getUTCMonth() !== month - 1 || midnight.getUTCDate() !== day || number(4) > 23 || number(5) > 59 || number(6) > 59) return undefined;
+  const zone = /^([+-])(\d\d):?(\d\d)$/.exec(match?.[8] ?? '');
+  const offset = zone ? (zone[1] === '-' ? 1 : -1) * (Number(zone[2]) * 60 + Number(zone[3])) : 0;
+  return new Date(midnight.getTime() + ((number(4) * 60 + number(5) + offset) * 60 + number(6)) * 1000 + Number((match?.[7] ?? '').padEnd(3, '0')));
+}
+
+export interface WriteCsvOptions {
+  /** Name or id of the sheet to write. The first one when left out. */
+  sheet?: string | number;
+  /** Default `,`. */
+  delimiter?: string;
+  /** Default `\r\n`, as the standard says and Excel does. */
+  newline?: string;
+  /** Start with a byte order mark, without which Excel misreads letters such as é. Default false. */
+  bom?: boolean;
+  /** Write values the way cells show them, with currency signs and date formats. Default false, which writes plain numbers and ISO dates. */
+  formatted?: boolean;
+  /** Leave out rows without values. Default false. */
+  skipEmptyRows?: boolean;
+  /** Put `'` before text a spreadsheet would run as a formula. Default true. */
+  preventFormulaInjection?: boolean;
+  /** Turn a cell's value into what to write yourself. `column` and `row` start at 1, as in the sheet. */
+  map?: (value: CellValue, column: number, row: number) => string | number | boolean | null | undefined;
+}
+
+/** Write a sheet as CSV. */
+export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = {}): string {
+  const { delimiter = ',', newline = '\r\n', bom = false, formatted = false, skipEmptyRows = false, preventFormulaInjection = true, map } = options;
+  const sheet = from instanceof Workbook ? options.sheet === undefined ? from.worksheets[0] : from.getWorksheet(options.sheet) : from;
+  if (!sheet) throw new Error(`No worksheet ${options.sheet ?? 1}`);
+  const special = new RegExp(`["\\r\\n]|${delimiter.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}|^\\s|\\s$`);
+  const write = (value: unknown) => {
+    const guard = preventFormulaInjection && typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !NUMBER.test(value);
+    const text = `${guard ? "'" : ''}${value ?? ''}`;
+    return special.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const lines: string[] = [];
+  let next = 1;
+  sheet.eachRow((row, number) => {
+    if (!skipEmptyRows) for (; next < number; next++) lines.push('');
+    next = number + 1;
+    const fields: string[] = [];
+    row.eachCell((cell, column) => {
+      while (fields.length < column - 1) fields.push('');
+      fields.push(write(map ? map(cell.value, column, number) : formatted ? cell.text : plainValue(cell.value)));
+    });
+    lines.push(fields.join(delimiter));
+  });
+  return `${bom ? '\ufeff' : ''}${lines.map((line) => line + newline).join('')}`;
+}
+
+function plainValue(value: CellValue): unknown {
+  if (value === null || typeof value !== 'object') return value === true ? 'TRUE' : value === false ? 'FALSE' : value;
+  if (value instanceof Date) return isoDate(value);
+  if ('error' in value) return value.error;
+  if ('richText' in value) return displayText(value, undefined);
+  return 'result' in value ? plainValue(value.result as CellValue) : null;
+}
+
+/** `2024-03-04` for a day, with the time when there is one. */
+function isoDate(date: Date): string {
+  const text = date.toISOString();
+  return text.endsWith('T00:00:00.000Z') ? text.slice(0, 10) : text.replace('.000Z', 'Z');
+}

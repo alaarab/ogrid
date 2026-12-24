@@ -41,18 +41,17 @@ function crc32(data: Uint8Array, crc = 0): number {
 /** ZIP names use "/", have no leading slash and compare without case in an Office package. */
 const keyOf = (name: string) => name.replace(/\\/g, '/').replace(/^\//, '').toLowerCase();
 
-export class ZipReader {
-  private readonly entries = new Map<string, Entry>();
-  /** Entry names as the file spells them, without a leading slash. */
+/** What a package holds, by key, and its names as the file spells them, without a leading slash. */
+class Directory {
+  readonly entries = new Map<string, Entry>();
   readonly names: string[] = [];
 
   /** @param maxBytes Limit on the total size of all entries once inflated. */
-  constructor(private readonly bytes: Uint8Array, maxBytes = Number.POSITIVE_INFINITY) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const { entries, offset, end } = directoryOf(view);
-    let pos = offset;
+  constructor(view: DataView, count: number, maxBytes: number) {
+    const end = view.byteLength;
+    let pos = 0;
     let total = 0;
-    for (let i = 0; i < entries; i++) {
+    for (let i = 0; i < count; i++) {
       if (pos + 46 > end || view.getUint32(pos, true) !== CENTRAL) throw new Error('Invalid XLSX ZIP entry');
       const flags = view.getUint16(pos + 8, true);
       const nameLength = view.getUint16(pos + 28, true);
@@ -72,7 +71,7 @@ export class ZipReader {
       }
       total += entry.size;
       if (total > maxBytes) throw new Error(`XLSX exceeds maxUncompressedBytes (${maxBytes})`);
-      const name = new TextDecoder().decode(bytes.subarray(pos + 46, pos + 46 + nameLength)).replace(/\\/g, '/').replace(/^\//, '');
+      const name = new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset + pos + 46, nameLength)).replace(/\\/g, '/').replace(/^\//, '');
       if (!name.endsWith('/') && !this.entries.has(keyOf(name))) {
         this.entries.set(keyOf(name), entry);
         this.names.push(name);
@@ -82,24 +81,43 @@ export class ZipReader {
     if (pos !== end) throw new Error('Invalid XLSX ZIP directory');
   }
 
-  has(name: string): boolean {
-    return this.entries.has(keyOf(name));
+  get(name: string): Entry | undefined { return this.entries.get(keyOf(name)); }
+}
+
+/** Where an entry's data starts, from the 30 bytes in front of its name. */
+function dataStart(head: Uint8Array, entry: Entry, name: string): number {
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  if (head.length < 30 || view.getUint32(0, true) !== LOCAL) throw new Error(`Invalid XLSX ZIP entry: ${name}`);
+  return entry.offset + 30 + view.getUint16(26, true) + view.getUint16(28, true);
+}
+
+export class ZipReader {
+  private constructor(private readonly directory: Directory, private readonly fetch: (entry: Entry, name: string) => Uint8Array) {}
+
+  static from(bytes: Uint8Array, maxBytes = Number.POSITIVE_INFINITY): ZipReader {
+    const { count, offset, size } = findDirectory(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), 0);
+    return new ZipReader(new Directory(new DataView(bytes.buffer, bytes.byteOffset + offset, size), count, maxBytes), (entry, name) => {
+      const from = dataStart(bytes.subarray(entry.offset, entry.offset + 30), entry, name);
+      if (from + entry.compressed > bytes.length) throw new Error(`Invalid XLSX ZIP entry: ${name}`);
+      return bytes.subarray(from, from + entry.compressed);
+    });
+  }
+  /** @internal A reader over the entries of a blob that were loaded beforehand. */
+  static loaded(directory: Directory, data: ReadonlyMap<Entry, Uint8Array>): ZipReader {
+    return new ZipReader(directory, (entry, name) => {
+      const bytes = data.get(entry);
+      if (!bytes) throw new Error(`${name} was not loaded`);
+      return bytes;
+    });
   }
 
-  size(name: string): number {
-    return this.entries.get(keyOf(name))?.size ?? 0;
-  }
+  get names(): readonly string[] { return this.directory.names; }
+  has(name: string): boolean { return this.directory.get(name) !== undefined; }
 
   /** The entry exactly as stored, to copy into another package. */
   raw(name: string): RawEntry | undefined {
-    const entry = this.entries.get(keyOf(name));
-    if (!entry) return undefined;
-    const view = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
-    const at = entry.offset;
-    if (at + 30 > this.bytes.length || view.getUint32(at, true) !== LOCAL) throw new Error(`Invalid XLSX ZIP entry: ${name}`);
-    const from = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true);
-    if (from + entry.compressed > this.bytes.length) throw new Error(`Invalid XLSX ZIP entry: ${name}`);
-    return { data: this.bytes.subarray(from, from + entry.compressed), method: entry.method, crc: entry.crc, size: entry.size };
+    const entry = this.directory.get(name);
+    return entry && { data: this.fetch(entry, name), method: entry.method, crc: entry.crc, size: entry.size };
   }
 
   read(name: string): Uint8Array | undefined {
@@ -128,6 +146,83 @@ export class ZipReader {
   }
 }
 
+export interface PieceOptions {
+  signal?: AbortSignal;
+  /** Told how many compressed bytes have been read so far. */
+  onProgress?: (bytes: number) => void;
+}
+/** Compressed bytes read at a time. Small enough that what they unpack to doesn't pile up. */
+const SLICE = 1 << 16;
+/** How long the page may freeze when there is no worker, in milliseconds. */
+const TURN = 12;
+
+/** Reads a package from a blob or file without ever holding all of it. */
+export class BlobZip {
+  private constructor(private readonly blob: Blob, private readonly directory: Directory) {}
+
+  static async open(blob: Blob, maxBytes = Number.POSITIVE_INFINITY): Promise<BlobZip> {
+    const at = Math.max(0, blob.size - 65_633);
+    const { count, offset, size } = findDirectory(new DataView(await blob.slice(at).arrayBuffer()), at);
+    if (size > maxBytes) throw new Error(`XLSX exceeds maxUncompressedBytes (${maxBytes})`);
+    return new BlobZip(blob, new Directory(new DataView(await blob.slice(offset, offset + size).arrayBuffer()), count, maxBytes));
+  }
+
+  compressed(name: string): number { return this.directory.get(name)?.compressed ?? 0; }
+
+  /** Load some entries, to read them at will. */
+  async load(wanted: (name: string) => boolean): Promise<ZipReader> {
+    const data = new Map<Entry, Uint8Array>();
+    await Promise.all(this.directory.names.filter(wanted).map(async (name) => {
+      const entry = this.directory.get(name) as Entry;
+      const from = await this.start(entry, name);
+      data.set(entry, new Uint8Array(await this.blob.slice(from, from + entry.compressed).arrayBuffer()));
+    }));
+    return ZipReader.loaded(this.directory, data);
+  }
+  private async start(entry: Entry, name: string): Promise<number> {
+    const from = dataStart(new Uint8Array(await this.blob.slice(entry.offset, entry.offset + 30).arrayBuffer()), entry, name);
+    if (from + entry.compressed > this.blob.size) throw new Error(`Invalid XLSX ZIP entry: ${name}`);
+    return from;
+  }
+
+  /** An entry's text, a piece at a time. */
+  async *pieces(name: string, { signal, onProgress }: PieceOptions = {}): AsyncGenerator<string, void, undefined> {
+    const entry = this.directory.get(name);
+    if (!entry) throw new Error(`Missing XLSX part: ${name}`);
+    if (entry.method !== 0 && entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
+    const from = await this.start(entry, name);
+    let decoder: TextDecoder | undefined;
+    let text = '';
+    let size = 0;
+    const take = (chunk: Uint8Array, final: boolean) => {
+      size += chunk.length;
+      // The declared sizes were checked against the limit, so a lying entry can't get past it.
+      if (size > entry.size) throw new Error(`Damaged XLSX entry: ${name}`);
+      decoder ??= new TextDecoder(chunk[0] === 0xff ? 'utf-16le' : chunk[0] === 0xfe ? 'utf-16be' : 'utf-8');
+      text += decoder.decode(chunk, { stream: !final });
+    };
+    const inflate = entry.method === 8 ? new Inflate(take) : undefined;
+    let turn = performance.now();
+    for (let at = 0; at < entry.compressed; at += SLICE) {
+      signal?.throwIfAborted();
+      const end = Math.min(at + SLICE, entry.compressed);
+      const slice = new Uint8Array(await this.blob.slice(from + at, from + end).arrayBuffer());
+      if (inflate) inflate.push(slice, end === entry.compressed);
+      else take(slice, end === entry.compressed);
+      const piece = text;
+      text = '';
+      if (piece) yield piece;
+      onProgress?.(end);
+      if (typeof document !== 'undefined' && performance.now() - turn > TURN) {
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        turn = performance.now();
+      }
+    }
+    signal?.throwIfAborted();
+    if (size !== entry.size) throw new Error(`Damaged XLSX entry: ${name}`);
+  }
+}
+
 function readZip64(view: DataView, from: number, length: number, entry: Entry): void {
   for (let at = from; at + 4 <= from + length; at += 4 + view.getUint16(at + 2, true)) {
     if (view.getUint16(at, true) !== 1) continue;
@@ -147,32 +242,33 @@ function readZip64(view: DataView, from: number, length: number, entry: Entry): 
 
 const uint64 = (view: DataView, at: number) => view.getUint32(at, true) + view.getUint32(at + 4, true) * 2 ** 32;
 
-function directoryOf(view: DataView): { entries: number; offset: number; end: number } {
+/** Find the list of entries. `view` is the end of the file, from byte `base` on; what comes back counts from the file's start. */
+function findDirectory(view: DataView, base: number): { count: number; offset: number; size: number } {
   const length = view.byteLength;
   let at = -1;
   for (let pos = length - 22; pos >= Math.max(0, length - 65557); pos--) {
     if (view.getUint32(pos, true) === END_RECORD && pos + 22 + view.getUint16(pos + 20, true) <= length) { at = pos; break; }
   }
   if (at < 0) throw new Error('Invalid XLSX ZIP directory');
-  let entries = view.getUint16(at + 10, true);
+  let count = view.getUint16(at + 10, true);
   let size = view.getUint32(at + 12, true);
   let offset = view.getUint32(at + 16, true);
-  if (view.getUint32(at + 4, true) !== 0 || view.getUint16(at + 8, true) !== entries) {
+  if (view.getUint32(at + 4, true) !== 0 || view.getUint16(at + 8, true) !== count) {
     throw new Error('Multi-volume XLSX files are not supported');
   }
   let limit = at;
-  if (entries === 0xffff || size === MAX_32 || offset === MAX_32) {
+  if (count === 0xffff || size === MAX_32 || offset === MAX_32) {
     // The real counts live in the ZIP64 end record, named by its locator.
     const locator = at - 20;
-    const record = locator >= 0 && view.getUint32(locator, true) === 0x07064b50 ? uint64(view, locator + 8) : -1;
+    const record = locator >= 0 && view.getUint32(locator, true) === 0x07064b50 ? uint64(view, locator + 8) - base : -1;
     if (record < 0 || record + 56 > locator || view.getUint32(record, true) !== 0x06064b50) throw new Error('Invalid XLSX ZIP directory');
-    entries = uint64(view, record + 32);
+    count = uint64(view, record + 32);
     size = uint64(view, record + 40);
     offset = uint64(view, record + 48);
     limit = record;
   }
-  if (offset + size > limit) throw new Error('Invalid XLSX ZIP directory');
-  return { entries, offset, end: offset + size };
+  if (offset + size > base + limit) throw new Error('Invalid XLSX ZIP directory');
+  return { count, offset, size };
 }
 
 export type CompressionLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
