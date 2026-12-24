@@ -195,7 +195,7 @@ export {
   EMPTY_COLUMN_VISIBILITY, normalizeColumnVisibility, resolveColumnVisibility, getFitHiddenColumns,
   updateColumnVisibility, columnVisibilityFromVisibleColumns, sameColumnVisibility,
 } from './columnVisibility';
-export { formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './dateFormatter';
+export { dateToEditText, formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './dateFormatter';
 export { handleBooleanCellPointerDown } from './checkboxUtils';
 export type { BooleanCellSelectHandlers } from './checkboxUtils';
 export { cellNoteKey, indexCellNotes, upsertCellNote, removeCellNote, setCellNote } from './cellNotes';

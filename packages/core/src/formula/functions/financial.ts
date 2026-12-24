@@ -1,6 +1,6 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
 import { FormulaError } from '../types';
-import { toNumber, flattenArgs, evalArg } from '../evaluator';
+import { toNumber, flattenArgs, evalArg, serialValue } from '../evaluator';
 
 export function registerFinancialFunctions(registry: Map<string, IFormulaFunction>): void {
   // PMT(rate, nper, pv, [fv=0], [type=0])
@@ -316,7 +316,8 @@ export function registerFinancialFunctions(registry: Map<string, IFormulaFunctio
       const values = flattenArgs(args.slice(1), context, evaluator);
       let npv = 0;
       let period = 1;
-      for (const val of values) {
+      for (const raw of values) {
+        const val = serialValue(raw);
         if (val instanceof FormulaError) return val;
         if (typeof val === 'number' || typeof val === 'boolean') {
           const n = typeof val === 'boolean' ? (val ? 1 : 0) : val;
@@ -339,7 +340,8 @@ export function registerFinancialFunctions(registry: Map<string, IFormulaFunctio
       if (valuesArg === undefined) return new FormulaError('#NUM!', 'IRR: no values');
       const cashFlows = flattenArgs([valuesArg], context, evaluator);
       const nums: number[] = [];
-      for (const val of cashFlows) {
+      for (const raw of cashFlows) {
+        const val = serialValue(raw);
         if (val instanceof FormulaError) return val;
         if (typeof val === 'number') nums.push(val);
         else if (typeof val === 'boolean') nums.push(val ? 1 : 0);

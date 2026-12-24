@@ -1,6 +1,7 @@
 // ExcelJS validations are a sparse address/range map, omitted from its public
 // Worksheet typings. Keep source workbook rules intact until the user changes
 // validation, then replace only rules on loaded data cells.
+import { sourceDefinedNamesOf } from './definedNames';
 import type ExcelJS from 'exceljs';
 import { indexToColumnLetter, replaceDataValidationRange, validationDateSerial } from '@alaarab/ogrid-core';
 import type { IDataValidationRule, IDataValidationChange, DataValidationOperator, IGridDataAccessor } from '@alaarab/ogrid-core';
@@ -271,14 +272,14 @@ function inlineListSource(sheet: ExcelJS.Worksheet, values: readonly unknown[]):
 }
 
 const serializationInstalled = new WeakSet<ExcelJS.Workbook>();
-/** Keep ExcelJS's workbook API, bypassing its lossy bound conversion in the saved XML. */
+/** Keep ExcelJS's workbook API, bypassing its lossy bounds and defined names in the saved XML. */
 export function preserveDataValidationSerialization(workbook: ExcelJS.Workbook): void {
   if (serializationInstalled.has(workbook)) return;
   serializationInstalled.add(workbook);
   const writeBuffer = workbook.xlsx.writeBuffer.bind(workbook.xlsx);
   workbook.xlsx.writeBuffer = async (options) => {
     const bytes = await writeBuffer(options);
-    if (!workbook.worksheets.some(sheet => Object.keys(validations(sheet).model).length)) return bytes;
+    if (!sourceDefinedNamesOf(workbook).length && !workbook.worksheets.some(sheet => Object.keys(validations(sheet).model).length)) return bytes;
     const { writeValidationXml } = await import('./ooxmlDataValidations');
     return await writeValidationXml(workbook, bytes as unknown as Uint8Array) as unknown as ExcelJS.Buffer;
   };

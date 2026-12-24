@@ -1,12 +1,13 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
 import { FormulaError } from '../types';
-import { toNumber, flattenArgs } from '../evaluator';
+import { toNumber, flattenArgs, serialValue } from '../evaluator';
 
 /** Extract numeric values from flattened args, returning FormulaError on any error value. */
 function extractNums(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): number[] | FormulaError {
   const values = flattenArgs(args, context, evaluator);
   const nums: number[] = [];
-  for (const val of values) {
+  for (const raw of values) {
+    const val = serialValue(raw);
     if (val instanceof FormulaError) return val;
     if (typeof val === 'number') nums.push(val);
     else if (typeof val === 'boolean') nums.push(val ? 1 : 0);
@@ -114,8 +115,8 @@ export function registerStatisticalExtendedFunctions(registry: Map<string, IForm
         const row1 = values1[r] ?? [];
         const row2 = values2[r] ?? [];
         for (let c = 0; c < Math.min(row1.length, row2.length); c++) {
-          const a = row1[c];
-          const b = row2[c];
+          const a = serialValue(row1[c]);
+          const b = serialValue(row2[c]);
           if (a instanceof FormulaError) return a;
           if (b instanceof FormulaError) return b;
           if (typeof a === 'number' && typeof b === 'number') { nums1.push(a); nums2.push(b); }

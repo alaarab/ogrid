@@ -1,7 +1,7 @@
 import { resolveReference } from '../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
 import { FormulaError } from '../types';
-import { toNumber, evalArg } from '../evaluator';
+import { toNumber, evalArg, serialValue } from '../evaluator';
 
 export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('ISBLANK', {
@@ -33,7 +33,7 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     minArgs: 1,
     maxArgs: 1,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
+      const val = serialValue(evalArg(evaluator, args[0], context));
       return typeof val === 'number' && !Number.isNaN(val);
     },
   });

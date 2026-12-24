@@ -391,7 +391,7 @@ export {
 } from './utils';
 
 // Utils  -  dateFormatter
-export { formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './utils';
+export { dateToEditText, formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './utils';
 
 // Constants  -  layout
 export {

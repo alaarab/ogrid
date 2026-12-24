@@ -1,7 +1,7 @@
 import { resolveReference } from '../../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../../types';
 import { FormulaError } from '../../types';
-import { toNumber, flattenArgs, evalArg } from '../../evaluator';
+import { toNumber, flattenArgs, evalArg, serialValue } from '../../evaluator';
 
 const SUBTOTAL_FUNCTIONS: Record<number, string> = {
   1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT',
@@ -208,7 +208,7 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
         for (let c = 0; c < cols; c++) {
           let product = 1;
           for (let a = 0; a < arrays.length; a++) {
-            const v = arrays[a]?.[r]?.[c];
+            const v = serialValue(arrays[a]?.[r]?.[c]);
             if (v instanceof FormulaError) return v;
             product *= typeof v === 'number' ? v : 0;
           }
@@ -257,7 +257,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       if (k instanceof FormulaError) return k;
       const nums: number[] = [];
       for (const row of rangeData) {
-        for (const cell of row) {
+        for (const raw of row) {
+          const cell = serialValue(raw);
           if (typeof cell === 'number') nums.push(cell);
         }
       }
@@ -283,7 +284,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       if (k instanceof FormulaError) return k;
       const nums: number[] = [];
       for (const row of rangeData) {
-        for (const cell of row) {
+        for (const raw of row) {
+          const cell = serialValue(raw);
           if (typeof cell === 'number') nums.push(cell);
         }
       }
@@ -303,7 +305,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       let sum = 0;
       for (const arg of args) {
         if (arg.kind === 'range' || arg.kind === 'cellRef') {
-          for (const value of flattenArgs([arg], context, evaluator)) {
+          for (const raw of flattenArgs([arg], context, evaluator)) {
+            const value = serialValue(raw);
             if (value instanceof FormulaError) return value;
             if (typeof value === 'number') sum += value * value;
           }
@@ -312,7 +315,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
         const value = evaluator.evaluate(arg, context);
         if (value instanceof FormulaError) return value;
         if (Array.isArray(value)) {
-          for (const row of value as unknown[][]) for (const cell of row) {
+          for (const row of value as unknown[][]) for (const raw of row) {
+            const cell = serialValue(raw);
             if (cell instanceof FormulaError) return cell;
             if (typeof cell === 'number') sum += cell * cell;
           }
@@ -376,7 +380,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       }
       const nums: number[] = [];
       for (const row of rangeData) {
-        for (const cell of row) {
+        for (const raw of row) {
+          const cell = serialValue(raw);
           if (typeof cell === 'number') nums.push(cell);
         }
       }
