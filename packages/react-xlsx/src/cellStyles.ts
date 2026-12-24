@@ -1,11 +1,11 @@
-// ExcelJS cell styles → CSS, plus the style edits the formatting toolbar
-// makes. Pure module (no React import; CSS is returned as a plain object).
+// Cell styles → CSS, plus the style edits the formatting toolbar makes.
+// Pure module (no React import; CSS is returned as a plain object).
 
-import type ExcelJS from 'exceljs';
 import { LEGACY_PALETTE } from './numFmt';
+import type { Border, Borders, CellStyle, ColorValue, Workbook } from './workbook';
 
-/** A cell's ExcelJS style. Unknown keys from the source file are kept as-is. */
-export type XlsxCellStyle = Partial<ExcelJS.Style>;
+/** How a cell looks, as the workbook has it. */
+export type XlsxCellStyle = CellStyle;
 
 /** Theme color slots in the order Excel's `theme="n"` attribute indexes them. */
 export type ThemePalette = string[];
@@ -17,11 +17,8 @@ export const DEFAULT_THEME_PALETTE: ThemePalette = [
 ];
 
 /** Read the theme palette from a workbook's theme1.xml; falls back to the Office default. */
-export function themePaletteOf(workbook: ExcelJS.Workbook): ThemePalette {
-  const themes = (workbook as unknown as { _themes?: Record<string, string> })._themes;
-  const xml = themes ? Object.values(themes)[0] : undefined;
-  if (typeof xml !== 'string') return DEFAULT_THEME_PALETTE;
-  const scheme = /<a:clrScheme[\s\S]*?<\/a:clrScheme>/.exec(xml)?.[0];
+export function themePaletteOf(workbook: Workbook): ThemePalette {
+  const scheme = /<a:clrScheme[\s\S]*?<\/a:clrScheme>/.exec(workbook.theme ?? '')?.[0];
   if (!scheme) return DEFAULT_THEME_PALETTE;
   const slot = (name: string): string | undefined => {
     const block = new RegExp(`<a:${name}>([\\s\\S]*?)</a:${name}>`).exec(scheme)?.[1];
@@ -34,24 +31,19 @@ export function themePaletteOf(workbook: ExcelJS.Workbook): ThemePalette {
   return order.map((name, i) => slot(name) ?? DEFAULT_THEME_PALETTE[i] ?? '#000000');
 }
 
-/** Resolve an ExcelJS color (argb, theme+tint, or legacy indexed) to a CSS hex color. */
-export function colorToCss(color: Partial<ExcelJS.Color> | undefined, palette: ThemePalette = DEFAULT_THEME_PALETTE): string | undefined {
+/** Resolve a color (argb, theme+tint, or legacy indexed) to a CSS hex color. */
+export function colorToCss(color: ColorValue | undefined, palette: ThemePalette = DEFAULT_THEME_PALETTE): string | undefined {
   if (!color) return undefined;
   let hex: string | undefined;
   if (typeof color.argb === 'string' && /^[0-9A-Fa-f]{6,8}$/.test(color.argb)) {
     hex = `#${color.argb.slice(-6).toUpperCase()}`;
   } else if (typeof color.theme === 'number') {
     hex = palette[color.theme];
-  } else {
-    const indexed = (color as { indexed?: number }).indexed;
-    if (typeof indexed === 'number') {
-      // 0-7 repeat the first eight palette entries; 64/65 are system colors (auto).
-      hex = indexed < 8 ? LEGACY_PALETTE[indexed] : LEGACY_PALETTE[indexed - 8];
-    }
+  } else if (color.indexed !== undefined) {
+    // 0-7 repeat the first eight palette entries; 64/65 are system colors (auto).
+    hex = LEGACY_PALETTE[color.indexed < 8 ? color.indexed : color.indexed - 8];
   }
-  if (!hex) return undefined;
-  const tint = (color as { tint?: number }).tint;
-  return typeof tint === 'number' && tint !== 0 ? applyTint(hex, tint) : hex;
+  return hex && color.tint ? applyTint(hex, color.tint) : hex;
 }
 
 function applyTint(hex: string, tint: number): string {
@@ -63,7 +55,7 @@ function applyTint(hex: string, tint: number): string {
   return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
 }
 
-/** Converts a CSS hex color from a color input to ExcelJS argb. */
+/** Converts a CSS hex color from a color input to Excel's argb. */
 export function cssToArgb(css: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(css.trim());
   return m ? `FF${(m[1] as string).toUpperCase()}` : 'FF000000';
@@ -104,12 +96,12 @@ export function styleToCss(
     if (font.bold) css.fontWeight = 700;
     if (font.italic) css.fontStyle = 'italic';
     const decorations: string[] = [];
-    if (font.underline) decorations.push('underline');
+    if (font.underline && font.underline !== 'none') decorations.push('underline');
     if (font.strike) decorations.push('line-through');
     if (decorations.length) css.textDecoration = decorations.join(' ');
     const color = colorToCss(font.color, palette);
     // theme 1 (dk1) is the default text color; leave it to the grid theme so dark mode stays readable.
-    if (color && !(font.color?.theme === 1 && !(font.color as { tint?: number }).tint)) css.color = color;
+    if (color && !(font.color?.theme === 1 && !font.color.tint)) css.color = color;
     if (typeof font.size === 'number' && font.size !== DEFAULT_FONT_SIZE) {
       css.fontSize = `calc(var(--ogrid-cell-font-size, 13px) * ${+(font.size / DEFAULT_FONT_SIZE).toFixed(3)})`;
     }
@@ -127,10 +119,10 @@ export function styleToCss(
   } else if (fill?.type === 'gradient') {
     background = colorToCss(fill.stops?.[0]?.color, palette);
   }
-  const borderSides: Array<[keyof ExcelJS.Borders, string]> = [['top', 'borderTop'], ['right', 'borderRight'], ['bottom', 'borderBottom'], ['left', 'borderLeft']];
+  const borderSides: Array<['top' | 'right' | 'bottom' | 'left', string]> = [['top', 'borderTop'], ['right', 'borderRight'], ['bottom', 'borderBottom'], ['left', 'borderLeft']];
   const borders: CssStyle = {};
   for (const [side, prop] of borderSides) {
-    const b = style?.border?.[side] as Partial<ExcelJS.Border> | undefined;
+    const b = style?.border?.[side];
     if (!b?.style) continue;
     const width = BORDER_CSS[b.style] ?? '1px solid';
     borders[prop] = `${width} ${colorToCss(b.color, palette) ?? 'currentColor'}`;
@@ -208,10 +200,10 @@ export const COMMON_FONTS = ['Calibri', 'Aptos', 'Arial', 'Times New Roman', 'Co
 export function borderSidesForCell(
   opts: BorderOptions,
   edge: { top: boolean; bottom: boolean; left: boolean; right: boolean },
-): Partial<ExcelJS.Borders> {
+): Borders {
   if (opts.scope === 'none') return { top: undefined, right: undefined, bottom: undefined, left: undefined };
-  const side: ExcelJS.Border = (opts.argb ? { style: opts.lineStyle, color: { argb: opts.argb } } : { style: opts.lineStyle }) as ExcelJS.Border;
-  const sides: Partial<ExcelJS.Borders> = {};
+  const side: Border = { style: opts.lineStyle, ...(opts.argb ? { color: { argb: opts.argb } } : {}) };
+  const sides: { -readonly [key in keyof Borders]: Borders[key] } = {};
   const set = (key: 'top' | 'right' | 'bottom' | 'left') => { sides[key] = side; };
   switch (opts.scope) {
     case 'all':
@@ -245,7 +237,7 @@ export function borderSidesForCell(
 }
 
 /** Merge border sides into a style (undefined clears a side). Returns a new style. */
-export function applyBorderSides(style: XlsxCellStyle | undefined, sides: Partial<ExcelJS.Borders>): XlsxCellStyle | undefined {
+export function applyBorderSides(style: XlsxCellStyle | undefined, sides: Borders): XlsxCellStyle | undefined {
   const next = { ...style } as Record<string, unknown>;
   const border: Record<string, unknown> = { ...(next.border as object | undefined) };
   for (const [key, value] of Object.entries(sides)) border[key] = value;
@@ -264,8 +256,8 @@ export const NUMBER_FORMAT_PRESETS: Array<{ id: string; label: string; numFmt: s
 ];
 
 /**
- * Apply an edit to a style, returning a new object (ExcelJS shares style
- * objects between cells, so they are never mutated). Keys the edit does not
+ * Apply an edit to a style, returning a new object (cells share style
+ * objects, so they are never mutated). Keys the edit does not
  * touch, including ones this package does not understand, are preserved.
  * Returns undefined when nothing is left.
  */
@@ -325,5 +317,6 @@ function pruneStyle(style: Record<string, unknown>): XlsxCellStyle | undefined {
 
 /** Whether a style already has a toggle on (decides whether the toolbar turns it on or off). */
 export function styleHas(style: XlsxCellStyle | undefined, kind: 'bold' | 'italic' | 'underline' | 'strike'): boolean {
-  return !!(style?.font as Record<string, unknown> | undefined)?.[kind];
+  const on = style?.font?.[kind];
+  return !!on && on !== 'none';
 }

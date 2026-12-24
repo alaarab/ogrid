@@ -4,7 +4,7 @@
 // and color swatches reflect the active cell's style.
 
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { colorToCss, cssToArgb, NUMBER_FORMAT_PRESETS, themePaletteOf, COMMON_FONTS, type BorderLineStyle, type BorderOptions, type BorderScope, type StyleEdit, type XlsxCellStyle } from './cellStyles';
+import { colorToCss, cssToArgb, styleHas, NUMBER_FORMAT_PRESETS, themePaletteOf, COMMON_FONTS, type BorderLineStyle, type BorderOptions, type BorderScope, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { FORMAT_TOOLBAR_CSS } from './formatToolbarStyles';
 import type { XlsxSelection } from './gridAdapter';
 import { cellKey } from './sheetMapper';
@@ -131,23 +131,10 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
   const activeStyle: XlsxCellStyle | undefined = current
     ? doc.sheet(sheetName)?.styles.get(cellKey(current.rowIds[0] as string | number, current.columnIds[0] as string))
     : undefined;
-  const font = activeStyle?.font as Record<string, unknown> | undefined;
-  const fontName = typeof font?.name === 'string' && font.name ? font.name : undefined;
-  const fontSize = typeof font?.size === 'number' ? font.size : undefined;
-  const fontChoices = useMemo(() => {
-    const names = new Set<string>(COMMON_FONTS);
-    for (const ws of doc.workbook.worksheets) {
-      ws.eachRow((row) => {
-        row.eachCell((cell) => {
-          const name = cell.font?.name;
-          if (name) names.add(name);
-        });
-      });
-    }
-    return Array.from(names);
-  }, [doc]);
+  const { name: fontName, size: fontSize } = activeStyle?.font ?? {};
+  const fontChoices = useMemo(() => [...new Set([...COMMON_FONTS, ...doc.workbook.styles.fontNames])], [doc]);
   const fillColor = fillCss(activeStyle, palette);
-  const fontColor = colorToCss(activeStyle?.font?.color as Partial<import('exceljs').Color> | undefined, palette);
+  const fontColor = colorToCss(activeStyle?.font?.color, palette);
   const horizontal = activeStyle?.alignment?.horizontal;
   const numFmt = activeStyle?.numFmt ?? null;
   const preset = NUMBER_FORMAT_PRESETS.find((p) => p.numFmt === numFmt);
@@ -178,7 +165,7 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
     </button>
   );
   const toggle = (kind: Toggle, label: string, icon: React.ReactNode) =>
-    iconButton(label, icon, () => style({ kind }), { pressed: !!font?.[kind], disabled: noSelection });
+    iconButton(label, icon, () => style({ kind }), { pressed: styleHas(activeStyle, kind), disabled: noSelection });
   const align = (value: 'left' | 'center' | 'right', label: string, icon: React.ReactNode) =>
     iconButton(label, icon, () => style({ kind: 'horizontal', value: horizontal === value ? null : value }), {
       pressed: horizontal === value,
@@ -755,7 +742,7 @@ function sameSelection(a: XlsxSelection | null, b: XlsxSelection | null): boolea
 }
 
 function fillCss(style: XlsxCellStyle | undefined, palette: string[]): string | undefined {
-  const fill = style?.fill as { type?: string; pattern?: string; fgColor?: Partial<import('exceljs').Color> } | undefined;
+  const fill = style?.fill;
   if (fill?.type !== 'pattern' || fill.pattern === 'none') return undefined;
   return colorToCss(fill.fgColor, palette);
 }

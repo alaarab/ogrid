@@ -6,6 +6,7 @@ import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseA
 import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
 import { translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
+import { Turns, type Steps } from './steps';
 import { applyMove, checkRoom, type Move } from './structure';
 import { Table, type TableDefinition } from './tables';
 import { toFileFormula } from '../formulaReferences';
@@ -24,6 +25,8 @@ export type RowStyleSource = 'none' | 'above' | 'below';
 
 export class Worksheet {
   state: WorksheetState = 'visible';
+  /** Size of the CSV file this sheet has only a part of, because of the limits given to `readCsv`. */
+  fullSize: { rowCount: number; columnCount: number } | undefined;
   /** @internal Print areas and the like that Excel keeps as names of the sheet, as the file has them. */ builtInNames: DefinedName[] = [];
   /** @internal How many of the workbook's moves the sheet knew when it was made or last read. */ movesSeen = 0;
   /** @internal */ opened: SheetContent | undefined;
@@ -31,21 +34,45 @@ export class Worksheet {
   /** @internal Use `workbook.addWorksheet`. */
   constructor(readonly workbook: Workbook, readonly id: number, private title: string, /** @internal The sheet's place in the source file. */ readonly part?: string) {}
 
+  private reading: { content: SheetContent; steps: Steps | undefined } | undefined;
+
   /** @internal Everything on the sheet, read on first use. */
   get content(): SheetContent {
-    if (this.opened) return this.opened;
-    const content = new SheetContent(this);
-    // Known before it is read: a note on an empty cell makes that cell while the sheet is still coming in.
+    while (!this.opened) this.readOn();
+    return this.opened;
+  }
+  /**
+   * Read the sheet from its file, bit by bit, so that a page stays responsive.
+   * Without this a sheet is read in one go when something first uses it.
+   */
+  async load(signal?: AbortSignal): Promise<void> {
+    const turns = new Turns(signal);
+    while (!this.opened) {
+      await turns.next();
+      this.readOn();
+    }
+  }
+  /** Read some more. `opened` is only set once all of it is in. */
+  private readOn(): void {
+    if (!this.reading) {
+      const content = new SheetContent(this);
+      this.reading = { content, steps: this.workbook.source?.read(content) };
+    }
+    const { content, steps } = this.reading;
+    // Known while it is being read: a note on an empty cell makes that cell.
     this.opened = content;
+    let more = true;
     try {
-      this.workbook.source?.read(content);
+      more = steps?.next().done === false;
+      if (!more) for (const move of this.workbook.moves.slice(this.movesSeen)) applyMove(content, move);
     } catch (error) {
+      this.reading = undefined;
       this.opened = undefined;
       throw error;
     }
-    for (const move of this.workbook.moves.slice(this.movesSeen)) applyMove(content, move);
+    if (more) { this.opened = undefined; return; }
+    this.reading = undefined;
     this.movesSeen = this.workbook.moves.length;
-    return content;
   }
 
   get name(): string { return this.title; }
@@ -195,7 +222,7 @@ export class Worksheet {
         to.stored = stored instanceof FormulaValue ? stored.with({ source: translateFormula(stored.textAt(from.row, from.col), i, 0), ...(stored.array ? { array: encodeAddress(to.row, to.col) } : {}) }) : stored;
         to.styleId = from.styleId;
       }
-      for (const range of merges) if (!this.content.merges.crossing({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
+      for (const range of merges) if (!this.content.merges.crosses({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
     }
   }
 
@@ -321,7 +348,7 @@ export class Worksheet {
     const area = toRange(range);
     const { merges } = this.content;
     if (area.top === area.bottom && area.left === area.right) return;
-    if (merges.crossing(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
+    if (merges.crosses(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
     const master = this.getCell(area.top, area.left);
     for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) {
       const cell = master.styleId ? this.getCell(r, c) : this.findCell(r, c);
@@ -391,9 +418,14 @@ export class Worksheet {
     return this.content.tables.find((table) => table.name === name || table.displayName === name);
   }
   getTables(): Table[] { return this.content.tables; }
-  /** Turn a table into plain cells; its values stay. */
+  /** Turn a table into plain cells. Its values stay, and formulas that used it refer to the cells. */
   removeTable(name: string): void {
-    this.content.tables = this.content.tables.filter((table) => table.name !== name && table.displayName !== name);
+    const { tables } = this.content;
+    const table = this.getTable(name);
+    if (!table) return;
+    this.workbook.followTables([table]);
+    this.content.tables = tables.filter((other) => other !== table);
+    this.workbook.followTables([table]);
   }
   /** The table a cell is in. */
   tableAt(row: number, col: number): Table | undefined {

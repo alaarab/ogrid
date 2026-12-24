@@ -1,38 +1,28 @@
-// An editable view of an ExcelJS workbook: the grid state of every sheet the
-// user has opened (values, styles, merges, column widths), a shared workbook
-// undo history covering all of it, and export back to .xlsx.
+// An editable view of a workbook: the grid state of every sheet the user has
+// opened (values, styles, merges, column widths), one undo history covering all
+// of it, and export back to .xlsx.
 //
-// Export starts from a copy of the source workbook and writes back only what
-// changed. Everything this package does not model (rich text, hyperlinks,
-// comments, conditional formats, defined names, data validations, print
-// setup, shared formulas, sheets the user never opened, header rows) passes
-// through exactly as ExcelJS read it.
+// Export starts from a copy of the workbook and writes back only what changed.
+// Everything the grid has no place for (rich text, links, print setup, charts,
+// sheets the user never opened, header rows) stays as the file has it.
 
-import ExcelJS from 'exceljs';
-import { UndoRedoStack, triggerBlobDownload, type ICellNote, type IColumnDef, type RowId, type ISpillRange } from '@alaarab/ogrid-core';
-import { createBuiltInFunctions, tokenize, parseRange, type IGridDataAccessor, type IRecalcResult } from '@alaarab/ogrid-core/formula';
+import { UndoRedoStack, triggerBlobDownload, columnLetterToIndex, indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId, type ISpillRange } from '@alaarab/ogrid-core';
+import { createBuiltInFunctions, FormulaError, parseRange, tokenize, type IGridDataAccessor, type IRecalcResult, type StructureAxis } from '@alaarab/ogrid-core/formula';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
-import { xlsxBlobFromWorkbook } from './exportToXlsx';
-import { attachSourceArchive, copyDynamicArrays, markDynamicArray, sourceArchiveOf } from './sourceArchive';
-import { writeDataValidations, preserveDataValidationSerialization } from './dataValidation';
-import type { IDataValidationRule } from '@alaarab/ogrid-core';
 import { readSheetNotes, writeSheetNotes } from './cellNotes';
-import { rebaseFormulaRows, toFileFormula } from './formulaReferences';
-import { cloneWorkbook, editWorkbookStructure } from './workbookStructure';
-import type { StructureAxis } from '@alaarab/ogrid-core/formula';
+import { cellInput, formulaResult, gridValue, isFormulaText } from './cellValues';
+import { writeDataValidations } from './dataValidation';
+import { rebaseFormulaRows } from './formulaReferences';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
-import {
-  cellKey,
-  headerReferencingFormulas,
-  indexToColumnLetter,
-  normalizeCellValue,
-  ownFormula,
-  pxToColumnWidth,
-  sheetToGridData,
-  type SheetGridData,
-  type SheetRow,
-  type SheetToGridDataOptions,
-} from './sheetMapper';
+import { cellKey, mapSheet, sheetToGridData, type SheetGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
+import { contains, encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, parseRanges, type Range } from './workbook/address';
+import { FormulaValue } from './workbook/cells';
+import { isFormula } from './workbook/formulaSyntax';
+import { RangeIndex } from './workbook/rangeIndex';
+import { runInTurns, runThrough, type Steps } from './workbook/steps';
+import { pxToColumnWidth } from './workbook/units';
+import { fittingName } from './workbook/writeWorkbook';
 
 type Op =
   | { t: 'cell'; rowId: number; columnId: string; before: unknown; after: unknown }
@@ -40,17 +30,22 @@ type Op =
   | { t: 'merges'; before: IMergedCell[]; after: IMergedCell[] }
   | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
   | { t: 'validations'; before: IDataValidationRule<SheetRow>[]; after: IDataValidationRule<SheetRow>[] }
-  | { t: 'outputs'; before: OutputSnapshot; after: OutputSnapshot }
+  | ResultChanges
   | { t: 'structure'; before: DocumentSnapshot; after: DocumentSnapshot };
 
-interface OutputSnapshot {
-  formulaResults: Map<string, unknown>;
-  outputResults: Map<string, unknown>;
-  spillRanges: ISpillRange[];
+/** What an edit did to formula results. The grid adds to it as it recalculates. */
+interface ResultChanges {
+  t: 'results';
+  /** By cellKey. Undefined where there was no result. */
+  cells: Map<string, { before: unknown; after: unknown }>;
+  before: ISpillRange[];
+  after: ISpillRange[];
 }
 
+interface HistoryEntry { sheetName: string; op: Op }
+
 interface DocumentSnapshot {
-  workbook: ExcelJS.Workbook | undefined;
+  workbook: Workbook;
   sheets: Map<string, MutableSheetState>;
   extents: Map<string, { rowCount: number; columnCount: number }>;
 }
@@ -75,110 +70,135 @@ export interface XlsxSheetState {
   readonly columnWidths: Readonly<Record<string, number>>;
   /** Current row heights in points by row id (explicit ones only). */
   readonly rowHeights: ReadonlyMap<number, number>;
-  /** Latest formula results reported by the grid's engine, by cellKey. */
+  /**
+   * Latest results of formulas, and the values they spilled into other cells,
+   * by cellKey. Null where a formula no longer spills.
+   */
   readonly formulaResults: ReadonlyMap<string, unknown>;
   /** The grid's columns, rebuilt after structural edits. */
   readonly columns: IColumnDef<SheetRow>[];
 }
 
-/** Pre-mapped in a worker to keep large worksheet scans off the UI thread. */
-export interface PreparedXlsxSheet {
-  source: SheetGridData;
-  notes: ICellNote[];
-}
-
 interface MutableSheetState {
   name: string;
   source: SheetGridData;
+  /** Sheet rows above the first data row: 1 when the first row became the column names. */
+  offset: number;
   initialRows: SheetRow[];
+  /** A row's id is its place in here. */
   rows: SheetRow[];
-  initialStyles: Map<string, XlsxCellStyle>;
   styles: Map<string, XlsxCellStyle>;
-  initialMerges: IMergedCell[];
   merges: IMergedCell[];
   frozen: { rows: number; columns: number };
   freezeEdited: boolean;
-  initialDataValidations: IDataValidationRule<SheetRow>[];
   dataValidations: IDataValidationRule<SheetRow>[];
   initialNotes: ICellNote[];
   notes: ICellNote[];
-  initialWidths: Record<string, number>;
   columnWidths: Record<string, number>;
-  initialRowHeights: Map<number, number>;
   rowHeights: Map<number, number>;
   formulaResults: Map<string, unknown>;
-  /** Engine output by grid coordinates, including cells outside the loaded view. */
-  outputResults: Map<string, unknown>;
   spillRanges: ISpillRange[];
+  /** The last edit, for as long as results may still change because of it. */
+  lastEdit: ResultChanges | undefined;
   columns: IColumnDef<SheetRow>[];
   columnIndex: Map<string, number>;
 }
 
+let builtInFunctions: ReadonlyMap<string, unknown> | undefined;
+
 /**
- * Formula text the grid's engine can evaluate. Others (unknown functions,
- * missing sheets, references into a promoted header row) keep the file's
- * cached result in the grid and are exported unchanged.
+ * Formulas of a file that the grid's engine can evaluate. For the others
+ * (unknown functions or names, missing sheets) the grid shows the result the
+ * file has, and export leaves the result to Excel.
  */
-function engineCanEvaluate(
-  formula: { col: number; row: number; formula: string },
-  sheetNames: Set<string>,
-  functions: Map<string, unknown>,
-): boolean {
-  if (headerReferencingFormulas.has(formula)) return false;
+function engineCanEvaluate(formula: string, sheetNames: ReadonlySet<string>): boolean {
+  builtInFunctions ??= createBuiltInFunctions();
   try {
-    return tokenize(formula.formula.slice(1)).every((token) =>
-      (token.type !== 'FUNCTION' || functions.has(token.value.toUpperCase())) &&
-      (token.type !== 'SHEET_REF' || sheetNames.has(token.value)) &&
-      token.type !== 'IDENTIFIER',
-    );
+    return tokenize(formula.slice(1)).every(({ type, value }) =>
+      type === 'FUNCTION' ? builtInFunctions?.has(value.toUpperCase()) : type === 'SHEET_REF' ? sheetNames.has(value) : type !== 'IDENTIFIER');
   } catch {
     return false;
   }
 }
 
+const isBlank = (value: unknown) => value === '' || value === null || value === undefined;
+
 function sameValue(a: unknown, b: unknown): boolean {
   if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
-  if ((a === '' || a == null) && (b === '' || b == null)) return true;
-  return Object.is(a, b);
+  return Object.is(a, b) || (isBlank(a) && isBlank(b));
 }
 
-function isFormulaText(v: unknown): v is string {
-  return typeof v === 'string' && v.length > 1 && v.startsWith('=');
+const boxOf = ({ anchorCol, anchorRow, endCol, endRow }: ISpillRange): Box => ({ top: anchorRow, left: anchorCol, bottom: endRow, right: endCol });
+const covers = (range: ISpillRange, col: number, row: number) => contains(boxOf(range), row, col);
+const isAnchor = (range: ISpillRange, col: number, row: number) => range.anchorCol === col && range.anchorRow === row;
+const keyAt = (col: number, row: number) => cellKey(row, indexToColumnLetter(col));
+const placeOf = (key: string): { row: number; col: number } => {
+  const split = key.indexOf(':');
+  return { row: Number(key.slice(0, split)), col: columnLetterToIndex(key.slice(split + 1)) };
+};
+
+/** The lists are replaced, never changed, so one index does for as long as a list is used. */
+const spillIndexes = new WeakMap<readonly ISpillRange[], RangeIndex<ISpillRange>>();
+/** The array that fills a cell, which can be the cell with its formula. */
+function spillAt(ranges: readonly ISpillRange[] | undefined, col: number, row: number): ISpillRange | undefined {
+  if (!ranges?.length) return undefined;
+  let index = spillIndexes.get(ranges);
+  if (!index) spillIndexes.set(ranges, index = new RangeIndex(boxOf, ranges));
+  return index.at(row, col);
+}
+/** The array whose formula is in a cell. */
+function spillFrom(ranges: readonly ISpillRange[] | undefined, col: number, row: number): ISpillRange | undefined {
+  const spill = spillAt(ranges, col, row);
+  return spill && isAnchor(spill, col, row) ? spill : undefined;
 }
 
-function toCellValue(v: unknown): ExcelJS.CellValue {
-  if (v === null || v === undefined || v === '') return null;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'boolean' || typeof v === 'string') return v;
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
-  return String(v);
+type Box = Range;
+const overlaps = (a: Box, b: Box) => a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+
+/** The places in a range, row by row. */
+function cellsOf(range: Range | undefined): Array<{ row: number; col: number }> {
+  const places: Array<{ row: number; col: number }> = [];
+  if (range) for (let row = range.top; row <= range.bottom; row++) for (let col = range.left; col <= range.right; col++) places.push({ row, col });
+  return places;
 }
 
-function resultValue(v: unknown): ExcelJS.CellValue | undefined {
-  if (v === undefined) return undefined;
-  if (v && typeof v === 'object' && !(v instanceof Date)) {
-    // FormulaError → Excel error result.
-    const type = (v as { type?: unknown }).type;
-    return typeof type === 'string' && type.startsWith('#') ? { error: type } as ExcelJS.CellErrorValue : undefined;
-  }
-  return toCellValue(v) ?? undefined;
+function setOrDelete(map: Map<string, unknown>, key: string, value: unknown): void {
+  if (value === undefined) map.delete(key);
+  else map.set(key, value);
+}
+
+function copyState(state: MutableSheetState): MutableSheetState {
+  return { ...state, rows: state.rows.slice(), styles: new Map(state.styles), formulaResults: new Map(state.formulaResults), lastEdit: undefined };
+}
+
+/** By sheet name, for which case doesn't matter in Excel. */
+class SheetMap<T> extends Map<string, T> {
+  override get(name: string): T | undefined { return super.get(name.toLowerCase()); }
+  override has(name: string): boolean { return super.has(name.toLowerCase()); }
+  override set(name: string, value: T): this { return super.set(name.toLowerCase(), value); }
 }
 
 export class XlsxWorkbookDocument {
-  readonly workbook: ExcelJS.Workbook;
+  /** The workbook as it was opened. */
+  readonly workbook: Workbook;
   readonly options: SheetToGridDataOptions;
-  private readonly sheets = new Map<string, MutableSheetState>();
+  /** The workbook with rows and columns inserted and deleted. Other edits are in the sheet states until export. */
+  private current: Workbook;
+  private readonly sheets = new SheetMap<MutableSheetState>();
+  /** What is wrong with sheets that can't be read. */
+  private readonly unreadable = new SheetMap<unknown>();
   private readonly listeners = new Set<() => void>();
   private versionValue = 0;
   private accessors: Record<string, IGridDataAccessor> | null = null;
-  private editedWorkbook: ExcelJS.Workbook | undefined;
-  private extents = new Map<string, { rowCount: number; columnCount: number }>();
-  private readonly history = new UndoRedoStack<{ sheetName: string; op: Op }>(100);
+  private readonly localAccessors = new SheetMap<IGridDataAccessor>();
+  private extents = new SheetMap<{ rowCount: number; columnCount: number }>();
+  private readonly history = new UndoRedoStack<HistoryEntry>(100);
   private batchOpen = false;
   private batchToken = 0;
 
-  constructor(workbook: ExcelJS.Workbook, options: SheetToGridDataOptions = {}, private preparedSheets?: Map<string, PreparedXlsxSheet>) {
+  constructor(workbook: Workbook, options: SheetToGridDataOptions = {}) {
     this.workbook = workbook;
+    this.current = workbook;
     this.options = options;
   }
 
@@ -186,9 +206,10 @@ export class XlsxWorkbookDocument {
   get version(): number {
     return this.versionValue;
   }
+  getVersion = (): number => this.versionValue;
 
   get sheetNames(): string[] {
-    return this.workbook.worksheets.map((w) => w.name);
+    return this.workbook.worksheets.map((sheet) => sheet.name);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -196,121 +217,128 @@ export class XlsxWorkbookDocument {
     return () => { this.listeners.delete(listener); };
   };
 
-  getVersion = (): number => this.versionValue;
-
   private emit(): void {
     this.versionValue++;
-    for (const l of [...this.listeners]) l();
+    for (const listener of [...this.listeners]) listener();
   }
 
-  /** The sheet's grid state, mapped on first access. */
+  /** The sheet's grid state, read and mapped on first access. */
   sheet(name: string): XlsxSheetState | undefined {
     return this.state(name);
   }
 
-  /** Current sheet metadata, including structural changes; the input workbook stays untouched. */
-  worksheet(name: string): ExcelJS.Worksheet | undefined {
-    return (this.editedWorkbook ?? this.workbook).getWorksheet(name);
+  /** Whether the sheet has been read, so that {@link sheet} has it at once. */
+  isLoaded(name: string): boolean {
+    return this.sheets.has(name);
   }
 
-  private state(name: string, mappedSource?: SheetGridData): MutableSheetState | undefined {
-    const existing = this.sheets.get(name);
-    if (existing) return existing;
+  /** The same, without holding up the page while a large sheet is read. */
+  async loadSheet(name: string, signal?: AbortSignal): Promise<XlsxSheetState | undefined> {
     const worksheet = this.worksheet(name);
     if (!worksheet) return undefined;
-    const prepared = this.preparedSheets?.get(name);
-    const source = mappedSource ?? prepared?.source ?? sheetToGridData(worksheet, this.options, this.extents.get(name));
-    this.preparedSheets?.delete(name);
-    const sheetNames = new Set(this.sheetNames);
-    const functions = createBuiltInFunctions();
-    // Engine-evaluable formulas live in the rows as formula text, which the
-    // grid's engine follows (formulas + host-owned undo). The rest keep their
-    // cached result in the row; export leaves those cells untouched.
-    const rows = source.rows.slice();
-    const formulaResults = new Map<string, unknown>();
-    const outputResults = new Map<string, unknown>();
-    for (const f of source.initialFormulas) {
-      const column = source.columns[f.col];
-      const row = rows[f.row];
-      if (!column || !row) continue;
-      const cached = row[column.columnId];
-      if (cached !== undefined && !engineCanEvaluate(f, sheetNames, functions)) continue;
-      if (cached !== undefined) {
-        formulaResults.set(cellKey(row.__rowIdx, column.columnId), cached);
-        outputResults.set(`${f.col},${f.row}`, cached);
-      }
-      if (row === source.rows[f.row]) rows[f.row] = { ...row };
-      (rows[f.row] as SheetRow)[column.columnId] = f.formula;
+    if (!this.sheets.has(name)) {
+      await worksheet.load(signal).catch((error) => {
+        if (!signal?.aborted) this.unreadable.set(name, error);
+        throw error;
+      });
+      const state = await runInTurns(this.opening(worksheet), signal);
+      // Something may have opened it, or changed the workbook, in the meantime.
+      if (!this.sheets.has(name) && this.worksheet(name) === worksheet) this.sheets.set(name, state);
     }
-    // Array children are caches, not independent input cells. Keep caches
-    // separately so the engine can spill into their empty source cells.
-    for (const range of source.arrayRanges ?? []) {
-      const anchor = rows[range.anchorRow];
-      const anchorColumn = source.columns[range.anchorCol];
-      if (!anchor || !anchorColumn || !isFormulaText(anchor[anchorColumn.columnId])) continue;
-      for (let r = range.anchorRow; r <= Math.min(range.endRow, rows.length - 1); r++) {
-        for (let c = range.anchorCol; c <= Math.min(range.endCol, source.columns.length - 1); c++) {
-          if (r === range.anchorRow && c === range.anchorCol) continue;
-          const row = rows[r], column = source.columns[c];
-          const cached = normalizeCellValue(worksheet.findRow(r + 1 + (source.formatting.headerPromoted ? 1 : 0))?.findCell(c + 1)?.value);
-          outputResults.set(`${c},${r}`, cached);
-          if (!row || !column) continue;
-          formulaResults.set(cellKey(row.__rowIdx, column.columnId), row[column.columnId]);
-          if (row === source.rows[r]) rows[r] = { ...row };
-          (rows[r] as SheetRow)[column.columnId] = '';
+    return this.state(name);
+  }
+
+  /** The sheet itself, for what isn't in the grid state. Rows and columns are where the grid has them. */
+  worksheet(name: string): Worksheet | undefined {
+    return this.current.getWorksheet(name);
+  }
+
+  private state(name: string): MutableSheetState | undefined {
+    const worksheet = this.sheets.has(name) ? undefined : this.worksheet(name);
+    if (worksheet) {
+      this.read(worksheet);
+      this.sheets.set(name, runThrough(this.opening(worksheet)));
+    }
+    return this.sheets.get(name);
+  }
+
+  /** Read a sheet. When it is damaged, that takes time only once. */
+  private read(worksheet: Worksheet): void {
+    if (worksheet.opened) return;
+    const { name } = worksheet;
+    if (this.unreadable.has(name)) throw this.unreadable.get(name);
+    try {
+      void worksheet.content;
+    } catch (error) {
+      this.unreadable.set(name, error);
+      throw error;
+    }
+  }
+
+  private *opening(worksheet: Worksheet, mapped?: SheetGridData): Steps<MutableSheetState> {
+    const { name } = worksheet;
+    const source = mapped ?? (yield* mapSheet(worksheet, this.options, this.extents.get(name)));
+    const { columns, formatting, dataValidations, arrayRanges = [] } = source;
+    const offset = formatting.headerPromoted ? 1 : 0;
+    const sheetNames = new Set(this.sheetNames);
+    // Formulas the grid's engine can evaluate live in the rows as formula text,
+    // which the engine follows. The rest keep their cached result in the row;
+    // export leaves those cells untouched.
+    const rows = source.rows.slice();
+    const own = (r: number) => (rows[r] === source.rows[r] ? (rows[r] = { ...rows[r] as SheetRow }) : rows[r] as SheetRow);
+    const formulaResults = new Map<string, unknown>();
+    for (const [i, formula] of source.initialFormulas.entries()) {
+      if (i % 500 === 0) yield;
+      const columnId = columns[formula.col]?.columnId;
+      if (columnId === undefined || !rows[formula.row]) continue;
+      const cached = rows[formula.row]?.[columnId];
+      if (cached !== undefined && (formula.readsHeader || !engineCanEvaluate(formula.formula, sheetNames))) continue;
+      if (cached !== undefined) formulaResults.set(cellKey(formula.row, columnId), cached);
+      own(formula.row)[columnId] = formula.formula;
+    }
+    // Cells an array formula fills hold results, not input. They are emptied
+    // so that the engine can spill into them.
+    for (const [i, range] of arrayRanges.entries()) {
+      if (i % 500 === 0) yield;
+      const anchorId = columns[range.anchorCol]?.columnId;
+      if (anchorId === undefined || !isFormulaText(rows[range.anchorRow]?.[anchorId])) continue;
+      // A range can be far larger than what the file has cells for.
+      for (const row of worksheet.content.rows.within(range.anchorRow + 1 + offset, range.endRow + 1 + offset)) {
+        const r = row.number - 1 - offset;
+        for (let c = range.anchorCol, end = Math.min(range.endCol, row.cells.length - 1); c <= end; c++) {
+          if (!row.cells[c] || isAnchor(range, c, r)) continue;
+          const columnId = indexToColumnLetter(c);
+          formulaResults.set(cellKey(r, columnId), gridValue(row.cells[c]?.stored));
+          if (rows[r] && columns[c]) own(r)[columnId] = '';
         }
       }
-      // Read existing caches beyond the view sparsely. The logical array
-      // extent can be much larger than either the loaded grid or file data.
-      if (range.endRow >= rows.length || range.endCol >= source.columns.length) {
-        const offset = source.formatting.headerPromoted ? 1 : 0;
-        worksheet.eachRow({ includeEmpty: false }, (row, sheetRow) => {
-          const r = sheetRow - 1 - offset;
-          if (r < range.anchorRow || r > range.endRow) return;
-          row.eachCell({ includeEmpty: false }, (cell, sheetCol) => {
-            const c = sheetCol - 1;
-            if (c < range.anchorCol || c > range.endCol || (r < rows.length && c < source.columns.length)) return;
-            outputResults.set(`${c},${r}`, normalizeCellValue(cell.value));
-          });
-        });
-      }
     }
-    const notes = prepared?.notes ?? readSheetNotes(worksheet, source);
-    // Mapping (including the worker-prepared path) already translated rule
-    // ranges and formula anchors into the grid's header-relative coordinates.
-    const dataValidations = source.dataValidations;
-    const state: MutableSheetState = {
-      name,
-      source,
+    const notes = readSheetNotes(worksheet, source);
+    return {
+      name, source, offset, rows, formulaResults, columns, dataValidations, notes,
       initialRows: rows,
-      rows,
-      initialStyles: source.formatting.styles,
-      styles: new Map(source.formatting.styles),
-      initialMerges: source.formatting.merges,
-      merges: source.formatting.merges,
-      frozen: source.formatting.frozen,
-      freezeEdited: false,
-      initialDataValidations: dataValidations, dataValidations,
       initialNotes: notes,
-      notes,
-      initialWidths: source.formatting.columnWidths,
-      columnWidths: { ...source.formatting.columnWidths },
-      initialRowHeights: source.formatting.rowHeights,
-      rowHeights: new Map(source.formatting.rowHeights),
-      formulaResults,
-      outputResults,
-      spillRanges: source.arrayRanges ?? [],
-      columns: source.columns.map(column => ({ ...column, cellEditor: undefined, cellEditorParams: undefined })),
-      columnIndex: new Map(source.columns.map((c, i) => [c.columnId, i])),
+      styles: new Map(formatting.styles),
+      merges: formatting.merges,
+      frozen: formatting.frozen,
+      freezeEdited: false,
+      columnWidths: { ...formatting.columnWidths },
+      rowHeights: new Map(formatting.rowHeights),
+      spillRanges: arrayRanges,
+      lastEdit: undefined,
+      columnIndex: new Map(columns.map((column, i) => [column.columnId, i])),
     };
-    this.sheets.set(name, state);
-    return state;
   }
 
   // ---- Edits ------------------------------------------------------------------
 
+  private closeBatch(): void {
+    if (!this.batchOpen) return;
+    this.batchOpen = false;
+    this.history.endBatch();
+  }
+
   private record(state: MutableSheetState, ops: Op[]): void {
-    if (ops.length === 0) return;
     // Edits arriving in the same task (a paste, a fill) are one undo step.
     if (!this.batchOpen) {
       this.batchOpen = true;
@@ -318,8 +346,7 @@ export class XlsxWorkbookDocument {
       const token = ++this.batchToken;
       queueMicrotask(() => {
         if (!this.batchOpen || this.batchToken !== token) return;
-        this.batchOpen = false;
-        this.history.endBatch();
+        this.closeBatch();
         this.emit();
       });
     }
@@ -327,88 +354,84 @@ export class XlsxWorkbookDocument {
   }
 
   private rowIndexOf(state: MutableSheetState, rowId: RowId): number {
-    const id = Number(rowId);
-    const direct = state.rows[id];
-    if (direct && direct.__rowIdx === id) return id;
-    return state.rows.findIndex((r) => r.__rowIdx === id);
+    const index = Number(rowId);
+    return state.rows[index] ? index : -1;
   }
 
+  /** Expects `state.rows` to be an array the grid hasn't seen: it compares the rows of two renders. */
   private applyOp(state: MutableSheetState, op: Op, direction: 'after' | 'before'): void {
-    if (op.t === 'structure') {
-      this.preparedSheets?.clear();
-      const snapshot = op[direction];
-      this.editedWorkbook = snapshot.workbook;
-      this.extents = new Map(snapshot.extents);
-      this.sheets.clear();
-      for (const [name, sheet] of snapshot.sheets) this.sheets.set(name, this.copyState(sheet));
-    } else if (op.t === 'outputs') {
-      const cache = op[direction];
-      state.formulaResults = new Map(cache.formulaResults);
-      state.outputResults = new Map(cache.outputResults);
-      state.spillRanges = cache.spillRanges.slice();
-    } else if (op.t === 'cell') {
-      const index = this.rowIndexOf(state, op.rowId);
-      const row = state.rows[index];
-      if (!row) return;
-      if (state.rows === state.initialRows) state.rows = state.rows.slice();
-      state.rows[index] = { ...row, [op.columnId]: op[direction] };
-    } else if (op.t === 'style') {
-      const style = op[direction];
-      if (style) state.styles.set(op.key, style);
-      else state.styles.delete(op.key);
-      this.touchRow(state, Number(op.key.slice(0, op.key.indexOf(':'))));
-    } else if (op.t === 'validations') {
-      state.dataValidations = op[direction];
-    } else if (op.t === 'notes') {
-      state.notes = op[direction];
-    } else {
-      state.merges = op[direction];
+    switch (op.t) {
+      case 'cell': {
+        const row = state.rows[op.rowId];
+        if (row) state.rows[op.rowId] = { ...row, [op.columnId]: op[direction] };
+        break;
+      }
+      case 'style': {
+        const style = op[direction];
+        if (style) state.styles.set(op.key, style);
+        else state.styles.delete(op.key);
+        // The grid draws a row again when it is a new object.
+        const { row: index } = placeOf(op.key);
+        const row = state.rows[index];
+        if (row) state.rows[index] = { ...row };
+        break;
+      }
+      case 'results':
+        for (const [key, change] of op.cells) setOrDelete(state.formulaResults, key, change[direction]);
+        state.spillRanges = op[direction];
+        break;
+      case 'merges': state.merges = op[direction]; break;
+      case 'notes': state.notes = op[direction]; break;
+      case 'validations': state.dataValidations = op[direction]; break;
+      case 'structure': {
+        const { workbook, sheets, extents } = op[direction];
+        this.current = workbook;
+        this.extents = new SheetMap(extents);
+        this.sheets.clear();
+        for (const [name, sheet] of sheets) this.sheets.set(name, copyState(sheet));
+      }
     }
-  }
-
-  /** Give a row a new identity so the grid re-renders it (rows are memoized by identity). */
-  private touchRow(state: MutableSheetState, rowId: number): void {
-    const index = this.rowIndexOf(state, rowId);
-    const row = state.rows[index];
-    if (!row) return;
-    if (state.rows === state.initialRows) state.rows = state.rows.slice();
-    state.rows[index] = { ...row };
   }
 
   private commit(state: MutableSheetState, ops: Op[]): void {
     if (ops.length === 0) return;
-    // The formula hook compares the previous render's row identities. Keep
-    // that snapshot intact while applying edits, including subsequent edits.
     state.rows = state.rows.slice();
-    const before = this.copyOutputs(state);
-    for (const op of ops) {
-      this.applyOp(state, op, 'after');
-      if (op.t === 'cell') this.invalidateOutput(state, op.rowId, op.columnId);
+    for (const op of ops) this.applyOp(state, op, 'after');
+    const edited = ops.filter((op): op is Op & { t: 'cell' } => op.t === 'cell');
+    if (edited.length) {
+      const changes: ResultChanges = { t: 'results', cells: new Map(), before: state.spillRanges, after: state.spillRanges };
+      state.lastEdit = changes;
+      for (const { rowId, columnId } of edited) this.forgetResult(state, rowId, columnId);
+      ops.push(changes);
     }
-    if (ops.some(op => op.t === 'cell')) ops.push({ t: 'outputs', before, after: this.copyOutputs(state) });
     this.record(state, ops);
     this.emit();
   }
 
-  private copyOutputs(state: MutableSheetState): OutputSnapshot {
-    return { formulaResults: new Map(state.formulaResults), outputResults: new Map(state.outputResults), spillRanges: state.spillRanges.slice() };
+  private setResult(state: MutableSheetState, key: string, value: unknown): void {
+    const changes = state.lastEdit?.cells;
+    const known = changes?.get(key);
+    if (known) known.after = value;
+    else changes?.set(key, { before: state.formulaResults.get(key), after: value });
+    setOrDelete(state.formulaResults, key, value);
+  }
+  private setSpills(state: MutableSheetState, ranges: ISpillRange[]): void {
+    state.spillRanges = ranges;
+    if (state.lastEdit) state.lastEdit.after = ranges;
   }
 
-  private invalidateOutput(state: MutableSheetState, rowId: number, columnId: string): void {
-    const row = this.rowIndexOf(state, rowId), col = state.columnIndex.get(columnId);
-    if (col === undefined) return;
-    state.formulaResults.delete(cellKey(rowId, columnId));
-    state.outputResults.delete(`${col},${row}`);
-    state.spillRanges = state.spillRanges.filter(range => {
-      if (range.anchorCol !== col || range.anchorRow !== row) return true;
-      // Null tombstones clear the former spill's children on export, including
-      // children outside the loaded view. The anchor itself keeps the edit.
-      for (const key of state.outputResults.keys()) {
-        const [c = -1, r = -1] = key.split(',').map(Number);
-        if (c >= range.anchorCol && c <= range.endCol && r >= range.anchorRow && r <= range.endRow) state.outputResults.set(key, null);
-      }
-      return false;
-    });
+  /** A cell was overwritten: what its formula came to is gone, wherever it went. */
+  private forgetResult(state: MutableSheetState, row: number, columnId: string): void {
+    const col = state.columnIndex.get(columnId) ?? -1;
+    this.setResult(state, cellKey(row, columnId), undefined);
+    const spill = spillFrom(state.spillRanges, col, row);
+    if (!spill) return;
+    // Null, so that export empties the cells it had filled, in and outside the loaded part of the sheet.
+    for (const key of [...state.formulaResults.keys()]) {
+      const at = placeOf(key);
+      if (covers(spill, at.col, at.row)) this.setResult(state, key, null);
+    }
+    this.setSpills(state, state.spillRanges.filter((range) => range !== spill));
   }
 
   /** Write cell values (the grid's onCellValueChanged lands here). Formula text starts with "=". */
@@ -475,15 +498,24 @@ export class XlsxWorkbookDocument {
     this.commit(state, ops);
   }
 
-  /** Bounding box of a selection in sheet order (rows by data position, columns by column order). */
-  private bounds(state: MutableSheetState, selection: XlsxSelection) {
-    const rows = selection.rowIds.map((id) => this.rowIndexOf(state, id)).filter((i) => i >= 0);
-    const cols = selection.columnIds.map((id) => state.columnIndex.get(id) ?? -1).filter((i) => i >= 0);
-    if (!rows.length || !cols.length) return null;
-    return { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) };
+  /** Bounding box of a selection. */
+  private bounds(state: MutableSheetState, { rowIds, columnIds }: XlsxSelection): Box | undefined {
+    // One at a time: a whole column can be a million rows, too many for Math.min(...rows).
+    const span = (indexes: Iterable<number>) => {
+      let [first, last] = [Number.POSITIVE_INFINITY, -1];
+      for (const index of indexes) {
+        if (index < 0) continue;
+        if (index < first) first = index;
+        if (index > last) last = index;
+      }
+      return { first, last };
+    };
+    const rows = span(rowIds.map((id) => this.rowIndexOf(state, id)));
+    const columns = span(columnIds.map((id) => state.columnIndex.get(id) ?? -1));
+    return rows.last < 0 || columns.last < 0 ? undefined : { top: rows.first, bottom: rows.last, left: columns.first, right: columns.last };
   }
 
-  private mergeBounds(state: MutableSheetState, m: IMergedCell) {
+  private mergeBounds(state: MutableSheetState, m: IMergedCell): Box {
     const top = this.rowIndexOf(state, m.rowId);
     const left = state.columnIndex.get(m.columnId) ?? -1;
     return { top, left, bottom: top + (m.rowSpan ?? 1) - 1, right: left + (m.colSpan ?? 1) - 1 };
@@ -497,10 +529,6 @@ export class XlsxWorkbookDocument {
     const state = this.state(sheetName);
     const box = state && this.bounds(state, selection);
     if (!state || !box || (box.top === box.bottom && box.left === box.right)) return;
-    const intersects = (m: IMergedCell) => {
-      const b = this.mergeBounds(state, m);
-      return b.left <= box.right && b.right >= box.left && b.top <= box.bottom && b.bottom >= box.top;
-    };
     const anchorRow = state.rows[box.top] as SheetRow;
     const anchorCol = state.columns[box.left] as IColumnDef<SheetRow>;
     const merge: IMergedCell = {
@@ -509,14 +537,14 @@ export class XlsxWorkbookDocument {
       ...(box.bottom > box.top ? { rowSpan: box.bottom - box.top + 1 } : {}),
       ...(box.right > box.left ? { colSpan: box.right - box.left + 1 } : {}),
     };
-    const ops: Op[] = [{ t: 'merges', before: state.merges, after: [...state.merges.filter((m) => !intersects(m)), merge] }];
+    const ops: Op[] = [{ t: 'merges', before: state.merges, after: [...state.merges.filter((m) => !overlaps(this.mergeBounds(state, m), box)), merge] }];
     for (let r = box.top; r <= box.bottom; r++) {
       const row = state.rows[r] as SheetRow;
       for (let c = box.left; c <= box.right; c++) {
         if (r === box.top && c === box.left) continue;
         const columnId = (state.columns[c] as IColumnDef<SheetRow>).columnId;
         const before = row[columnId];
-        if (before !== '' && before != null) ops.push({ t: 'cell', rowId: row.__rowIdx, columnId, before, after: '' });
+        if (!isBlank(before)) ops.push({ t: 'cell', rowId: row.__rowIdx, columnId, before, after: '' });
       }
     }
     this.commit(state, ops);
@@ -527,10 +555,7 @@ export class XlsxWorkbookDocument {
     const state = this.state(sheetName);
     const box = state && this.bounds(state, selection);
     if (!state || !box) return;
-    const kept = state.merges.filter((m) => {
-      const b = this.mergeBounds(state, m);
-      return !(b.left <= box.right && b.right >= box.left && b.top <= box.bottom && b.bottom >= box.top);
-    });
+    const kept = state.merges.filter((m) => !overlaps(this.mergeBounds(state, m), box));
     if (kept.length === state.merges.length) return;
     this.commit(state, [{ t: 'merges', before: state.merges, after: kept }]);
   }
@@ -560,7 +585,7 @@ export class XlsxWorkbookDocument {
       const state = this.state(sheetName);
       const length = (axis === 'row' ? state?.rows.length : state?.columns.length) ?? 0;
       if (indexes.some((i) => !Number.isInteger(i) || i < 0 || i >= length)) throw new RangeError('Structure edit is outside the loaded sheet');
-      if (this.batchOpen) { this.batchOpen = false; this.history.endBatch(); }
+      this.closeBatch();
       this.history.beginBatch();
       try {
         for (let i = 0; i < indexes.length;) {
@@ -588,60 +613,46 @@ export class XlsxWorkbookDocument {
     this.deleteStructure(sheetName, 'col', index, count);
   }
 
-  private copyState(state: MutableSheetState): MutableSheetState {
-    return { ...state, rows: state.rows.slice(), styles: new Map(state.styles), formulaResults: new Map(state.formulaResults), outputResults: new Map(state.outputResults) };
-  }
-
   private snapshot(): DocumentSnapshot {
     return {
-      workbook: this.editedWorkbook,
-      sheets: new Map([...this.sheets].map(([name, state]) => [name, this.copyState(state)])),
+      workbook: this.current,
+      sheets: new Map([...this.sheets].map(([name, state]) => [name, copyState(state)])),
       extents: new Map(this.extents),
     };
   }
 
   private changeStructure(sheetName: string, axis: StructureAxis, index: number, count: number): void {
     if (!Number.isInteger(index) || index < 0 || !Number.isInteger(count)) throw new RangeError('Structure edits require integer indexes and counts');
-    if (!count) return;
     const state = this.state(sheetName);
-    if (!state) return;
-    const length = axis === 'row' ? state.rows.length : state.columns.length;
+    if (!count || !state) return;
+    const { offset } = state;
+    const isRow = axis === 'row';
+    const length = isRow ? state.rows.length : state.columns.length;
     if (index > length || (count < 0 && index - count > length)) throw new RangeError('Structure edit is outside the loaded sheet');
-    const offset = state.source.formatting.headerPromoted ? 1 : 0;
-    const limit = axis === 'row' ? 1_048_576 - offset : 16_384;
-    const worksheet = this.worksheet(sheetName) as ExcelJS.Worksheet;
-    // columnCount only counts cells; property-only columns still move on insert.
-    const fileLength = axis === 'row' ? worksheet.rowCount - offset
-      : Math.max(worksheet.columnCount, worksheet.columns?.length ?? 0);
-    if (count > 0 && Math.max(length, fileLength) + count > limit) throw new RangeError('Structure edit exceeds Excel worksheet limits');
-    if (this.batchOpen) { this.batchOpen = false; this.history.endBatch(); }
+    const source = this.current.getWorksheet(sheetName) as Worksheet;
+    const inFile = isRow ? source.rowCount - offset : source.columnCount;
+    if (count > 0 && Math.max(length, inFile) + count > (isRow ? MAX_ROW - offset : MAX_COLUMN)) throw new RangeError('Structure edit exceeds Excel worksheet limits');
+
+    this.closeBatch();
     const before = this.snapshot();
-    const current = cloneWorkbook(this.editedWorkbook ?? this.workbook);
-    for (const sheet of this.sheets.values()) {
-      const ws = current.getWorksheet(sheet.name);
-      if (ws) this.writeSheet(sheet, ws);
-    }
-    const next = editWorkbookStructure(current, sheetName, axis, index + 1 + (axis === 'row' ? offset : 0), count);
-    this.editedWorkbook = next;
-    this.preparedSheets?.clear();
+    this.current = this.toWorkbook();
+    const worksheet = this.current.getWorksheet(sheetName) as Worksheet;
+    const at = index + 1 + (isRow ? offset : 0);
+    if (!isRow) count > 0 ? worksheet.insertColumns(at, count) : worksheet.deleteColumns(at, -count);
+    else if (count < 0) worksheet.deleteRows(at, -count);
+    else worksheet.insertRows(at, Array.from({ length: count }, () => []));
     this.extents.set(sheetName, {
-      rowCount: state.rows.length + offset + (axis === 'row' ? count : 0),
-      columnCount: state.columns.length + (axis === 'col' ? count : 0),
+      rowCount: state.rows.length + offset + (isRow ? count : 0),
+      columnCount: state.columns.length + (isRow ? 0 : count),
     });
-    const opened = [...this.sheets.values()];
-    this.sheets.clear();
-    for (const previous of opened) {
-      // Keep header interpretation stable when deleting the first data row or inserting a blank column.
-      const ws = next.getWorksheet(previous.name);
-      if (!ws) continue;
-      const source = sheetToGridData(ws, {
-        ...this.options, headerRow: previous.source.formatting.headerPromoted ? 'header' : 'none',
-      }, this.extents.get(previous.name));
-      if (previous.source.parseTruncated) source.parseTruncated = true;
-      this.state(previous.name, source);
+    // References to the sheet changed on the others too.
+    for (const { name, source: { formatting } } of [...this.sheets.values()]) {
+      const sheet = this.current.getWorksheet(name) as Worksheet;
+      // The first row stays the column names, or stays data, whatever it now looks like.
+      const mapped = sheetToGridData(sheet, { ...this.options, headerRow: formatting.headerPromoted ? 'header' : 'none' }, this.extents.get(name));
+      this.sheets.set(name, runThrough(this.opening(sheet, mapped)));
     }
-    const after = this.snapshot();
-    this.history.push([{ sheetName, op: { t: 'structure', before, after } }]);
+    this.history.push([{ sheetName, op: { t: 'structure', before, after: this.snapshot() } }]);
     this.emit();
   }
 
@@ -662,9 +673,9 @@ export class XlsxWorkbookDocument {
   /** Record a row resize from the grid (points). Not part of undo history, like column resizes. */
   setRowHeight(sheetName: string, rowId: RowId, points: number): void {
     const state = this.state(sheetName);
-    const id = Number(rowId);
-    if (!state || this.rowIndexOf(state, id) < 0) return;
-    state.rowHeights = new Map(state.rowHeights).set(id, Math.round(points * 100) / 100);
+    const index = state ? this.rowIndexOf(state, rowId) : -1;
+    if (!state || index < 0) return;
+    state.rowHeights = new Map(state.rowHeights).set(index, Math.round(points * 100) / 100);
     this.emit();
   }
 
@@ -673,8 +684,8 @@ export class XlsxWorkbookDocument {
     const state = this.state(sheetName);
     if (!state) return;
     const next = { rows: Math.max(0, Math.floor(rows)), columns: Math.max(0, Math.floor(columns)) };
-    // A header-only (or hidden-column-only) source pane can map to zero grid
-    // counts. An explicit unfreeze must still remove that source pane.
+    // The file may have frozen only the header, or hidden columns, which are
+    // none in the grid. Unfreezing must still take that away.
     state.freezeEdited = true;
     if (state.frozen.rows === next.rows && state.frozen.columns === next.columns) return;
     state.frozen = next;
@@ -682,25 +693,36 @@ export class XlsxWorkbookDocument {
   }
 
   /** Remember the engine's latest results so cross-sheet reads, styles and export can use them. */
-  recordFormulaResults(sheetName: string, result: IRecalcResult): void {
+  recordFormulaResults(sheetName: string, { updatedCells, spillRanges }: IRecalcResult): void {
     const state = this.sheets.get(sheetName);
     if (!state) return;
-    if (result.spillRanges) {
-      // Unsupported imported arrays retain their file caches and extents.
-      const updated = new Set(result.updatedCells.map(cell => `${cell.col},${cell.row}`));
-      const preserved = state.spillRanges.filter(range => {
-        const row = state.rows[range.anchorRow], column = state.columns[range.anchorCol];
-        return row && column && !isFormulaText(row[column.columnId]) && !updated.has(`${range.anchorCol},${range.anchorRow}`);
-      });
-      state.spillRanges = [...preserved, ...result.spillRanges];
+    for (const { col, row, newValue } of updatedCells) {
+      const key = keyAt(col, row);
+      // Null for a cell that an array has let go of, so that export empties it.
+      this.setResult(state, key, newValue === undefined && state.formulaResults.has(key) ? null : newValue);
     }
-    for (const cell of result.updatedCells) {
-      state.outputResults.set(`${cell.col},${cell.row}`, cell.newValue);
-      const row = state.rows[cell.row];
-      const column = state.columns[cell.col];
-      if (row && column) state.formulaResults.set(cellKey(row.__rowIdx, column.columnId), cell.newValue);
+    if (!spillRanges) return;
+    // Arrays the engine can't evaluate keep the extent and the results the file has.
+    const updated = new Set(updatedCells.map(({ col, row }) => keyAt(col, row)));
+    const kept = state.spillRanges.filter((range) => {
+      const value = state.rows[range.anchorRow]?.[indexToColumnLetter(range.anchorCol)];
+      return value !== undefined && !isFormulaText(value) && !updated.has(keyAt(range.anchorCol, range.anchorRow));
+    });
+    const before = state.spillRanges;
+    this.setSpills(state, [...kept, ...spillRanges]);
+    // The file's arrays may have been larger than the engine ever knew.
+    const shrunk = before.filter(({ anchorCol, anchorRow, endCol, endRow }) => {
+      const next = spillFrom(state.spillRanges, anchorCol, anchorRow);
+      return !next || next.endRow < endRow || next.endCol < endCol;
+    });
+    if (!shrunk.length) return;
+    for (const key of [...state.formulaResults.keys()]) {
+      const { col, row } = placeOf(key);
+      if (spillAt(shrunk, col, row) && !spillFrom(shrunk, col, row) && !spillAt(state.spillRanges, col, row)) this.setResult(state, key, null);
     }
   }
+
+  // ---- History ------------------------------------------------------------------
 
   canUndo(sheetName: string): boolean {
     return this.sheets.has(sheetName) && this.history.canUndo;
@@ -711,77 +733,62 @@ export class XlsxWorkbookDocument {
   }
 
   undo(sheetName: string): void {
-    const state = this.sheets.get(sheetName);
-    if (!state) return;
-    if (this.batchOpen) { this.batchOpen = false; this.history.endBatch(); }
-    const ops = this.history.undo();
-    if (!ops) return;
-    for (const entry of ops.slice().reverse()) {
-      const owner = this.sheets.get(entry.sheetName);
-      if (owner) { this.applyOp(owner, entry.op, 'before'); owner.rows = owner.rows.slice(); }
-    }
-    this.emit();
+    if (!this.sheets.has(sheetName)) return;
+    this.closeBatch();
+    this.replay(this.history.undo()?.slice().reverse(), 'before');
   }
 
   redo(sheetName: string): void {
-    const state = this.sheets.get(sheetName);
-    if (!state) return;
-    const ops = this.history.redo();
-    if (!ops) return;
-    for (const entry of ops) {
-      const owner = this.sheets.get(entry.sheetName);
-      if (owner) { this.applyOp(owner, entry.op, 'after'); owner.rows = owner.rows.slice(); }
+    if (this.sheets.has(sheetName)) this.replay(this.history.redo(), 'after');
+  }
+
+  private replay(entries: readonly HistoryEntry[] | null | undefined, direction: 'before' | 'after'): void {
+    if (!entries) return;
+    const copied = new Set<MutableSheetState>();
+    for (const { sheetName, op } of entries) {
+      const state = this.sheets.get(sheetName);
+      if (!state) continue;
+      if (!copied.has(state)) {
+        copied.add(state);
+        state.rows = state.rows.slice();
+        state.lastEdit = undefined;
+      }
+      this.applyOp(state, op, direction);
     }
     this.emit();
   }
 
-  private localAccessors = new Map<string, IGridDataAccessor>();
+  // ---- Reads for the formula engine -----------------------------------------------
 
   /** Raw local sheet access in grid coordinates, including unloaded cells. */
   formulaDataAccessor(sheetName: string): IGridDataAccessor {
-    const previous = this.localAccessors.get(sheetName);
-    if (previous) return previous;
+    const known = this.localAccessors.get(sheetName);
+    if (known) return known;
+    const state = () => this.sheets.get(sheetName);
+    const offset = () => state()?.offset ?? 0;
+    const stored = (col: number, row: number) => this.worksheet(sheetName)?.findCell(row + 1 + offset(), col + 1)?.stored;
+    // Cells an array formula of the file fills are its results, and not in its way.
+    const isFilled = (col: number, row: number) => {
+      const array = spillAt(state()?.source.arrayRanges, col, row);
+      return array !== undefined && !isAnchor(array, col, row);
+    };
+    const isLoaded = (col: number, row: number) => !!state()?.rows[row] && !!state()?.columns[col];
     const accessor: IGridDataAccessor = {
-      getCellValue: (col, row) => {
-        const state = this.sheets.get(sheetName);
-        const column = state?.columns[col], item = state?.rows[row];
-        if (item && column) return item[column.columnId];
-        // Imported array children are caches owned by their anchor, not obstructions.
-        if (state?.source.arrayRanges?.some(r => col >= r.anchorCol && col <= r.endCol && row >= r.anchorRow && row <= r.endRow && (col !== r.anchorCol || row !== r.anchorRow))) return '';
-        const offset = state?.source.formatting.headerPromoted ? 1 : 0;
-        const cell = this.worksheet(sheetName)?.findRow(row + 1 + offset)?.findCell(col + 1);
-        return normalizeCellValue(cell?.value);
-      },
-      isCellOccupied: (col, row) => {
-        const state = this.sheets.get(sheetName);
-        const value = accessor.getCellValue(col, row);
-        if (state?.rows[row] && state.columns[col]) return value !== '' && value != null;
-        if (state?.source.arrayRanges?.some(r => col >= r.anchorCol && col <= r.endCol && row >= r.anchorRow && row <= r.endRow && (col !== r.anchorCol || row !== r.anchorRow))) return false;
-        const offset = state?.source.formatting.headerPromoted ? 1 : 0;
-        const cell = this.worksheet(sheetName)?.findRow(row + 1 + offset)?.findCell(col + 1);
-        return cell?.type === ExcelJS.ValueType.Formula || (value !== '' && value != null);
-      },
+      getCellValue: (col, row) => isLoaded(col, row) ? state()?.rows[row]?.[indexToColumnLetter(col)] : isFilled(col, row) ? '' : gridValue(stored(col, row)),
+      isCellOccupied: (col, row) => isLoaded(col, row) ? !isBlank(accessor.getCellValue(col, row)) : !isFilled(col, row) && !isBlank(stored(col, row)),
       isCellMerged: (col, row) => {
-        const state = this.sheets.get(sheetName);
-        const offset = state?.source.formatting.headerPromoted ? 1 : 0;
-        if (state?.merges !== state?.initialMerges && state) {
-          const contains = (merge: IMergedCell) => {
-            const b = this.mergeBounds(state, merge);
-            return col >= b.left && col <= b.right && row >= b.top && row <= b.bottom;
-          };
-          if (state.merges.some(contains)) return true;
-          if (state.initialMerges.some(contains)) return false;
-        }
-        return !!this.worksheet(sheetName)?.findRow(row + 1 + offset)?.findCell(col + 1)?.isMerged;
+        const current = state();
+        const block = this.worksheet(sheetName)?.content.merges.at(row + 1 + offset(), col + 1);
+        // One that starts in the header row isn't among the grid's own.
+        if (!current || !isLoaded(col, row) || current.merges === current.source.formatting.merges || (block && block.top <= offset())) return block !== undefined;
+        return current.merges.some((merge) => overlaps(this.mergeBounds(current, merge), { top: row, bottom: row, left: col, right: col }));
       },
-      getRowCount: () => (this.worksheet(sheetName)?.rowCount ?? 0) - (this.sheets.get(sheetName)?.source.formatting.headerPromoted ? 1 : 0),
+      getRowCount: () => (this.worksheet(sheetName)?.rowCount ?? 0) - offset(),
       getColumnCount: () => this.worksheet(sheetName)?.columnCount ?? 0,
     };
     this.localAccessors.set(sheetName, accessor);
     return accessor;
   }
-
-  // ---- Cross-sheet reads -------------------------------------------------------
 
   /**
    * Formula-engine accessors for every sheet, reading the current grid state
@@ -790,290 +797,213 @@ export class XlsxWorkbookDocument {
   sheetAccessors(): Record<string, IGridDataAccessor> {
     if (this.accessors) return this.accessors;
     const accessors: Record<string, IGridDataAccessor> = Object.create(null);
-    for (const worksheet of this.workbook.worksheets) {
-      const name = worksheet.name;
-      accessors[name] = {
-        getCellValue: (col, row) => {
-          const state = this.sheets.get(name);
-          const offset = state?.source.formatting.headerPromoted ? 1 : 0;
-          const dataRow = state ? state.rows[row - offset] : undefined;
-          const column = state?.columns[col];
-          const outputKey = `${col},${row - offset}`;
-          const spilled = state?.spillRanges.some(r => col >= r.anchorCol && col <= r.endCol && row - offset >= r.anchorRow && row - offset <= r.endRow);
-          if (state && spilled && state.outputResults.has(outputKey)) return state.outputResults.get(outputKey);
-          if (state && dataRow && column) {
-            const v = dataRow[column.columnId];
-            const key = cellKey(dataRow.__rowIdx, column.columnId);
-            if (!isFormulaText(v) && !spilled) return v;
-            if (state.formulaResults.has(key)) return state.formulaResults.get(key);
-          }
-          return normalizeCellValue(this.worksheet(name)?.findRow(row + 1)?.findCell(col + 1)?.value);
-        },
-        getSpillRange: (col, row) => {
-          const state = this.sheets.get(name);
-          if (state) {
-            const offset = state.source.formatting.headerPromoted ? 1 : 0;
-            const spill = state.spillRanges.find(r => r.anchorCol === col && r.anchorRow === row - offset);
-            return spill && { ...spill, anchorRow: spill.anchorRow + offset, endRow: spill.endRow + offset };
-          }
-          const value = this.worksheet(name)?.findRow(row + 1)?.findCell(col + 1)?.value;
-          const range = value && typeof value === 'object' && 'formula' in value && 'shareType' in value && value.shareType === 'array' && 'ref' in value && typeof value.ref === 'string' ? parseRange(value.ref) : undefined;
-          return range ? { anchorCol: range.start.col, anchorRow: range.start.row, endCol: range.end.col, endRow: range.end.row } : undefined;
-        },
-        getRowCount: () => {
-          const state = this.sheets.get(name);
-          return Math.max((this.worksheet(name)?.rowCount ?? 0), ...(state?.spillRanges.map(r => r.endRow + 1 + (state.source.formatting.headerPromoted ? 1 : 0)) ?? []));
-        },
-        getColumnCount: () => Math.max((this.worksheet(name)?.columnCount ?? 0), ...(this.sheets.get(name)?.spillRanges.map(r => r.endCol + 1) ?? [])),
-      };
-    }
+    for (const name of this.sheetNames) accessors[name] = this.sheetAccessor(name);
     this.accessors = accessors;
     return accessors;
+  }
+
+  private sheetAccessor(name: string): IGridDataAccessor {
+    const worksheet = () => {
+      const sheet = this.worksheet(name);
+      try {
+        if (sheet) this.read(sheet);
+      } catch {
+        throw new FormulaError('#REF!', `The sheet ${name} is damaged`);
+      }
+      return sheet;
+    };
+    const stored = (col: number, row: number) => worksheet()?.findCell(row + 1, col + 1)?.stored;
+    const spillEnd = (end: 'endRow' | 'endCol') => this.sheets.get(name)?.spillRanges.reduce((last, range) => Math.max(last, range[end] + 1), 0) ?? 0;
+    return {
+      getCellValue: (col, sheetRow) => {
+        const state = this.sheets.get(name);
+        if (!state) return gridValue(stored(col, sheetRow));
+        const row = sheetRow - state.offset;
+        const columnId = state.columns[col]?.columnId;
+        const loaded = columnId === undefined ? undefined : state.rows[row];
+        const value = loaded && columnId !== undefined ? loaded[columnId] : undefined;
+        if (loaded && !isBlank(value) && !isFormulaText(value)) return value;
+        const key = keyAt(col, row);
+        const isResult = isFormulaText(value) || spillAt(state.spillRanges, col, row) !== undefined;
+        if (isResult && state.formulaResults.has(key)) return state.formulaResults.get(key);
+        return loaded && !isFormulaText(value) ? value : gridValue(stored(col, sheetRow));
+      },
+      getSpillRange: (col, sheetRow) => {
+        const state = this.sheets.get(name);
+        if (state) {
+          const { offset } = state;
+          const spill = spillFrom(state.spillRanges, col, sheetRow - offset);
+          return spill && { ...spill, anchorRow: spill.anchorRow + offset, endRow: spill.endRow + offset };
+        }
+        const value = stored(col, sheetRow);
+        const range = value instanceof FormulaValue && value.array ? parseRange(value.array) : undefined;
+        return range ? { anchorCol: range.start.col, anchorRow: range.start.row, endCol: range.end.col, endRow: range.end.row } : undefined;
+      },
+      getRowCount: () => Math.max(worksheet()?.rowCount ?? 0, spillEnd('endRow') + (this.sheets.get(name)?.offset ?? 0)),
+      getColumnCount: () => Math.max(worksheet()?.columnCount ?? 0, spillEnd('endCol')),
+    };
   }
 
   // ---- Export ------------------------------------------------------------------
 
   /**
-   * Build the workbook to save: a copy of the source workbook with every
-   * opened sheet's edits written back. All sheets are kept, in order, with
-   * their names, tab colors, views, validations and everything else ExcelJS
-   * round-trips. Formulas are written as formulas with the latest known result.
+   * The workbook to save: a copy with every opened sheet's edits written back.
+   * Formulas are written as formulas with the latest known result.
    */
-  async toWorkbook(): Promise<ExcelJS.Workbook> {
-    const out = cloneWorkbook(this.editedWorkbook ?? this.workbook);
-    copyDynamicArrays(this.editedWorkbook ?? this.workbook, out);
-    let valuesChanged = false;
-    for (const state of this.sheets.values()) {
-      const ws = out.getWorksheet(state.name);
-      if (ws && this.writeSheet(state, ws)) valuesChanged = true;
+  toWorkbook(): Workbook {
+    const out = this.current.clone();
+    const states = [...this.sheets.values()];
+    const written = states.flatMap((state) => {
+      const sheet = out.getWorksheet(state.name);
+      return sheet ? [{ state, sheet, changed: this.writeValues(state, sheet) }] : [];
+    });
+    // One changed value can change a formula anywhere, and so can a row that is gone.
+    const changed = this.current !== this.workbook || written.some((sheet) => sheet.changed);
+    // Results on sheets nobody opened are from before the change.
+    if (changed) out.calcProperties.fullCalcOnLoad = true;
+    for (const { state, sheet } of written) {
+      this.writeResults(state, sheet, changed);
+      this.writeFormatting(state, sheet);
     }
-    // Unchanged formulas keep their cached results; have Excel recompute them.
-    if (valuesChanged) out.calcProperties = { ...out.calcProperties, fullCalcOnLoad: true };
-    const source = sourceArchiveOf(this.workbook);
-    if (source) attachSourceArchive(out, source);
-    preserveDataValidationSerialization(out);
     return out;
   }
 
-  async toBlob(): Promise<Blob> {
-    const wb = await this.toWorkbook();
-    return xlsxBlobFromWorkbook(wb);
+  /** The .xlsx file, made without holding up the page. */
+  async toBlob(options?: { signal?: AbortSignal }): Promise<Blob> {
+    return saveXlsx(this.toWorkbook(), options);
   }
 
-  /** Save as a downloaded .xlsx (browser only). */
+  /** Save as a downloaded .xlsx (browser only), or as .xlsm when the workbook has macros. */
   async download(filename = 'workbook.xlsx'): Promise<void> {
-    triggerBlobDownload(await this.toBlob(), filename);
+    const blob = await this.toBlob();
+    triggerBlobDownload(blob, fittingName(filename, blob.type));
   }
 
-  /** Returns true when any cell value changed. */
-  private writeSheet(state: MutableSheetState, ws: ExcelJS.Worksheet): boolean {
-    const offset = state.source.formatting.headerPromoted ? 1 : 0;
-    const sheetRowOf = (index: number) => index + 1 + offset;
-    const range = (b: { top: number; left: number; bottom: number; right: number }) =>
-      [sheetRowOf(b.top), b.left + 1, sheetRowOf(b.bottom), b.right + 1] as const;
-
-    // Merges first: writing into a merged-away cell would write its master.
-    const mergesChanged = state.merges !== state.initialMerges;
-    if (mergesChanged) {
-      for (const m of state.initialMerges) {
-        const b = this.mergeBounds(state, m);
-        if (b.top >= 0 && b.left >= 0) ws.unMergeCells(...range(b));
-      }
-    }
-
-    let valuesChanged = false;
-    const resultsOnly: Array<[ExcelJS.Cell, unknown]> = [];
+  /** Write changed merges and values. Returns whether there were any changed values. */
+  private writeValues(state: MutableSheetState, sheet: Worksheet): boolean {
+    const { offset, initialRows, columns } = state;
+    const { merges } = sheet.content;
+    const [mergesBefore, mergesNow] = [new Set(state.source.formatting.merges), new Set(state.merges)];
+    const changedMerges = (list: Iterable<IMergedCell>, kept: ReadonlySet<IMergedCell>) => [...list].filter((merge) => !kept.has(merge)).map((merge) => this.mergeBounds(state, merge))
+      .filter(({ top, left }) => top >= 0 && left >= 0).map(({ top, left, bottom, right }) => ({ top: top + 1 + offset, bottom: bottom + 1 + offset, left: left + 1, right: right + 1 }));
+    // Values go in between: cells of a block that is gone can have one, and a new block empties the cells it covers.
+    for (const range of changedMerges(mergesBefore, mergesNow)) merges.removeCrossing(range);
+    let changed = false;
     state.rows.forEach((row, index) => {
-      const initial = state.initialRows[index];
-      const same = initial && initial.__rowIdx === row.__rowIdx ? initial : undefined;
-      if (same === row) {
-        for (const column of state.columns) {
-          const key = cellKey(row.__rowIdx, column.columnId);
-          if (isFormulaText(row[column.columnId]) && state.formulaResults.has(key)) {
-            const cell = ws.findRow(sheetRowOf(index))?.findCell((state.columnIndex.get(column.columnId) ?? 0) + 1);
-            if (cell) resultsOnly.push([cell, state.formulaResults.get(key)]);
-          }
+      const initial = initialRows[index];
+      if (row === initial) return;
+      columns.forEach(({ columnId }, c) => {
+        const value = row[columnId];
+        if (sameValue(value, initial?.[columnId])) return;
+        changed = true;
+        const cell = sheet.getCell(index + 1 + offset, c + 1);
+        // A covered cell has no value of its own, and setting one would go to the block's first cell.
+        // The grid doesn't show a block that starts in the header row, so there people can fill in the rest.
+        if (cell.master !== cell) {
+          if (cell.master.row > offset || isBlank(value)) return;
+          merges.removeCrossing({ top: cell.row, bottom: cell.row, left: cell.col, right: cell.col });
         }
-        return;
-      }
-      state.columns.forEach((column, c) => {
-        const value = row[column.columnId];
-        const key = cellKey(row.__rowIdx, column.columnId);
-        if (same && sameValue(value, same[column.columnId])) {
-          if (isFormulaText(value) && state.formulaResults.has(key)) {
-            const cell = ws.findRow(sheetRowOf(index))?.findCell(c + 1);
-            if (cell) resultsOnly.push([cell, state.formulaResults.get(key)]);
-          }
-          return;
-        }
-        valuesChanged = true;
-        const cell = ws.getCell(sheetRowOf(index), c + 1);
-        detachSharedFormula(ws, cell);
-        if (isFormulaText(value)) {
-          const result = resultValue(state.formulaResults.get(key));
-          cell.value = {
-            formula: toFileFormula(rebaseFormulaRows(value, offset)),
-            ...(result !== undefined ? { result } : {}),
-          } as ExcelJS.CellFormulaValue;
-        } else {
-          cell.value = toCellValue(value);
-        }
+        // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
+        cell.hyperlink = undefined;
+        // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
+        cell.value = isFormulaText(value) && isFormula(value.slice(1)) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
       });
     });
+    for (const range of changedMerges(mergesNow, mergesBefore)) {
+      // One the grid can't show, such as a block that starts in the header row.
+      merges.removeCrossing(range);
+      for (const row of sheet.content.rows.within(range.top, range.bottom)) {
+        for (const cell of row.cells.slice(range.left - 1, range.right)) if (cell && cell.stored !== null && (cell.row > range.top || cell.col > range.left)) cell.value = null;
+      }
+      merges.add(range);
+    }
+    return changed;
+  }
 
-    // Refresh cached results of untouched formulas only when inputs changed.
-    if (valuesChanged) {
-      for (const [cell, result] of resultsOnly) {
-        const v = cell.value;
-        const r = resultValue(result);
-        if (v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v) && r !== undefined) {
-          cell.value = { ...(v as ExcelJS.CellFormulaValue), result: r } as ExcelJS.CellValue;
+  /** Write what formulas came to: everywhere after a change, otherwise only where the file doesn't say. */
+  private writeResults(state: MutableSheetState, sheet: Worksheet, changed: boolean): void {
+    const { offset, rows, initialRows, columns, spillRanges, source: { initialFormulas } } = state;
+    const local = this.formulaDataAccessor(state.name);
+    const sheetNames = new Set(this.sheetNames.filter((name) => !this.unreadable.has(name)));
+    const readHeader = new Set(initialFormulas.filter(({ readsHeader }) => readsHeader).map(({ col, row }) => keyAt(col, row)));
+    const repeated: Cell[] = [];
+    for (const [key, result] of state.formulaResults) {
+      const { row, col } = placeOf(key);
+      const columnId = columns[col]?.columnId ?? '';
+      const value = rows[row]?.[columnId];
+      if (isFormulaText(value)) {
+        const cell = sheet.findCell(row + 1 + offset, col + 1);
+        if (!(cell?.stored instanceof FormulaValue) || (!changed && cell.stored.result !== null)) continue;
+        // Excel can work out what the grid's engine can't, but it wouldn't if the file said what that came to.
+        // After an edit it always does, and a formula somebody typed can use a function the app added.
+        const isUnsure = value === initialRows[row]?.[columnId] && (cell.stored.result === null || this.unreadable.size > 0);
+        if (isUnsure && (readHeader.has(key) || !engineCanEvaluate(value, sheetNames))) continue;
+        cell.result = formulaResult(result);
+        const spill = spillFrom(spillRanges, col, row);
+        if (spill) this.writeSpill(state, cell, spill);
+        else if (cell.stored.array !== undefined) {
+          // {=SUM(A1:A9)}, entered for several cells the way it was before arrays spilled, has the same value in each.
+          const others = cell.stored.dynamic ? [] : cellsOf(parseRanges(cell.stored.array)[0]).slice(1);
+          const isKept = others.length > 0 && value === initialRows[row]?.[columnId] && others.every((at) => local.isCellOccupied?.(at.col - 1, at.row - 1 - offset) === false);
+          if (isKept) repeated.push(cell);
+          // Otherwise it stays an array formula, but has no claim on other cells any more.
+          else cell.stored = cell.stored.with({ array: cell.address });
         }
+      } else if (changed && isBlank(value) && (local.isCellOccupied?.(col, row) === false)) {
+        const cell = sheet.getCell(row + 1 + offset, col + 1);
+        if (!cell.isMerged) cell.value = cellInput(result);
       }
     }
+    for (const { stored } of repeated) {
+      if (!(stored instanceof FormulaValue) || stored.array === undefined) continue;
+      for (const { row, col } of cellsOf(parseRanges(stored.array)[0]).slice(1)) sheet.getCell(row, col).stored = stored.result;
+    }
+  }
 
-    // Refresh all output caches, including children removed by a resize or
-    // anchor deletion. Never turn a child into another formula.
-    for (const [key, cached] of state.outputResults) {
-      const [col = 0, row = 0] = key.split(',').map(Number);
-      const columnId = state.columns[col]?.columnId;
-      const raw = columnId ? state.rows[row]?.[columnId] : undefined;
-      const output = ws.getCell(sheetRowOf(row), col + 1);
-      const unloaded = !state.rows[row] || !state.columns[col];
-      if (!output.isMerged && !isFormulaText(raw) && (raw === '' || raw == null)
-        && (!unloaded || !this.formulaDataAccessor(state.name).isCellOccupied?.(col, row))) output.value = resultValue(cached) ?? null;
-      // A recalculated array can become a scalar or #SPILL!. Its old file
-      // extent must no longer claim the child cells (including obstructions).
-      if (isFormulaText(raw) && !state.spillRanges.some(r => r.anchorCol === col && r.anchorRow === row)) {
-        const result = resultValue(cached);
-        const value = output.value;
-        if (value && typeof value === 'object' && ('formula' in value || 'sharedFormula' in value) && !('shareType' in value && value.shareType === 'array')) {
-          output.value = { ...value, result } as ExcelJS.CellValue;
-        } else {
-          output.value = { formula: toFileFormula(rebaseFormulaRows(raw, offset)), ...(result !== undefined ? { result } : {}) } as ExcelJS.CellFormulaValue;
-        }
-      }
-    }
-    for (const spill of state.spillRanges) {
-      const row = state.rows[spill.anchorRow], column = state.columns[spill.anchorCol];
-      if (!row || !column) continue;
-      const formula = row[column.columnId];
-      if (!isFormulaText(formula)) continue;
-      const anchor = ws.getCell(sheetRowOf(spill.anchorRow), spill.anchorCol + 1);
-      const end = ws.getCell(sheetRowOf(spill.endRow), spill.endCol + 1);
-      const cached = resultValue(state.formulaResults.get(cellKey(row.__rowIdx, column.columnId)));
-      anchor.value = {
-        formula: toFileFormula(rebaseFormulaRows(formula, offset)),
-        shareType: 'array', ref: `${anchor.address}:${end.address}`,
-        ...(cached !== undefined ? { result: cached } : {}),
-      } as ExcelJS.CellFormulaValue;
-      // Unedited imported legacy arrays retain their identity. New spill
-      // formulas receive dynamic metadata; imported dynamic markers are copied.
-      const importedArray = state.source.arrayRanges?.some(range => range.anchorCol === spill.anchorCol && range.anchorRow === spill.anchorRow);
-      if (!importedArray || formula !== state.initialRows[spill.anchorRow]?.[column.columnId]) markDynamicArray(ws, anchor.address);
-    }
+  private writeSpill({ offset, source, rows, initialRows }: MutableSheetState, cell: Cell, { anchorCol, anchorRow, endCol, endRow }: ISpillRange): void {
+    if (!(cell.stored instanceof FormulaValue)) return;
+    const range: Range = { top: anchorRow + 1 + offset, left: anchorCol + 1, bottom: endRow + 1 + offset, right: endCol + 1 };
+    // An array formula of the file that nobody edited stays of the kind it was.
+    const columnId = indexToColumnLetter(anchorCol);
+    const isOriginal = spillFrom(source.arrayRanges, anchorCol, anchorRow) && rows[anchorRow]?.[columnId] === initialRows[anchorRow]?.[columnId];
+    cell.stored = cell.stored.with({ array: encodeRange(range), dynamic: isOriginal ? cell.stored.dynamic : true });
+  }
 
-    // Styles: rewrite only cells whose style object changed.
-    const keys = new Set([...state.initialStyles.keys(), ...state.styles.keys()]);
-    for (const key of keys) {
-      const after = state.styles.get(key);
-      if (after === state.initialStyles.get(key)) continue;
-      const split = key.indexOf(':');
-      const index = this.rowIndexOf(state, Number(key.slice(0, split)));
-      const c = state.columnIndex.get(key.slice(split + 1));
-      if (index < 0 || c === undefined) continue;
-      ws.getCell(sheetRowOf(index), c + 1).style = after ? structuredClone(after) : {};
+  private writeFormatting(state: MutableSheetState, sheet: Worksheet): void {
+    const { offset, columnIndex, source: { formatting, dataValidations } } = state;
+    const cellAt = (key: string): Cell | undefined => {
+      const { row, col } = placeOf(key);
+      return state.rows[row] && state.columns[col] ? sheet.getCell(row + 1 + offset, col + 1) : undefined;
+    };
+    for (const key of new Set([...formatting.styles.keys(), ...state.styles.keys()])) {
+      const style = state.styles.get(key);
+      const cell = style === formatting.styles.get(key) ? undefined : cellAt(key);
+      if (cell) cell.style = style;
     }
-
-    if (mergesChanged) {
-      for (const m of state.merges) {
-        const b = this.mergeBounds(state, m);
-        if (b.top >= 0 && b.left >= 0) ws.mergeCellsWithoutStyle(...range(b));
-      }
-    }
-
-    if (state.dataValidations !== state.initialDataValidations) {
-      writeDataValidations(ws, state.dataValidations, { headerPromoted: state.source.formatting.headerPromoted, rowCount: state.rows.length, columnCount: state.columns.length }, state.rows);
-    }
-    if (state.notes !== state.initialNotes) {
-      writeSheetNotes(state.initialNotes, state.notes, (rowId, columnId) => {
-        const index = this.rowIndexOf(state, rowId);
-        const c = state.columnIndex.get(columnId);
-        return index < 0 || c === undefined ? undefined : ws.getCell(sheetRowOf(index), c + 1);
-      });
-    }
-
     for (const [columnId, width] of Object.entries(state.columnWidths)) {
-      if (state.initialWidths[columnId] === width) continue;
-      const c = state.columnIndex.get(columnId);
-      if (c !== undefined) ws.getColumn(c + 1).width = width;
+      const col = columnIndex.get(columnId);
+      if (col !== undefined && formatting.columnWidths[columnId] !== width) sheet.getColumn(col + 1).width = width;
     }
-
-    for (const [rowId, height] of state.rowHeights) {
-      if (state.initialRowHeights.get(rowId) === height) continue;
-      const index = this.rowIndexOf(state, rowId);
-      if (index >= 0) ws.getRow(sheetRowOf(index)).height = height;
+    for (const [index, height] of state.rowHeights) {
+      if (formatting.rowHeights.get(index) !== height) sheet.getRow(index + 1 + offset).height = height;
     }
-
-    // Frozen panes: ySplit counts sheet rows, so the promoted header is one of them.
-    if (state.freezeEdited) {
-      let xSplit = 0;
-      let visible = 0;
-      for (let c = 0; c < state.columns.length && visible < state.frozen.columns; c++) {
-        xSplit = c + 1;
-        if (state.columns[c]?.defaultVisible !== false) visible++;
-      }
-      const unfreeze = state.frozen.rows === 0 && state.frozen.columns === 0;
-      const ySplit = unfreeze ? 0 : state.frozen.rows + offset;
-      const views = [...(ws.views ?? [])];
-      const frozenIndex = views.findIndex((view) => view.state === 'frozen');
-      const index = frozenIndex >= 0 ? frozenIndex : 0;
-      // Keep the selected view's settings and all sibling views. Only pane
-      // fields belong to the freeze command; the active cell is independent.
-      const { state: _state, xSplit: _x, ySplit: _y, topLeftCell: _topLeft, activePane: _pane, ...settings } =
-        (views[index] ?? {}) as Partial<ExcelJS.WorksheetViewCommon & ExcelJS.WorksheetViewSplit>;
-      if (xSplit > 0 || ySplit > 0) {
-        views[index] = {
-          ...settings,
-          state: 'frozen',
-          xSplit,
-          ySplit,
-          topLeftCell: `${indexToColumnLetter(xSplit)}${ySplit + 1}`,
-        } as ExcelJS.WorksheetView;
-      } else {
-        views[index] = { ...settings, state: 'normal' };
-      }
-      ws.views = views;
+    if (state.dataValidations !== dataValidations) {
+      writeDataValidations(sheet, state.dataValidations, { headerPromoted: formatting.headerPromoted, rowCount: state.rows.length, columnCount: state.columns.length }, state.rows);
     }
-    return valuesChanged;
+    if (state.notes !== state.initialNotes) writeSheetNotes(state.initialNotes, state.notes, (rowId, columnId) => cellAt(cellKey(rowId, columnId)));
+    if (state.freezeEdited) this.writeFreeze(state, sheet);
   }
-}
 
-/**
- * A shared-formula master is about to be overwritten: give its dependents
- * their own formula first, or they would point at a cell that no longer
- * defines the shared formula.
- */
-function detachSharedFormula(ws: ExcelJS.Worksheet, cell: ExcelJS.Cell): void {
-  const v = cell.value as (ExcelJS.CellFormulaValue & { shareType?: string; ref?: string }) | null;
-  if (!v || typeof v !== 'object') return;
-  if ('sharedFormula' in v) {
-    const own = ownFormula(cell);
-    if (own) cell.value = { formula: own, result: (v as ExcelJS.CellSharedFormulaValue).result } as ExcelJS.CellFormulaValue;
-    return;
+  private writeFreeze({ frozen, columns, offset }: MutableSheetState, sheet: Worksheet): void {
+    // The grid counts visible columns; the file counts all of them, and the header as a row.
+    let xSplit = 0;
+    for (let visible = 0; visible < frozen.columns && xSplit < columns.length; xSplit++) if (columns[xSplit]?.defaultVisible !== false) visible++;
+    const ySplit = frozen.rows || frozen.columns ? frozen.rows + offset : 0;
+    const views = [...sheet.views];
+    const index = Math.max(0, views.findIndex((view) => view.state === 'frozen'));
+    // Keep the view's other settings, and the other views.
+    const { state: _state, xSplit: _x, ySplit: _y, topLeftCell: _topLeft, activePane: _pane, ...settings } = (views[index] ?? {}) as WorksheetView;
+    views[index] = xSplit || ySplit ? { ...settings, state: 'frozen', xSplit, ySplit, topLeftCell: encodeAddress(ySplit + 1, xSplit + 1) } : { ...settings, state: 'normal' };
+    sheet.views = views;
   }
-  if (v.shareType !== 'shared' || !v.ref) return;
-  const [tl, br] = v.ref.split(':');
-  const start = ws.getCell(tl as string);
-  const end = br ? ws.getCell(br) : start;
-  for (let r = Number(start.row); r <= Number(end.row); r++) {
-    for (let c = Number(start.col); c <= Number(end.col); c++) {
-      const dep = ws.findRow(r)?.findCell(c);
-      const dv = dep?.value as ExcelJS.CellSharedFormulaValue | undefined;
-      if (dep && dep !== cell && dv && typeof dv === 'object' && dv.sharedFormula === cell.address) {
-        dep.value = { formula: ownFormula(dep), result: dv.result } as ExcelJS.CellFormulaValue;
-      }
-    }
-  }
-  cell.value = { formula: v.formula, result: v.result } as ExcelJS.CellFormulaValue;
 }

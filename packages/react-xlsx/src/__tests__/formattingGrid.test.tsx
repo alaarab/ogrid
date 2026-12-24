@@ -1,13 +1,13 @@
 import '@testing-library/jest-dom';
 import { describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook, type Worksheet } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function styledWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function styledWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Sales');
   ws.addRows([
     ['Item', 'Price', 'Share', 'Status'],
@@ -20,7 +20,7 @@ async function styledWorkbook(): Promise<ExcelJS.Workbook> {
   ws.getCell('B3').numFmt = '"$"#,##0.00;[Red]("$"#,##0.00)';
   ws.getCell('C2').numFmt = '0.00%';
   wb.addWorksheet('Other', { properties: { tabColor: { argb: 'FF00B050' } } }).addRow(['x']);
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
 function cellOf(text: string): HTMLElement {
@@ -69,7 +69,7 @@ describe('XlsxWorkbookGrid formatting', () => {
 
     if (!doc) throw new Error('document not reported');
     const out = await doc.toWorkbook();
-    const ws = out.getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = out.getWorksheet('Sales') as Worksheet;
     expect(ws.getCell('A3').font?.italic).toBe(true);
     expect(ws.getCell('A3').fill).toMatchObject({ fgColor: { argb: 'FFFFFF00' } });
     expect(ws.getCell('C3').numFmt).toBe('0.00%');
@@ -101,7 +101,7 @@ describe('XlsxWorkbookGrid formatting', () => {
 
     if (!doc) throw new Error('document not reported');
     await act(async () => { await Promise.resolve(); });
-    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as Worksheet;
     expect(ws.getCell('A2').fill?.type ?? 'none').not.toBe('pattern');
     expect(ws.getCell('A2').font?.bold).toBe(true);
   });
@@ -123,7 +123,7 @@ describe('XlsxWorkbookGrid formatting', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('Done')).toBeInTheDocument());
     if (!doc) throw new Error('document not reported');
-    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as Worksheet;
     expect(ws.getCell('D2').value).toBe('Done');
     expect(ws.getCell('B2').numFmt).toBe('"$"#,##0.00');
   });
@@ -146,7 +146,7 @@ describe('XlsxWorkbookGrid formatting', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('2469')).toBeInTheDocument());
     if (!doc) throw new Error('document not reported');
-    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = (await doc.toWorkbook()).getWorksheet('Sales') as Worksheet;
     expect(ws.getCell('D3').formula).toBe('B2*2');
     expect(ws.getCell('D3').result).toBe(2469);
   });

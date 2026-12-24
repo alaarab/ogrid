@@ -1,20 +1,21 @@
 /**
  * Excel conditional formats → OGrid rules, through a real .xlsx round trip
- * (ExcelJS writes, then parses, the file), plus export pass-through.
+ * (write, then parse, the file), plus export pass-through.
  */
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
+import { type ConditionalFormattingRule, saveXlsx, Workbook, type Worksheet } from '../workbook';
 import { createConditionalFormatter } from '@alaarab/ogrid-core';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
 import { createGridDataAccessor } from '@alaarab/ogrid-core';
 import { conditionalFormatsOf } from '../conditionalFormats';
-import { sheetToGridData, workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData } from '../sheetMapper';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 const RED = { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFFC7CE' } }, font: { color: { argb: 'FF9C0006' }, bold: true } } as const;
 
-function buildSource(): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook();
+function buildSource(): Workbook {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Sales');
   ws.addRows([
     ['Region', 'Sales', 'Target'],
@@ -24,7 +25,7 @@ function buildSource(): ExcelJS.Workbook {
     ['West', 300, 100],
   ]);
   const add = (ref: string, rule: Record<string, unknown>) =>
-    ws.addConditionalFormatting({ ref, rules: [rule as unknown as ExcelJS.ConditionalFormattingRule] });
+    ws.addConditionalFormatting({ ref, rules: [rule as unknown as ConditionalFormattingRule] });
   add('B2:B5', { type: 'cellIs', operator: 'greaterThan', formulae: ['250'], style: RED, priority: 1 });
   add('A2:A5', { type: 'containsText', operator: 'containsText', text: 'th', style: RED, priority: 2 });
   add('B2:B5', { type: 'top10', rank: 1, style: RED, priority: 3 });
@@ -39,14 +40,14 @@ function buildSource(): ExcelJS.Workbook {
   return wb;
 }
 
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+async function reload(wb: Workbook): Promise<Workbook> {
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
 describe('conditionalFormatsOf', () => {
   test('maps Excel rule kinds onto grid columns and rows', async () => {
     const wb = await reload(buildSource());
-    const ws = wb.getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = wb.getWorksheet('Sales') as Worksheet;
     const grid = sheetToGridData(ws);
     expect(grid.formatting.headerPromoted).toBe(true);
     const rules = conditionalFormatsOf(ws, { headerPromoted: true, columnCount: grid.columns.length, rowCount: grid.rows.length });
@@ -66,7 +67,7 @@ describe('conditionalFormatsOf', () => {
 
   test('mapped rules highlight the same cells Excel would', async () => {
     const wb = await reload(buildSource());
-    const ws = wb.getWorksheet('Sales') as ExcelJS.Worksheet;
+    const ws = wb.getWorksheet('Sales') as Worksheet;
     const grid = sheetToGridData(ws);
     const rules = conditionalFormatsOf(ws, { headerPromoted: true, columnCount: grid.columns.length, rowCount: grid.rows.length })
       .filter((r) => r.priority === 1 || r.priority === 2 || r.priority === 5)
@@ -83,17 +84,17 @@ describe('conditionalFormatsOf', () => {
   });
 
   test('ranges that start on the promoted header row are rebased onto data rows', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('S');
     ws.addRows([['H'], [1], [2]]);
-    ws.addConditionalFormatting({ ref: 'A1:A3', rules: [{ type: 'expression', formulae: ['A1>1'], priority: 1 } as ExcelJS.ConditionalFormattingRule] });
-    const loaded = (await reload(wb)).getWorksheet('S') as ExcelJS.Worksheet;
+    ws.addConditionalFormatting({ ref: 'A1:A3', rules: [{ type: 'expression', formulae: ['A1>1'], priority: 1 } as ConditionalFormattingRule] });
+    const loaded = (await reload(wb)).getWorksheet('S') as Worksheet;
     const [rule] = conditionalFormatsOf(loaded, { headerPromoted: true, columnCount: 1, rowCount: 2 });
     expect(rule).toMatchObject({ type: 'formula', formula: '=A1>1', rows: { start: 0, end: 1 } });
   });
 
   test('a sheet without conditional formats maps to no rules', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     wb.addWorksheet('S').addRows([['a'], [1]]);
     expect(conditionalFormatsOf((await reload(wb)).getWorksheet('S'), { headerPromoted: true, columnCount: 1, rowCount: 1 })).toEqual([]);
   });
@@ -102,24 +103,35 @@ describe('conditionalFormatsOf', () => {
     const wb = await reload(buildSource());
     const doc = new XlsxWorkbookDocument(wb);
     doc.setCellValues('Sales', [{ rowId: 0, columnId: 'B', value: 999 }]);
-    const out = new ExcelJS.Workbook();
-    await out.xlsx.load(await (await doc.toBlob()).arrayBuffer());
-    const original = (wb.getWorksheet('Sales') as unknown as { conditionalFormattings: Array<{ ref: string; rules: Array<{ type: string }> }> }).conditionalFormattings;
-    const written = (out.getWorksheet('Sales') as unknown as { conditionalFormattings: Array<{ ref: string; rules: Array<{ type: string }> }> }).conditionalFormattings;
+    const out = await workbookFromBlob(await doc.toBlob());
+    const original = wb.getWorksheet('Sales')!.conditionalFormattings;
+    const written = out.getWorksheet('Sales')!.conditionalFormattings;
     expect(written.map((c) => [c.ref, c.rules.map((r) => r.type)])).toEqual(original.map((c) => [c.ref, c.rules.map((r) => r.type)]));
     expect(out.getWorksheet('Sales')?.getCell('B2').value).toBe(999);
   });
 
   test('a rule over several ranges reads its formula from the first one', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('Data');
     ws.addRows([['A', 'B', 'C'], [1, 0, 9], [9, 0, 1], [1, 0, 9]]);
-    ws.addConditionalFormatting({ ref: 'A2:A4 C3:C4', rules: [{ type: 'expression', formulae: ['A2>5'], style: RED, priority: 1 } as unknown as ExcelJS.ConditionalFormattingRule] });
-    const loaded = (await reload(wb)).getWorksheet('Data') as ExcelJS.Worksheet;
+    ws.addConditionalFormatting({ ref: 'A2:A4 C3:C4', rules: [{ type: 'expression', formulae: ['A2>5'], style: RED, priority: 1 } as unknown as ConditionalFormattingRule] });
+    const loaded = (await reload(wb)).getWorksheet('Data') as Worksheet;
     const rules = conditionalFormatsOf(loaded, { headerPromoted: true, columnCount: 3, rowCount: 3 });
     expect(rules.map((rule) => [rule.columnIds, rule.rows, (rule as { formula?: string }).formula])).toEqual([
       [['A'], { start: 0, end: 2 }, '=A1>5'],
       [['C'], { start: 1, end: 2 }, '=C2>5'],
     ]);
   });
+});
+
+test('ends without a number, and numbers where none is needed', () => {
+  const ws = new Workbook().addWorksheet('S');
+  ws.addRows([['A'], [1], [2], [3]]);
+  const add = (rule: Record<string, unknown>) => ws.addConditionalFormatting({ ref: 'A2:A4', rules: [rule as unknown as ConditionalFormattingRule] });
+  add({ type: 'iconSet', priority: 1, iconSet: '3Arrows', cfvo: [{ type: 'percent', value: 0 }, { type: 'percent' }, { type: 'percent' }] });
+  add({ type: 'iconSet', priority: 2, iconSet: '3Arrows', cfvo: [{ type: 'percent', value: 0 }, { type: 'percent', value: 0 }, { type: 'percent', value: 50 }] });
+  add({ type: 'colorScale', priority: 3, cfvo: [{ type: 'min', value: 'x' }, { type: 'max', value: 'A1' }], color: [{ argb: 'FFF8696B' }, { argb: 'FF63BE7B' }] });
+  add({ type: 'colorScale', priority: 4, cfvo: [{ type: 'formula', value: 'A1' }, { type: 'max' }], color: [{ argb: 'FFF8696B' }, { argb: 'FF63BE7B' }] });
+  const rules = conditionalFormatsOf(ws, { headerPromoted: true, columnCount: 1, rowCount: 3 });
+  expect(rules).toMatchObject([{ type: 'iconSet', thresholds: [33, 67] }, { type: 'iconSet', thresholds: [0, 50] }, { type: 'colorScale' }]);
 });

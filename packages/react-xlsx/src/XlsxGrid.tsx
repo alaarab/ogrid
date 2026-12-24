@@ -5,10 +5,10 @@
 // sheet switches and can be exported.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type ExcelJS from 'exceljs';
 import { OGrid, type IOGridProps, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
 import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent } from '@alaarab/ogrid-core';
 import type { IRecalcResult } from '@alaarab/ogrid-core/formula';
+import { isFormulaText } from './cellValues';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
 import { validationSourceResolver } from './dataValidation';
 import type { IDataValidationRule } from '@alaarab/ogrid-core';
@@ -16,14 +16,15 @@ import { conditionalFormatsOf } from './conditionalFormats';
 import { FormatToolbar } from './FormatToolbar';
 import { gridLayoutProps, readSelection } from './gridAdapter';
 import { formatWithNumFmt, isDateFormat } from './numFmt';
-import { cellKey, type SheetRow, type SheetToGridDataOptions, type WorkbookLoadOptions } from './sheetMapper';
+import type { WorkbookLoadOptions } from './loadWorkbook';
+import { cellKey, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import type { Workbook } from './workbook';
 import { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
-import { sourceArchiveOf } from './sourceArchive';
 
 const MediaLayer = lazy(() => import('./XlsxMediaLayer').then((m) => ({ default: m.XlsxMediaLayer })));
 
 export interface XlsxGridProps {
-  workbook: ExcelJS.Workbook;
+  workbook: Workbook;
   sheetName: string;
   /**
    * Shared editable state. XlsxWorkbookGrid passes one for the whole
@@ -42,7 +43,7 @@ export interface XlsxGridProps {
    * When a sheet exceeds them a notice above the grid says what was cut.
    */
   limits?: Omit<WorkbookLoadOptions, 'headerRow'>;
-  /** Called when the displayed sheet is limited (including CSV parser limits). */
+  /** Called when the load limits cut off a part of the displayed sheet. */
   onTruncated?: (notice: XlsxTruncationNotice) => void;
   /** Allow cell editing (values and formulas). Defaults to false (read-only preview). */
   editable?: boolean;
@@ -58,10 +59,9 @@ export interface XlsxTruncationNotice {
   sheetName: string;
   loadedRows: number;
   loadedColumns: number;
-  /** Full worksheet extent, if known; CSV parsing can stop before it is known. */
-  rowCount?: number;
-  columnCount?: number;
-  parseTruncated: boolean;
+  /** Size of the whole sheet. */
+  rowCount: number;
+  columnCount: number;
 }
 
 /**
@@ -70,7 +70,7 @@ export interface XlsxTruncationNotice {
  * height scaled by this over the sheet's default row height, so a row twice
  * Excel's default is twice the grid's (see {@link useSheetRowHeights}).
  */
-const ROW_HEIGHT_BY_DENSITY: Record<NonNullable<XlsxGridProps['density']>, number> = {
+export const ROW_HEIGHT_BY_DENSITY: Record<NonNullable<XlsxGridProps['density']>, number> = {
   compact: 28,
   normal: 36,
   comfortable: 44,
@@ -105,8 +105,8 @@ const DATE_TEXT_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2
 
 /** `2024-01-10`, `2024-01-10 14:30` or `14:30` as a UTC Date; undefined for anything else, or a day that doesn't exist. */
 function parseDateText(text: string): Date | undefined {
-  // A time of day is stored on day 0, as Excel does.
-  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-30 ${text}` : text);
+  // A time of day goes on day 0, which is where times in a file are too.
+  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-31 ${text}` : text);
   if (!match) return undefined;
   const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, Number((match[7] ?? '').padEnd(3, '0'))));
@@ -127,6 +127,15 @@ function coerceTyped(v: unknown, cell: { numFmt?: string; holdsDates: boolean })
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) ? Number(t) : v;
 }
 
+/** What the document has on a sheet, or what is wrong with a damaged one. */
+function openSheet(doc: XlsxWorkbookDocument, name: string): { state?: XlsxSheetState | undefined; error?: string } {
+  try {
+    return { state: doc.sheet(name) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /** Display-layer columns: numFmt formatting + cell styles, read live from the sheet state. */
 function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean): IColumnDef<SheetRow>[] {
   return useMemo(() => {
@@ -144,7 +153,7 @@ function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalet
       const columnId = col.columnId;
       const cellValueOf = (item: SheetRow) => {
         const raw = item[columnId];
-        return typeof raw === 'string' && raw.startsWith('=') && raw.length > 1
+        return isFormulaText(raw)
           ? state.formulaResults.get(cellKey(item.__rowIdx, columnId))
           : raw;
       };
@@ -219,15 +228,14 @@ export function XlsxGrid({
   );
   const doc = (documentProp ?? ownDocument) as XlsxWorkbookDocument;
   useSyncExternalStore(doc.subscribe, doc.getVersion, doc.getVersion);
-  const state = doc.sheet(sheetName);
+  const { state, error } = openSheet(doc, sheetName);
   const onTruncatedRef = useRef(onTruncated);
   onTruncatedRef.current = onTruncated;
   const sourceForNotice = state?.source;
   useEffect(() => {
-    if (!sourceForNotice || (!sourceForNotice.truncated && !sourceForNotice.parseTruncated)) return;
+    if (!sourceForNotice?.truncated) return;
     onTruncatedRef.current?.({
-      sheetName, loadedRows: sourceForNotice.rows.length, loadedColumns: sourceForNotice.columns.length,
-      ...sourceForNotice.truncated, parseTruncated: sourceForNotice.parseTruncated === true,
+      sheetName, loadedRows: sourceForNotice.rows.length, loadedColumns: sourceForNotice.columns.length, ...sourceForNotice.truncated,
     });
   }, [sourceForNotice, sheetName]);
   const palette = useMemo(() => themePaletteOf(workbook), [workbook]);
@@ -241,18 +249,17 @@ export function XlsxGrid({
     }, palette),
     [doc, sheetName, sheetSource, palette],
   );
-  const worksheet = doc.worksheet(sheetName);
-  const currentWorkbook = worksheet?.workbook;
+  const worksheet = state && doc.worksheet(sheetName);
   const sheets = useMemo(() => doc.sheetAccessors(), [doc]);
   const validationResolver = useMemo(() => {
     const sheet = worksheet;
     return sheet ? validationSourceResolver(sheet, sheets, sheetSource?.formatting.headerPromoted ? 1 : 0) : undefined;
   }, [worksheet, sheets, sheetSource]);
   const onDataValidationsChange = useCallback((rules: IDataValidationRule<SheetRow>[]) => doc.setDataValidations(sheetName, rules), [doc, sheetName]);
-  const namedRanges = useMemo(() => Object.fromEntries(currentWorkbook?.definedNames.model.map((n) => [n.name, n.ranges[0] ?? '']) ?? []), [currentWorkbook]);
+  const namedRanges = useMemo(() => worksheet?.workbook.definedNames.rangesOn(worksheet) ?? {}, [worksheet]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<IOGridApi<SheetRow>>(null);
-  const hasMedia = !!worksheet?.getImages().length || !!sourceArchiveOf(workbook)?.charts.get(sheetName)?.length;
+  const hasMedia = !!worksheet && (worksheet.getImages().length > 0 || worksheet.getCharts().length > 0);
   const hiddenRows = useMemo(() => {
     const offset = sheetSource?.formatting.headerPromoted ? 1 : 0;
     return state?.rows.filter((row) => worksheet?.findRow(row.__rowIdx + 1 + offset)?.hidden).map((row) => row.__rowIdx) ?? [];
@@ -309,17 +316,20 @@ export function XlsxGrid({
     [],
   );
 
+  if (error !== undefined) {
+    return <div role="alert" style={{ margin: 'auto', padding: 40, textAlign: 'center', color: 'var(--red, #dc2626)' }}>Could not read this sheet: {error}</div>;
+  }
   if (!state) {
     return <div style={{ padding: 16, opacity: 0.7 }}>Sheet not found: {sheetName}</div>;
   }
 
   const { rows, source } = state;
-  const { truncated, parseTruncated } = source;
+  const { truncated } = source;
   const showToolbar = toolbar ?? editable;
 
   // Cast: the mapped columns use @alaarab/ogrid-core's IColumnDef where
   // cellEditor is `unknown`, while OGrid wants @alaarab/ogrid-react's
-  // narrower variant (the mapper only sets 'select').
+  // narrower variant.
   //
   // Formulas: the sheet state stores engine-evaluable formulas as "=..."
   // text in the rows. Passing onUndo makes the document the owner of the
@@ -406,14 +416,9 @@ export function XlsxGrid({
           {columns.length.toLocaleString()} of {truncated.columnCount.toLocaleString()} columns (sheet too large to load in full).
         </div>
       )}
-      {parseTruncated && (
-        <div role="status" style={TRUNCATION_NOTICE_STYLE}>
-          CSV parsing stopped at the configured load limits.
-        </div>
-      )}
       {/* One grid per sheet state: the formula engine loads a sheet's formulas once per OGrid instance. */}
       <OGrid<SheetRow> key={gridKeyFor(state)} {...gridProps} ref={apiRef} />
-      {hasMedia && <Suspense fallback={null}><MediaLayer workbook={workbook} sheetName={sheetName} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.formatting.headerPromoted} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
+      {hasMedia && <Suspense fallback={null}><MediaLayer worksheet={worksheet} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.formatting.headerPromoted} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
     </div>
   );
 }

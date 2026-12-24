@@ -3,10 +3,11 @@
 
 import type { Row } from './cells';
 import { SourcePackage } from './package';
-import { SheetStream } from './readSheet';
+import { SheetStream, type SheetContext } from './readSheet';
 import { workbookFrom, type ReadXlsxOptions, type WorkbookFile } from './readWorkbook';
 import type { RowHandler } from './rowParser';
 import { SheetContent } from './sheetContent';
+import { runInTurns } from './steps';
 import { Workbook, type AddWorksheetOptions } from './workbook';
 import { WorkbookOutput, type WriteXlsxOptions } from './writeWorkbook';
 import type { RowInput, Worksheet } from './worksheet';
@@ -15,6 +16,10 @@ import { BlobZip, ZipWriter, type PieceOptions } from './zip';
 
 /** Parts that streaming has no use for, and the sheets, which it reads bit by bit. */
 const LATER = /(?:^|\/)(?:worksheets|chartsheets|dialogsheets|macrosheets|media|drawings|charts|embeddings|pivot\w*|externalLinks|printerSettings|threadedComments|ctrlProps|activeX)\/|\.bin$/i;
+
+export interface OpenXlsxOptions extends ReadXlsxOptions {
+  signal?: AbortSignal;
+}
 
 export class XlsxStreamReader {
   private constructor(
@@ -27,11 +32,19 @@ export class XlsxStreamReader {
   ) {}
 
   /** @internal Use `openXlsxStream`. */
-  static async open(blob: Blob, { maxUncompressedBytes }: ReadXlsxOptions = {}): Promise<XlsxStreamReader> {
+  static async open(blob: Blob, { maxUncompressedBytes, signal }: OpenXlsxOptions = {}): Promise<XlsxStreamReader> {
+    signal?.throwIfAborted();
     const zip = await BlobZip.open(blob, maxUncompressedBytes);
     const workbook = workbookFrom(new SourcePackage(await zip.load((name) => !LATER.test(name))));
+    await runInTurns((workbook.source as WorkbookFile).readStrings(), signal);
     for (const sheet of workbook.worksheets) sheet.opened = new SheetContent(sheet);
     return new XlsxStreamReader(zip, workbook);
+  }
+
+  /** @internal What the file says it is: a workbook or a template, with or without macros. */
+  get type(): string {
+    const { pkg, part } = this.workbook.source as WorkbookFile;
+    return pkg.typeOf(part);
   }
 
   /** Compressed size of a sheet, for progress. */
@@ -48,7 +61,7 @@ export class XlsxStreamReader {
   }
 
   /** @internal Read with a handler of one's own, which then gets the rows instead. */
-  async *read(which: string | number | Worksheet, options?: PieceOptions, handler?: RowHandler): AsyncGenerator<readonly Row[], void, undefined> {
+  async *read(which: string | number | Worksheet, options?: PieceOptions, handler?: (context: SheetContext) => RowHandler): AsyncGenerator<readonly Row[], void, undefined> {
     const { workbook } = this;
     const sheet = typeof which === 'object' ? which : workbook.getWorksheet(which);
     if (!sheet?.part || sheet.workbook !== workbook) throw new Error(`No worksheet ${typeof which === 'object' ? which.name : which}`);
@@ -64,7 +77,7 @@ export class XlsxStreamReader {
 }
 
 /** Open an .xlsx file to read its rows without loading all of it. In Node, `fs.openAsBlob(path)` gives the blob. */
-export const openXlsxStream = (blob: Blob, options?: ReadXlsxOptions): Promise<XlsxStreamReader> => XlsxStreamReader.open(blob, options);
+export const openXlsxStream = (blob: Blob, options?: OpenXlsxOptions): Promise<XlsxStreamReader> => XlsxStreamReader.open(blob, options);
 
 export interface XlsxStreamWriterOptions extends WriteXlsxOptions {
   /** `shared` keeps each text once, for smaller files. It takes memory for every different text. Default `inline`. */
@@ -139,7 +152,7 @@ export class XlsxStreamWriter {
   async finish(): Promise<void> {
     for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.flush(sheet);
     this.end();
-    (this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip);
+    await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
     await this.drain();
     await this.close();
   }

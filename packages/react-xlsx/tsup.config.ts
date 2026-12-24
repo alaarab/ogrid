@@ -1,16 +1,13 @@
 import { defineConfig } from 'tsup';
 
-// Everything stays external: react, the ogrid packages, and ExcelJS (a
-// regular dependency, so it installs automatically). ExcelJS is imported
-// statically because every entry point needs it and workbookFromGridData is
-// synchronous; apps that want it off the initial bundle should lazy-load the
-// route or component that uses this package (React.lazy / dynamic import).
+// React, the ogrid packages and fflate stay external. The workbook engine has
+// its own entry, for use without React (`@alaarab/ogrid-react-xlsx/workbook`).
 // @alaarab/ogrid-react-xlsx-browser is the self-contained bundle.
-export default defineConfig([{
-  entry: ['src/index.ts', 'src/xlsxWorkerFactory.ts', 'src/streamingReader.ts'],
+export default defineConfig({
+  entry: { index: 'src/index.ts', workbook: 'src/workbook/index.ts' },
   format: ['esm'],
   outDir: 'dist/esm',
-  // XLSX media display and OOXML passthrough load on demand.
+  // Images, charts and pivot tables, and streaming, load on demand.
   splitting: true,
   treeshake: true,
   clean: false,
@@ -30,17 +27,4 @@ export default defineConfig([{
     options.jsx = 'automatic';
   },
   outExtension: () => ({ js: '.js' }),
-}, {
-  entry: ['src/xlsxWorker.ts'],
-  format: ['esm'],
-  outDir: 'dist/esm',
-  splitting: false,
-  clean: false,
-  dts: false,
-  target: 'es2020',
-  platform: 'browser',
-  minify: true,
-  noExternal: [/.*/],
-  esbuildOptions(options) { options.define = { 'process.env.NODE_ENV': '"production"' }; },
-  outExtension: () => ({ js: '.js' }),
-}]);
+});

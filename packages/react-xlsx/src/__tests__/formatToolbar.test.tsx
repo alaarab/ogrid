@@ -1,13 +1,14 @@
 import '@testing-library/jest-dom';
 import { describe, expect, test } from 'bun:test';
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook, type Worksheet } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { workbookFromBlob, cellKey } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import { cellKey } from '../sheetMapper';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function gridWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function gridWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Sheet');
   ws.addRows([
     ['A', 'B', 'C'],
@@ -15,12 +16,12 @@ async function gridWorkbook(): Promise<ExcelJS.Workbook> {
     ['a2', 'b2', 'c2'],
     ['a3', 'b3', 'c3'],
   ]);
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Worksheet> {
-  const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
-  return parsed.getWorksheet('Sheet') as ExcelJS.Worksheet;
+async function reload(wb: Workbook): Promise<Worksheet> {
+  const parsed = await workbookFromBlob(await saveXlsx(wb));
+  return parsed.getWorksheet('Sheet') as Worksheet;
 }
 
 function cell(container: HTMLElement, rowId: number, columnId: string): HTMLElement {
@@ -116,9 +117,9 @@ describe('react-xlsx formatting toolbar: borders and fonts', () => {
   test('font family and size reflect the active cell, apply to the selection and export', async () => {
     let doc: XlsxWorkbookDocument | undefined;
     const wb = await gridWorkbook();
-    const source = wb.getWorksheet('Sheet') as ExcelJS.Worksheet;
+    const source = wb.getWorksheet('Sheet') as Worksheet;
     source.getCell('A2').font = { name: 'Georgia', size: 18, scheme: 'minor', bold: true };
-    const loaded = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const loaded = await workbookFromBlob(await saveXlsx(wb));
     const { container } = render(
       <XlsxWorkbookGrid workbook={loaded} height={400} editable onDocument={(d) => { doc = d; }} />,
     );
@@ -151,9 +152,9 @@ describe('react-xlsx formatting toolbar: borders and fonts', () => {
 
   test('the font-family menu lists the workbook fonts in use', async () => {
     const wb = await gridWorkbook();
-    const source = wb.getWorksheet('Sheet') as ExcelJS.Worksheet;
+    const source = wb.getWorksheet('Sheet') as Worksheet;
     source.getCell('C3').font = { name: 'Fira Code', size: 11 };
-    const loaded = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const loaded = await workbookFromBlob(await saveXlsx(wb));
     const { container } = render(<XlsxWorkbookGrid workbook={loaded} height={400} editable />);
     await waitFor(() => expect(screen.getByText('c2')).toBeInTheDocument());
     fireEvent.pointerDown(cell(container, 0, 'A'));

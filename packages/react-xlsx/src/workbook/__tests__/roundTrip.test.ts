@@ -328,3 +328,39 @@ describe('files that are odd but valid', () => {
     expect(() => readXlsx(plain(), { maxUncompressedBytes: 1000 })).toThrow('XLSX exceeds maxUncompressedBytes (1000)');
   });
 });
+
+describe('conversations', () => {
+  const TYPE = 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment';
+  const file = () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('Data');
+    for (const address of ['A1', 'B2']) {
+      sheet.getCell(address).value = address;
+      sheet.getCell(address).note = { texts: [{ text: `[Threaded comment] ${address}` }], author: 'tc={1}' };
+    }
+    return patch(writeXlsx(workbook), {
+      'xl/worksheets/_rels/sheet1.xml.rels': (text) => text.replace('</Relationships>', `<Relationship Id="rId90" Type="${TYPE}" Target="../threadedComments/threadedComment1.xml"/></Relationships>`),
+      '[Content_Types].xml': (text) => text.replace('</Types>', '<Override PartName="/xl/threadedComments/threadedComment1.xml" ContentType="application/vnd.ms-excel.threadedcomments+xml"/></Types>'),
+      'xl/threadedComments/threadedComment1.xml': `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${['A1', 'B2'].map((ref) => `<threadedComment ref="${ref}" id="{${ref}}"><text>about ${ref}</text></threadedComment>`).join('')}</ThreadedComments>`,
+    });
+  };
+  const saved = (change: (workbook: Workbook) => void) => {
+    const workbook = readXlsx(file());
+    change(workbook);
+    const parts = partsOf(workbook);
+    return { threads: parts['xl/threadedComments/threadedComment1.xml'] ?? '', comments: Object.entries(parts).find(([name]) => name.startsWith('xl/comments'))?.[1] ?? '' };
+  };
+
+  test('move with their cell', () => {
+    expect([...saved((workbook) => workbook.getWorksheet('Data')?.insertRow(1, [])).threads.matchAll(/ref="(\w+)"/g)].map((match) => match[1])).toEqual(['A2', 'B3']);
+  });
+  test('make way for a new note, which Excel would not show otherwise', () => {
+    const { threads, comments } = saved((workbook) => { const cell = workbook.getWorksheet('Data')?.getCell('A1'); if (cell) cell.note = 'new'; });
+    expect([threads.includes('about A1'), threads.includes('about B2')]).toEqual([false, true]);
+    expect(comments).toContain('<t>new</t>');
+    expect(comments.match(/<author>|<author\/>/g)).toHaveLength(2);
+  });
+  test('go with their note', () => {
+    expect(saved((workbook) => { for (const address of ['A1', 'B2']) { const cell = workbook.getWorksheet('Data')?.getCell(address); if (cell) cell.note = undefined; } }).threads).toBe('');
+  });
+});

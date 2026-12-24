@@ -2,13 +2,12 @@
 // @alaarab/ogrid-core's exportToCsv (items, columns, getValue, filename) so
 // the two exporters are interchangeable at the call site.
 
-import ExcelJS from 'exceljs';
 import { triggerBlobDownload, type CsvColumn, type ISpillRange } from '@alaarab/ogrid-core';
-import { rebaseFormulaRows, toFileFormula } from './formulaReferences';
-import { dynamicCellsOf, markDynamicArray, sourceArchiveOf } from './sourceArchive';
-
-export const XLSX_MIME_TYPE =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+import { cellInput, formulaResult } from './cellValues';
+import { rebaseFormulaRows } from './formulaReferences';
+import { saveXlsx, Workbook } from './workbook';
+import { encodeRange } from './workbook/address';
+import { isFormula } from './workbook/formulaSyntax';
 
 export interface XlsxExportOptions {
   /** Worksheet name. Defaults to 'Sheet1'. */
@@ -18,71 +17,44 @@ export interface XlsxExportOptions {
   /**
    * Formula cells to emit, in the same `{col, row, formula}` shape
    * `sheetToGridData` produces on import (0-based data coordinates, header
-   * row excluded). Each is written as `{ formula, result }` — Excel shows the
-   * cached result immediately and recalculates on open. The public grid API
-   * does not expose formulas, so pass this through from the `initialFormulas`
-   * you already hold (e.g. from an imported workbook).
+   * row excluded). Each is written with its result, which Excel shows at once
+   * and works out again on open. The public grid API does not expose
+   * formulas, so pass this through from the `initialFormulas` you already hold
+   * (e.g. from an imported workbook).
    * References use grid data coordinates; export adds one row for headers.
    * Items and columns must retain the order used to key these formulas.
    */
   formulas?: Array<{ col: number; row: number; formula: string }>;
 }
 
-/**
- * Build an ExcelJS workbook from grid data: a header row from column names,
- * then one row per item. Values are written as native JS types (number, Date,
- * boolean, string) so ExcelJS assigns the matching cell type — symmetric with
- * how `sheetToGridData` detects column types on import.
- */
+/** Build a workbook from grid data: a header row from column names, then one row per item. */
 export function workbookFromGridData<T>(
   items: T[],
   columns: CsvColumn[],
   getValue: (item: T, columnId: string) => unknown,
-  options?: XlsxExportOptions,
-): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(sanitizeSheetName(options?.sheetName));
+  { sheetName, spillRanges, formulas = [] }: XlsxExportOptions = {},
+): Workbook {
+  const workbook = new Workbook();
+  const sheet = workbook.addWorksheet(sanitizeSheetName(sheetName));
+  sheet.addRow(columns.map((column) => column.name));
+  for (const item of items) sheet.addRow(columns.map((column) => cellInput(getValue(item, column.columnId))));
 
-  ws.addRow(columns.map((c) => c.name));
-  for (const item of items) {
-    ws.addRow(columns.map((c) => toCellValue(getValue(item, c.columnId))));
+  for (const { col, row, formula } of formulas) {
+    const column = columns[col];
+    const item = items[row];
+    if (column === undefined || item === undefined) continue;
+    // Excel can't open a file with a formula it can't parse.
+    if (!isFormula(formula.replace(/^=/, ''))) { sheet.getCell(row + 2, col + 1).value = formula; continue; }
+    const spill = spillRanges?.find((range) => range.anchorCol === col && range.anchorRow === row);
+    // One row down for the header, and one because sheets count from 1.
+    const [top, left] = [row + 2, col + 1];
+    sheet.getCell(top, left).value = {
+      formula: rebaseFormulaRows(formula, 1),
+      result: formulaResult(getValue(item, column.columnId)),
+      ...(spill ? { shareType: 'array', dynamic: true, ref: encodeRange({ top, left, bottom: spill.endRow + 2, right: spill.endCol + 1 }) } : {}),
+    };
   }
-
-  if (options?.formulas) {
-    for (const f of options.formulas) {
-      const column = columns[f.col];
-      const item = items[f.row];
-      if (column === undefined || item === undefined) continue;
-      const result = toCellValue(getValue(item, column.columnId));
-      const spill = options.spillRanges?.find(r => r.anchorCol === f.col && r.anchorRow === f.row);
-      const array = spill ? { shareType: 'array' as const, ref: `${ws.getCell(f.row + 2, f.col + 1).address}:${ws.getCell(spill.endRow + 2, spill.endCol + 1).address}` } : {};
-
-      // +1 for 1-based ExcelJS coordinates, +1 more on the row for the header.
-      ws.getCell(f.row + 2, f.col + 1).value = {
-        ...array,
-        formula: toFileFormula(rebaseFormulaRows(f.formula, 1)),
-        result,
-      } as ExcelJS.CellFormulaValue;
-      if (spill) markDynamicArray(ws, ws.getCell(f.row + 2, f.col + 1).address);
-    }
-  }
-
-  return wb;
-}
-
-/** Serialize a workbook to a Blob with the .xlsx MIME type. */
-export async function xlsxBlobFromWorkbook(wb: ExcelJS.Workbook): Promise<Blob> {
-  let buf: ArrayBuffer | Uint8Array<ArrayBuffer> = await wb.xlsx.writeBuffer();
-  const source = sourceArchiveOf(wb);
-  if (dynamicCellsOf(wb)?.size || source?.metadataPath) {
-    const { writeDynamicArrays } = await import('./ooxmlDynamicArrays');
-    buf = await writeDynamicArrays(wb, buf as ArrayBuffer);
-  }
-  if (source) {
-    const { preserveMedia } = await import('./ooxmlMedia');
-    return new Blob([await preserveMedia(source, buf as ArrayBuffer, wb)], { type: XLSX_MIME_TYPE });
-  }
-  return new Blob([buf], { type: XLSX_MIME_TYPE });
+  return workbook;
 }
 
 /**
@@ -96,26 +68,11 @@ export async function exportToXlsx<T>(
   filename?: string,
   options?: XlsxExportOptions,
 ): Promise<void> {
-  const wb = workbookFromGridData(items, columns, getValue, options);
-  const blob = await xlsxBlobFromWorkbook(wb);
+  const blob = await saveXlsx(workbookFromGridData(items, columns, getValue, options));
   triggerBlobDownload(blob, filename ?? `export_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-/**
- * Map a grid value to an ExcelJS cell value. Numbers, Dates, booleans, and
- * strings pass through natively; null/undefined become empty cells; anything
- * else is stringified.
- */
-function toCellValue(v: unknown): ExcelJS.CellValue {
-  if (v === null || v === undefined) return null;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'boolean' || typeof v === 'string') return v;
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
-  if (typeof v === 'object' && 'type' in v && typeof v.type === 'string' && v.type.startsWith('#')) return { error: v.type } as ExcelJS.CellErrorValue;
-  return String(v);
-}
-
-function sanitizeSheetName(name: string | undefined): string {
-  const sanitized = (name ?? 'Sheet1').replace(/[\\/*?:[\]]/g, '_').trim().slice(0, 31).replace(/^'+|'+$/g, '');
+function sanitizeSheetName(name = 'Sheet1'): string {
+  const sanitized = name.replace(/[\\/*?:[\]]/g, '_').trim().slice(0, 31).replace(/^'+|'+$/g, '');
   return !sanitized || sanitized.toLowerCase() === 'history' ? 'Sheet1' : sanitized;
 }

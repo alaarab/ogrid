@@ -2,7 +2,7 @@
   "name": "@alaarab/ogrid-react-xlsx-browser",
   "version": "2.21.4",
   "type": "module",
-  "description": "Self-contained browser ESM bundle of @alaarab/ogrid-react-xlsx. React + ReactDOM + ExcelJS + every @alaarab/ogrid-* dep included with local lazy chunks. Copy dist/ into a static vendor/ directory and `import()` from a no-bundler app.",
+  "description": "Self-contained browser ESM bundle of @alaarab/ogrid-react-xlsx, with React, ReactDOM and every @alaarab/ogrid-* dependency included and local lazy chunks. Copy dist/ into a static vendor/ directory and `import()` it from an app without a bundler.",
   "main": "dist/ogrid-xlsx.js",
   "module": "dist/ogrid-xlsx.js",
   "types": "dist/ogrid-xlsx.d.ts",
@@ -43,14 +43,10 @@
   },
   "peerDependencies": {
     "@alaarab/ogrid-core": "2.21.4",
-    "exceljs": "^4.4.0",
     "react": "^17.0.0 || ^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@alaarab/ogrid-core": {
-      "optional": true
-    },
-    "exceljs": {
       "optional": true
     },
     "react": {

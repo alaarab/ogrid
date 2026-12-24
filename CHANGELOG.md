@@ -4,8 +4,20 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+### Breaking changes
+
+These come from the new Excel engine in `@alaarab/ogrid-react-xlsx`. `XlsxWorkbookGrid`, `XlsxGrid` and `mount()` work as before when you give them a `blob`. The [upgrade table](https://alaarab.github.io/ogrid/docs/features/xlsx-import#upgrading-from-version-2) lists what to change otherwise.
+
+- Workbooks are the package's own `Workbook` instead of `ExcelJS.Workbook`, in `workbook` props, `workbookFromBlob`, `workbookFromGridData`, `sheetToGridData`, `XlsxWorkbookDocument` and the rest. The two have the same model of worksheets, rows and cells; cell styles are read-only values that you replace rather than change in place.
+- `xlsxBlobFromWorkbook` is now `saveXlsx`. `XlsxWorkbookDocument.toWorkbook()` is no longer async.
+- `streamOptions` with `workerFactory`, `chunkSize` and `maxSharedStringsBytes` is gone, and so is `xlsxWorker.js` in the browser bundle: reading a file needs no worker. `streamWorkbook` calls `onChunk({ sheet, rows })`.
+- `sheetToGridData` gives validation rules as `dataValidations` only. `formatting.listValidations` and the dropdown editors it put on columns are gone. `parseTruncated` is gone too, because the full size is always known.
+- Numbers, dates, `TRUE`/`FALSE` and errors in CSV and TSV files become values instead of text, and text such as `=> see below` is no longer taken for a formula when it is saved.
+- Hidden sheets have no tab.
+
 ### Added
 
+- **Our own Excel engine** (`@alaarab/ogrid-react-xlsx/workbook`): reads, changes and writes `.xlsx`, `.xlsm` and CSV files without a grid or React, in browsers, workers, Node.js and Bun. It covers what ExcelJS did, including reading and writing large files bit by bit. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine).
 - `isImeKeyEvent` (`@alaarab/ogrid-core`): tells whether a key press belongs to an input method (Japanese, Chinese, Korean, ...). Use it in custom cell editors so the Enter that accepts a suggestion doesn't commit the cell.
 - **Screen reader announcements** (`@alaarab/ogrid-react-radix`, `-react-fluent`): sorting, opening an editor, changing a value, pasting, paging and selecting rows are now read out, as the accessibility guide described. Translate or reword them with the new `announcements` prop, or pass `false` to turn them off.
 - `dateToEditText` (`@alaarab/ogrid-core`): a date as text you can edit and parse again.
@@ -14,6 +26,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Changed
 
+- **Excel files open and save faster, with less memory** (`@alaarab/ogrid-react-xlsx`): ExcelJS is replaced by our own engine. A workbook of 100,000 × 50 numbers opens in 2.8 s instead of 12.8 s, the longest freeze while loading goes from 5 s to 0.3 s, and memory from 1.9 GB to 0.9 GB. The package is 328 kB instead of 516 kB with all dependencies (minified and compressed), and installs `fflate` instead of ExcelJS, JSZip and saxes with everything they need.
+- **Inserting and deleting rows and columns moves everything** (`@alaarab/ogrid-react-xlsx`): images, charts and their data ranges, pivot tables and their sources, tables, filters, print areas and sparklines now follow, as in Excel. They used to stay where they were. A name whose cells are all deleted becomes `#REF!` instead of disappearing. Formulas that name a table's columns, such as `SUM(Sales[Amount])`, follow when a column's header is changed or the column is deleted.
 - **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 73 kB in Radix and from 229 kB to 125 kB in Fluent (minified and compressed, with all dependencies).
 - **Running totals recalculate faster**: 4,000 rows of `=SUM($A$1:A2)`-style formulas take about 1.1 s instead of 5.7 s.
 - **Clearing the sort restores the order of your data**: rows used to stay in the last sorted order.
@@ -23,6 +37,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- **Files keep what the grid doesn't show** (`@alaarab/ogrid-react-xlsx`): slicers, sparklines, shapes, form controls, chart sheets, macros and links to other workbooks were lost when a workbook was saved. They are now kept (a workbook with macros downloads as `.xlsm`), and sheets nobody edited are copied as they were.
+- Formula results of `0`, `FALSE` and empty text no longer get lost when a workbook is saved.
 - **Cells stay under their headers with column virtualization** (`virtualScroll.columns`): after a horizontal scroll, body cells were shown under the wrong column headers. Skipped columns now keep their place in the table, including between pinned columns. Scrolled past the last unpinned column, the grid renders the last few columns instead of all of them.
 - **Typing with an input method** (`@alaarab/ogrid-react`, `-react-inputs`): the Enter that accepts a suggestion no longer commits or closes the cell editor, formula bar, name box, sheet name, filter, note, find box, date, time, color, slider or tags editor. Escape and the arrow keys stay with the suggestion list too.
 - **Date picker showed the previous day west of UTC** (`@alaarab/ogrid-react-inputs`): a `Date` value now opens on the day the grid displays, in every time zone.
@@ -32,7 +48,7 @@ All notable changes to OGrid will be documented in this file.
 - Editing a cell of a shared formula no longer changes text or sheet names in the neighboring formulas that look like references (`"Q1 2024"` became `"Q2 2024"`).
 - Ticking a row checkbox repaints only that row when the app holds the selection (`selectedRows`).
 - **Dates work in formulas**: cells holding a `Date` now count as numbers in `SUM`, `MIN`, `MAX`, `AVERAGE`, `MEDIAN`, `VLOOKUP`, `MATCH`, `ISNUMBER`, `XNPV` and similar functions, as in Excel. They used to be skipped.
-- **Defined names survive saving** (`@alaarab/ogrid-react-xlsx`): constants (`TaxRate`), formulas, whole columns, names scoped to one sheet and print areas were dropped or changed when a workbook was saved. They are now written back as they were, and follow inserted and deleted rows and columns. Names that point into another workbook are left out, because that link is not saved.
+- **Defined names survive saving** (`@alaarab/ogrid-react-xlsx`): constants (`TaxRate`), formulas, whole columns, names scoped to one sheet and print areas were dropped or changed when a workbook was saved. They are now written back as they were, and follow inserted and deleted rows and columns. Names that point into another workbook are kept, with the link.
 - **Date cells keep their time and stay dates** (`@alaarab/ogrid-react-xlsx`): editing or copying a date cell turned it into text or dropped its time. Numbers typed into cells formatted as text stay text.
 - **Row dragging without storing the order** (`rowDragging`): a dropped row jumped back when the app didn't keep the new order itself. It now stays until the app reorders its data. Moving a row with the keyboard keeps the active cell on that row, so it can be moved again.
 - **An open cell editor keeps its text while you scroll** a virtualized grid. The editor closes when its row is deleted.

@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { XlsxGrid } from '../XlsxGrid';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function load(workbook: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
-  return workbookFromBlob(new Blob([await workbook.xlsx.writeBuffer()]));
+async function load(workbook: Workbook): Promise<Workbook> {
+  return workbookFromBlob(await saveXlsx(workbook));
 }
 
 async function renderSheet(xSplit: number, hiddenColumn?: number) {
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new Workbook();
   const sheet = workbook.addWorksheet('Sheet');
   sheet.addRows([['A', 'B', 'C'], ['a1', 'b1', 'c1'], ['a2', 'b2', 'c2']]);
   if (xSplit > 0) sheet.views = [{ state: 'frozen', xSplit, ySplit: 1 }];

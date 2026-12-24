@@ -1,21 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { moveCellRange } from '@alaarab/ogrid-core';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 // Exercise file serialization after the grid's move path, including formula
 // writes that return no value event and a destination clipped by the sheet.
 describe('range move XLSX round trip', () => {
   test('a rejected move preserves source formulas and values in the exported file', async () => {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = new Workbook();
     workbook.addWorksheet('Data').addRows([
       ['Value', 'Formula'],
       [10, { formula: 'A2*2', result: 20 }],
       [30, { formula: 'A3*2', result: 60 }],
       [50, 'target'],
     ]);
-    const doc = new XlsxWorkbookDocument(await workbookFromBlob(new Blob([await workbook.xlsx.writeBuffer()])));
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(workbook)));
     const sheet = doc.sheet('Data');
     if (!sheet) throw new Error('missing sheet');
     const columns = sheet.columns.map((c) => ({ ...c, editable: true }));

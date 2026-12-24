@@ -96,6 +96,20 @@ export function subtract(range: Range, cut: Range): Range[] {
   return out;
 }
 
+/** The same cells in fewer ranges: first down each column, then across. */
+export function joinRanges(ranges: readonly Range[]): Range[] {
+  const join = (list: Range[], start: 'top' | 'left', end: 'bottom' | 'right', from: 'top' | 'left', to: 'bottom' | 'right') => {
+    const out: Range[] = [];
+    for (const range of [...list].sort((a, b) => a[from] - b[from] || a[to] - b[to] || a[start] - b[start])) {
+      const last = out[out.length - 1];
+      if (last && last[from] === range[from] && last[to] === range[to] && range[start] <= last[end] + 1) last[end] = Math.max(last[end], range[end]);
+      else out.push({ ...range });
+    }
+    return out;
+  };
+  return join(join([...ranges], 'top', 'bottom', 'left', 'right'), 'left', 'right', 'top', 'bottom');
+}
+
 /** The forms a range can be given in: `'A1:B2'`, `('A1', 'B2')`, `(1, 1, 2, 2)`, or an object. */
 export type RangeInput = string | Range | [string, string] | [number, number, number, number];
 

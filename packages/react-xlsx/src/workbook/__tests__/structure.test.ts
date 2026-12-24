@@ -46,6 +46,21 @@ describe('formulas follow', () => {
     expect(workbook.definedNames.get('Where')?.formula).toBe('Data!$B$6:$B$10');
   });
 
+  test('ranges written in unusual ways', () => {
+    const { data } = book();
+    const cases = {
+      'LOG10 (B5)+LOG10(100)': 'LOG10 (B6)+LOG10(100)',
+      'SUM(A1 : B5)': 'SUM(A2:B6)',
+      'SUM(A1:OFFSET(A1,B5,0))': 'SUM(A2:OFFSET(A2,B6,0))',
+      'SUM(Data!A1:Data!B5)': 'SUM(Data!A2:Data!B6)',
+      'SUM(A1:B2:C3)': 'SUM(A2:B3:C4)',
+      'SUM(A1:Last)': 'SUM(A2:Last)',
+    };
+    Object.keys(cases).forEach((formula, i) => { data.getCell(10 + i, 5).value = { formula }; });
+    data.insertRow(1, []);
+    expect(Object.values(cases).map((_, i) => data.getCell(11 + i, 5).formula)).toEqual(Object.values(cases));
+  });
+
   test('a renamed and a removed sheet', () => {
     const { workbook, data, other } = book();
     data.getCell('A1').value = { formula: "SUM('My Sheet'!A1:A3)+'my sheet'!B1" };
@@ -230,6 +245,21 @@ describe('sheets nobody opened', () => {
     expect(readXlsx(writeXlsx(workbook)).getWorksheet('Three')?.getCell('A1').value).toBe('far away');
   });
 
+  test('follow a sheet whose name is escaped in the file, in any of the ways there are', () => {
+    const name = `R&D "O'Brien"`;
+    for (const [ampersand, apostrophe] of [['&amp;', "'"], ['&#38;', '&apos;'], ['&#x26;', '&#39;']] as const) {
+      const workbook = new Workbook();
+      workbook.addWorksheet(name).getCell('A3').value = 3;
+      workbook.addWorksheet('Two').getCell('A1').value = { formula: `'${name.replaceAll("'", "''")}'!A3`, result: 3 };
+      const bytes = patch(writeXlsx(workbook), {
+        'xl/worksheets/sheet2.xml': (xml) => xml.replace(/<f>.*<\/f>/, `<f>${apostrophe}R${ampersand}D &quot;O${apostrophe}${apostrophe}Brien&quot;${apostrophe}!A3</f>`),
+      });
+      const read = readXlsx(bytes);
+      read.getWorksheet(name)?.insertRow(1, []);
+      expect(readXlsx(writeXlsx(read)).getWorksheet('Two')?.getCell('A1').formula).toBe(`'R&D "O''Brien"'!A4`);
+    }
+  });
+
   test('nothing is read or written anew for a workbook that is only opened and saved', () => {
     const bytes = file();
     const [before, after] = [partsOf(bytes), partsOf(readXlsx(bytes))];
@@ -248,4 +278,31 @@ test('text that no sheet uses any more is not left behind in the file', () => {
   expect(parts['xl/sharedStrings.xml']).not.toContain('secret');
   // Sheet B wasn't opened and still points at the same entry.
   expect(readXlsx(writeXlsx(read)).getWorksheet('B')?.getCell('A1').value).toBe('public');
+});
+
+test('sparklines, slicers and macros stay, and sparklines follow their cells', () => {
+  const workbook = new Workbook();
+  workbook.addWorksheet('Data').addRows([[1, 2, 3], [4, 5, 6]]);
+  const x14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+  const spark = `<ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="${x14}"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines><x14:sparkline><xm:f>Data!A1:C1</xm:f><xm:sqref>E1</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext>`;
+  const slicers = `<ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" xmlns:x14="${x14}"><x14:slicerList><x14:slicer xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId7"/></x14:slicerList></ext>`;
+  const slicerPart = `<slicers xmlns="${x14}"><slicer name="Region" cache="Slicer_Region" rowHeight="230716"/></slicers>`;
+  const bytes = patch(writeXlsx(workbook), {
+    'xl/worksheets/sheet1.xml': (xml) => xml.replace('</worksheet>', `<extLst>${spark}${slicers}</extLst></worksheet>`),
+    'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.microsoft.com/office/2007/relationships/slicer" Target="../slicers/slicer1.xml"/></Relationships>',
+    'xl/slicers/slicer1.xml': slicerPart,
+    'xl/vbaProject.bin': 'macros',
+    'xl/_rels/workbook.xml.rels': (xml) => xml.replace('</Relationships>', '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>'),
+    '[Content_Types].xml': (xml) => xml.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'application/vnd.ms-excel.sheet.macroEnabled.main+xml').replace('</Types>', '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/><Override PartName="/xl/slicers/slicer1.xml" ContentType="application/vnd.ms-excel.slicer+xml"/></Types>'),
+  });
+  const read = readXlsx(bytes);
+  read.worksheets[0]?.insertRow(1, ['new']);
+  const parts = partsOf(read);
+  const sheet = parts['xl/worksheets/sheet1.xml'] as string;
+  expect(sheet).toContain('<xm:f>Data!A2:C2</xm:f><xm:sqref>E2</xm:sqref>');
+  const id = /<x14:slicer\b[^>]*r:id="(\w+)"/.exec(sheet)?.[1];
+  expect(parts['xl/worksheets/_rels/sheet1.xml.rels']).toMatch(new RegExp(`Id="${id}"[^>]*slicer1\\.xml|slicer1\\.xml[^>]*Id="${id}"`));
+  expect(parts['xl/slicers/slicer1.xml']).toBe(slicerPart);
+  expect(parts['xl/vbaProject.bin']).toBe('macros');
+  expect(parts['[Content_Types].xml']).toContain('macroEnabled');
 });

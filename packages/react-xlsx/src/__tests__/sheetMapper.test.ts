@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
+import { type CellRichTextValue, readXlsx, Workbook, type Worksheet, writeXlsx } from '../workbook';
 import { sheetToGridData } from '../sheetMapper';
 
-function buildSheet(rows: unknown[][]): ExcelJS.Worksheet {
-  const wb = new ExcelJS.Workbook();
+function buildSheet(rows: unknown[][]): Worksheet {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('s');
   for (const row of rows) ws.addRow(row);
   return ws;
@@ -126,14 +126,12 @@ describe('sheetToGridData', () => {
   });
 
   test('extracts formulas and surfaces cached results', () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('s');
     ws.addRow([10, 20, 30]);
     ws.addRow([3, 4, 7]);
-    // ExcelJS uses { formula, result } as the discriminated value shape
-    // for formula cells. Our reader records the formula and surfaces
-    // the cached result so the grid renders the right thing on first
-    // paint, before the engine recalculates.
+    // The mapper records the formula and surfaces the cached result, so the
+    // grid shows the right thing on first paint, before it recalculates.
     ws.getCell('C1').value = { formula: 'A1+B1', result: 30 };
     ws.getCell('C2').value = { formula: 'A2+B2', result: 7 };
     const out = sheetToGridData(ws);
@@ -146,7 +144,7 @@ describe('sheetToGridData', () => {
   });
 
   test('promoted header re-indexes initialFormulas down by one and drops header-row formulas', () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('s');
     ws.addRow(['name', 'a', 'b', 'sum']);   // row 1 (header) — promoted away
     ws.addRow(['Ada', 10, 20, 30]);          // row 2 → data row 0
@@ -165,7 +163,7 @@ describe('sheetToGridData', () => {
   });
 
   test('handles missing cells as empty strings', () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('s');
     ws.getCell('A1').value = 'hi';
     ws.getCell('C1').value = 'bye';
@@ -184,11 +182,11 @@ describe('sheetToGridData', () => {
   });
 
   test('flattens rich-text cell values to plain strings', () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('s');
     ws.getCell('A1').value = {
       richText: [{ text: 'Hello ' }, { text: 'world' }],
-    } as ExcelJS.CellRichTextValue;
+    } as CellRichTextValue;
     const out = sheetToGridData(ws);
     expect(out.rows[0].A).toBe('Hello world');
   });
@@ -219,13 +217,11 @@ describe('sheetToGridData resource limits', () => {
 
   test('a single far-away cell does not allocate the declared rectangle', async () => {
     // Round-trip through xlsx bytes so the declared dimension comes from the file.
-    const src = new ExcelJS.Workbook();
+    const src = new Workbook();
     const ws = src.addWorksheet('s');
     ws.getCell(1, 1).value = 'x';
     ws.getCell(200000, 200).value = 1;
-    const buf = await src.xlsx.writeBuffer();
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as ArrayBuffer);
+    const wb = readXlsx(writeXlsx(src));
     const start = performance.now();
     const out = sheetToGridData(wb.getWorksheet('s'), { headerRow: 'none' });
     const elapsed = performance.now() - start;

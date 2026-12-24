@@ -180,9 +180,12 @@ for (const theme of themes) {
     const bold = page.getByRole('button', { name: 'Bold', exact: true });
     await expect(bold).toBeVisible();
     expect(await bold.evaluate(el => parseFloat(getComputedStyle(el).borderRadius))).toBeGreaterThan(0);
-    let release: (() => void) | undefined;
-    const waiting = new Promise<void>(resolve => { release = resolve; });
-    await page.route(/xlsxWorker[^/]*\.js/, async route => { await waiting; await route.continue(); });
+    // Hold back the file's bytes, so that it stays at loading.
+    await page.addInitScript(() => {
+      const { arrayBuffer } = Blob.prototype;
+      const released = new Promise(resolve => { addEventListener('release-file', resolve, { once: true }); });
+      Blob.prototype.arrayBuffer = async function () { await released; return arrayBuffer.call(this); };
+    });
     await page.goto('/?xlsx=1&streaming');
     try {
       const progress = page.getByRole('progressbar', { name: 'Workbook loading' });
@@ -193,7 +196,7 @@ for (const theme of themes) {
       await expect(cancel).toHaveCSS('border-top-style', 'solid');
       await expect(cancel).toHaveCSS('padding-top', '4px');
       expect(await cancel.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-    } finally { release?.(); }
+    } finally { await page.evaluate(() => dispatchEvent(new Event('release-file'))); }
     await expect(page.getByRole('button', { name: 'Enable editing' })).toBeEnabled({ timeout: 20_000 });
   });
 }

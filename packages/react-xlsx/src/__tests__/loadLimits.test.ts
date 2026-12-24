@@ -1,11 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import ExcelJS from 'exceljs';
-import { sheetToGridData, workbookFromBlob } from '../sheetMapper';
+import { saveXlsx, Workbook } from '../workbook';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData } from '../sheetMapper';
 
 async function fixture(): Promise<Blob> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new Workbook();
   wb.addWorksheet('Values').addRows([['x', 'y'], [1, 2], [3, 4]]);
-  return new Blob([await wb.xlsx.writeBuffer()]);
+  return await saveXlsx(wb);
 }
 
 /** Rewrite a plain ZIP into ZIP64 form: every central directory entry moves its
@@ -64,7 +65,7 @@ describe('workbookFromBlob load limits', () => {
     } finally { read.mockRestore(); }
   });
 
-  test('rejects declared ZIP entry sizes before ExcelJS parsing', async () => {
+  test('rejects declared ZIP entry sizes before parsing', async () => {
     const bytes = await (await fixture()).arrayBuffer();
     const view = new DataView(bytes);
     let central = -1;
@@ -101,14 +102,14 @@ describe('workbookFromBlob load limits', () => {
     const blob = new Blob(['a,b,c,d\n1,2,3,4\n5,6,7,8\n9,10,11,12\n']);
     const rowLimited = await workbookFromBlob(blob, { maxRows: 2 });
     expect(rowLimited.worksheets[0].rowCount).toBe(2);
-    expect(sheetToGridData(rowLimited.worksheets[0]).parseTruncated).toBe(true);
+    expect(sheetToGridData(rowLimited.worksheets[0]).truncated).toEqual({ rowCount: 4, columnCount: 4 });
     const colLimited = await workbookFromBlob(blob, { maxCols: 2 });
     expect(colLimited.worksheets[0].columnCount).toBe(2);
-    expect(sheetToGridData(colLimited.worksheets[0]).parseTruncated).toBe(true);
+    expect(sheetToGridData(colLimited.worksheets[0]).truncated).toEqual({ rowCount: 4, columnCount: 4 });
     const cellLimited = await workbookFromBlob(blob, { maxCells: 3 });
     expect(cellLimited.worksheets[0].rowCount).toBe(1);
     expect(cellLimited.worksheets[0].columnCount).toBe(3);
-    expect(sheetToGridData(cellLimited.worksheets[0]).parseTruncated).toBe(true);
+    expect(sheetToGridData(cellLimited.worksheets[0]).truncated).toEqual({ rowCount: 4, columnCount: 4 });
   });
 
   test('CSV fields, quoting and trailing newlines survive a limit boundary', async () => {
@@ -116,6 +117,6 @@ describe('workbookFromBlob load limits', () => {
     const wb = await workbookFromBlob(blob, { maxRows: 2, maxCols: 2, maxCells: 4 });
     const out = sheetToGridData(wb.worksheets[0], { headerRow: 'none' });
     expect(out.rows.map((r) => [r.A, r.B])).toEqual([['a\nb', 'c'], ['', 'd']]);
-    expect(out.parseTruncated).toBeUndefined();
+    expect(out.truncated).toBeUndefined();
   });
 });

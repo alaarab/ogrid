@@ -3,7 +3,7 @@
 // takes the text in pieces, so a sheet never has to be one string.
 
 import { MAX_COLUMN, MAX_ROW } from './address';
-import { decodeXml, readAttributes, XmlScanner, OPEN, textOf, type XmlElement } from './xml';
+import { decodeXml, openingTag, readAttributes, XmlScanner, OPEN, textOf, type XmlElement } from './xml';
 
 export interface FormulaSource { text: string; attrs: Record<string, string> | undefined }
 
@@ -24,6 +24,8 @@ const SLASH = 47;
 const QUOTE = 34;
 const APOSTROPHE = 39;
 const COLON = 58;
+const BANG = 33;
+const QUESTION = 63;
 const isNameEnd = (code: number) => code === 32 || code === GT || code === SLASH || code === 10 || code === 13 || code === 9;
 
 export class RowParser {
@@ -39,7 +41,7 @@ export class RowParser {
       if (at < 0 || at >= to) return;
       const first = xml.charCodeAt(at + 1);
       if (first === SLASH) { pos = at + 2; continue; }
-      if (first === 33 || first === 63) { pos = endOf(xml, first === 33 ? '-->' : '?>', at); continue; }
+      if (first === BANG || first === QUESTION) { pos = afterRemark(xml, at); continue; }
       const name = nameEnd(xml, at + 1);
       const close = tagEnd(xml, name);
       if (xml.charCodeAt(name - 1) !== 119 /* w */) { pos = close + 1; continue; }
@@ -50,7 +52,7 @@ export class RowParser {
       this.row = index;
       const wanted = this.handler.row(index, attrs);
       if (empty) pos = close + 1;
-      else if (wanted === false) pos = endOf(xml, `</${xml.slice(at + 1, name)}>`, close);
+      else if (wanted === false) pos = endOf(xml, `</${xml.slice(at + 1, name)}`, close);
       else pos = this.cells(xml, close + 1, index);
     }
   }
@@ -65,7 +67,7 @@ export class RowParser {
       if (at < 0) throw new Error('Unexpected end of XML');
       const first = xml.charCodeAt(at + 1);
       if (first === SLASH) return endOf(xml, '>', at);
-      if (first === 33) { pos = endOf(xml, '-->', at); continue; }
+      if (first === BANG || first === QUESTION) { pos = afterRemark(xml, at); continue; }
       let i = nameEnd(xml, at + 1);
       if (xml.charCodeAt(i - 1) !== 99 /* c */) { pos = skip(xml, at); continue; }
 
@@ -86,13 +88,13 @@ export class RowParser {
         if (equals < 0 || (quote !== QUOTE && quote !== APOSTROPHE)) throw new Error('Invalid XML in a sheet');
         const end = xml.indexOf(quote === QUOTE ? '"' : "'", open + 1);
         if (end < 0) throw new Error('Unexpected end of XML');
-        if (equals === i + 1 && code === 114 /* r */) column = columnOf(xml, open + 1, end) || column;
-        else if (equals === i + 1 && code === 115 /* s */) style = Number(xml.slice(open + 1, end)) || 0;
-        else if (equals === i + 1 && code === 116 /* t */) type = xml.slice(open + 1, end);
-        else {
+        const longName = equals === i + 1 ? '' : xml.slice(i, equals).trim();
+        if (longName.length > 1) {
           extra ??= {};
-          extra[xml.slice(i, equals).trim()] = decodeXml(xml.slice(open + 1, end));
-        }
+          extra[longName] = decodeXml(xml.slice(open + 1, end));
+        } else if (code === 114 /* r */) column = columnOf(xml, open + 1, end) || column;
+        else if (code === 115 /* s */) style = Number(xml.slice(open + 1, end)) || 0;
+        else if (code === 116 /* t */) type = xml.slice(open + 1, end);
         i = end + 1;
       }
       if (column > MAX_COLUMN) throw new Error('XLSX column exceeds Excel limits');
@@ -108,7 +110,9 @@ export class RowParser {
       for (;;) {
         const inner = xml.indexOf('<', i);
         if (inner < 0) throw new Error('Unexpected end of XML');
-        if (xml.charCodeAt(inner + 1) === SLASH) { i = endOf(xml, '>', inner); break; }
+        const next = xml.charCodeAt(inner + 1);
+        if (next === SLASH) { i = endOf(xml, '>', inner); break; }
+        if (next === BANG || next === QUESTION) { i = afterRemark(xml, inner); continue; }
         const name = nameEnd(xml, inner + 1);
         const last = xml.charCodeAt(name - 1);
         const short = name === inner + 2 || xml.charCodeAt(name - 2) === COLON;
@@ -171,6 +175,8 @@ function endOf(xml: string, what: string, from: number): number {
   if (at < 0) throw new Error('Unexpected end of XML');
   return at + what.length;
 }
+/** Past a comment or a processing instruction. */
+const afterRemark = (xml: string, at: number) => endOf(xml, xml.charCodeAt(at + 1) === BANG ? '-->' : '?>', at);
 function skip(xml: string, at: number): number {
   const scan = new XmlScanner(xml, at);
   if (scan.next() === OPEN) scan.skip();
@@ -187,7 +193,7 @@ function columnOf(xml: string, from: number, to: number): number {
   return column;
 }
 function rowOfFirstCell(xml: string, from: number): number | undefined {
-  const cell = /\s*<(?:\w+:)?c\s[^>]*?\br="[A-Z]+(\d+)"/y;
+  const cell = /\s*<(?:\w+:)?c\s[^>]*?\br\s*=\s*["'][A-Z]+(\d+)["']/y;
   cell.lastIndex = from;
   const match = cell.exec(xml);
   return match ? Number(match[1]) : undefined;
@@ -200,6 +206,8 @@ export interface SheetText {
   tail: string;
 }
 
+const DATA_START = openingTag('sheetData');
+
 /** Splits a sheet's text, arriving in pieces, into rows to read at once and the settings around them. */
 export class SheetReader {
   private text = '';
@@ -207,7 +215,8 @@ export class SheetReader {
   private head = '';
   /** `</row>`, with the file's prefix. */
   private rowEnd = '</row>';
-  private dataEnd = '</sheetData>';
+  /** `</sheetData`: a space can follow. */
+  private dataEnd = '</sheetData';
   private readonly rows: RowParser;
 
   constructor(handler: RowHandler) { this.rows = new RowParser(handler); }
@@ -215,35 +224,32 @@ export class SheetReader {
   push(piece: string): void {
     this.text += piece;
     if (this.state === 'head') {
-      const match = /<((?:[\w.-]+:)?)sheetData\s*(\/?)>/.exec(this.text);
+      const match = DATA_START.exec(this.text);
       if (!match) return;
       this.head = this.text.slice(0, match.index);
       this.text = this.text.slice(match.index + match[0].length);
       this.rowEnd = `</${match[1]}row>`;
-      this.dataEnd = `</${match[1]}sheetData>`;
-      this.state = match[2] ? 'tail' : 'rows';
+      this.dataEnd = `</${match[1]}sheetData`;
+      this.state = match[3] ? 'tail' : 'rows';
     }
     if (this.state !== 'rows') return;
     const end = this.text.indexOf(this.dataEnd);
+    const close = end < 0 ? -1 : this.text.indexOf('>', end);
+    // The rest of the tag is still to come.
+    if (end >= 0 && close < 0) return;
     const upTo = end >= 0 ? end : this.text.lastIndexOf(this.rowEnd) + this.rowEnd.length;
     if (end < 0 && upTo < this.rowEnd.length) return;
     this.rows.parse(this.text, 0, upTo);
-    this.text = this.text.slice(end >= 0 ? end + this.dataEnd.length : upTo);
+    this.text = this.text.slice(end >= 0 ? close + 1 : upTo);
     if (end >= 0) this.state = 'tail';
   }
 
+  /** The settings before the rows, once the rows have begun. */
+  get before(): string | undefined { return this.state === 'head' ? undefined : this.head; }
+
   finish(): SheetText {
-    if (this.state === 'rows') throw new Error('Unexpected end of XML');
+    // Better no sheet than one that looks empty and is saved that way.
+    if (this.state === 'rows' || (this.state === 'head' && /<(?:[\w.-]+:)?sheetData\b/.test(this.text))) throw new Error('Unexpected end of XML');
     return this.state === 'head' ? { head: this.text, tail: '' } : { head: this.head, tail: this.text };
   }
-}
-
-/** Inflated bytes as text, a few megabytes at a time. */
-export function* textPieces(bytes: Uint8Array, size = 4 << 20): Iterable<string> {
-  if (bytes[0] === 0xff || bytes[0] === 0xfe) {
-    yield new TextDecoder(bytes[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(bytes);
-    return;
-  }
-  const decoder = new TextDecoder();
-  for (let at = 0; at < bytes.length; at += size) yield decoder.decode(bytes.subarray(at, at + size), { stream: at + size < bytes.length });
 }

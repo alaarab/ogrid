@@ -1,5 +1,5 @@
 // What happens to a workbook when rows or columns come or go, or a sheet is
-// renamed or removed. Every change is a Move. Open sheets follow it at once;
+// renamed or removed, or a table changes. Every change is a Move. Open sheets follow it at once;
 // sheets nobody opened, and parts of the file such as charts, follow when
 // they are read or saved.
 
@@ -8,19 +8,22 @@ import { FormulaValue, type Cell, type SharedFormula, type Stored } from './cell
 import { shiftDrawing } from './drawing';
 import { mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type ReferenceEnd } from './references';
 import type { SheetContent } from './sheetContent';
+import { followTable, type TableMove } from './tableReferences';
 import type { ConditionalFormattingRule } from './types';
-import { isElement, localName, parseXml, textOf, xmlOf, type XmlElement, type XmlNode } from './xml';
+import { decodeXml, isElement, localName, parseXml, textOf, xmlOf, type XmlElement, type XmlNode } from './xml';
 
 export interface ShiftMove { kind: 'shift'; sheetId: number; sheet: string; axis: Axis; at: number; count: number }
 export type Move =
   | ShiftMove
   | { kind: 'rename'; sheetId: number; sheet: string; to: string }
-  | { kind: 'remove'; sheetId: number; sheet: string };
+  | { kind: 'remove'; sheetId: number; sheet: string }
+  | TableMove;
 
 const escaped = (name: string) => name.toLowerCase().replace(/'/g, "''");
 
-/** A formula after a move. `owner` is the id of the sheet it is on, if it is on one. */
-export function followMove(formula: string, owner: number | undefined, move: Move): string {
+/** A formula after a move. `owner` is the id of the sheet it is on and `cell` its place there, if it has them. */
+export function followMove(formula: string, owner: number | undefined, move: Move, cell?: { row: number; col: number }): string {
+  if (move.kind === 'table') return followTable(formula, owner, move, cell);
   const own = owner === move.sheetId;
   if (!own && !formula.toLowerCase().includes(escaped(move.sheet))) return formula;
   if (move.kind === 'shift') return shiftReferences(formula, own ? move.sheet : '', move.sheet, move.axis, move.at, move.count);
@@ -52,7 +55,7 @@ function followShared(owner: number, move: Move): Follow {
   if (move.kind !== 'shift') {
     const done = new Map<SharedFormula, SharedFormula>();
     return (_cell, _stored, source) => {
-      const next = done.get(source) ?? { ...source, text: followMove(source.text, owner, move) };
+      const next = done.get(source) ?? { ...source, text: followMove(source.text, owner, move, source) };
       done.set(source, next);
       return next;
     };
@@ -99,7 +102,7 @@ function followFormulas(content: SheetContent, move: Move): void {
   for (const row of content.rows.list()) for (const cell of row.cells) {
     const stored: Stored | undefined = cell?.stored;
     if (!cell || !(stored instanceof FormulaValue)) continue;
-    const source = typeof stored.source === 'string' ? followMove(stored.source, owner, move) : shared(cell, stored, stored.source);
+    const source = typeof stored.source === 'string' ? followMove(stored.source, owner, move, cell) : shared(cell, stored, stored.source);
     const range = own && move.kind === 'shift' && stored.array !== undefined ? parseRange(stored.array) : undefined;
     const array = range ? encodeRange(moveRange(range, move as ShiftMove) ?? range) : stored.array;
     if (source !== stored.source || array !== stored.array) cell.stored = stored.with({ source, array });
@@ -284,9 +287,28 @@ export function moveMarkup(node: XmlElement, owner: number | undefined, move: Mo
   return { ...node, attrs, children: node.children.map((item) => isElement(item) ? moveMarkup(item, owner, move) : item) };
 }
 
+/** Source text to look for sheet names in. Programs differ in what they escape: O'Brien may be O&apos;Brien or O&#39;Brien. */
+const readable = (xml: string) => decodeXml(xml).toLowerCase();
+
+/**
+ * Whether formulas in source text refer to what moved: a table, or a sheet as in
+ * One!A1, 'One more'!A1 or One:Two!A1. A sheet called "One" isn't found in "standalone".
+ */
+export function isAffected(xml: string, moves: readonly Move[]): boolean {
+  const text = readable(xml);
+  const names = new Set(moves.flatMap((move) => move.kind === 'table' ? [move.table.toLowerCase()] : ['!', "'!", ':'].map((end) => escaped(move.sheet) + end)));
+  return [...names].some((name) => text.includes(name));
+}
+
 /** The same for source text, which stays exactly as it is when nothing in it moves. */
 export function moveXml(xml: string, owner: number | undefined, move: Move): string {
-  if (move.sheetId !== owner && !xml.toLowerCase().includes(escaped(move.sheet))) return xml;
+  if (move.kind === 'table') {
+    if (!readable(xml).includes(move.table.toLowerCase())) return xml;
+  } else if (move.sheetId !== owner) {
+    // In a formula, or by itself as in a pivot table's source.
+    const text = readable(xml);
+    if (!text.includes(move.sheet.toLowerCase()) && !text.includes(escaped(move.sheet))) return xml;
+  }
   const before = parseXml(xml);
   const after = moveMarkup(before, owner, move);
   return xmlOf(before) === xmlOf(after) ? xml : xmlOf(after);
@@ -303,7 +325,7 @@ export function applyMove(content: SheetContent, move: Move): void {
   if (content.source) {
     content.source = { ...content.source, sections: content.source.sections.map((section) => section.print === undefined ? { ...section, raw: moveXml(section.raw, id, move) } : section) };
   }
-  for (const table of content.tables) table.follow((formula) => followMove(formula, id, move));
+  for (const table of content.tables) table.follow((formula) => followMove(formula, id, move, { row: table.range.top, col: table.range.left }));
   if (move.kind === 'shift' && move.sheetId === id) moveSheet(content, move);
 }
 

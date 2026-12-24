@@ -84,11 +84,9 @@ With `allowValidationEditing`, select cells and choose **Data validation…** fr
 
 ## Excel files
 
-`XlsxGrid` imports ExcelJS list, whole, decimal, date, time, text-length, and custom validations at cell/range granularity, including messages and alert styles. It resolves list ranges and defined names against live workbook values. With `editable`, the validation editor is enabled, changes are undoable, and export writes edited or added rules back as Excel validations. Untouched source rules, header validations, and validations outside configured load limits remain in the workbook. Use serializable row ranges when persisting the rule model. XLSX export materializes row predicates into the cells that match the current sheet data.
+`XlsxGrid` imports list, whole, decimal, date, time, text-length, and custom validations at cell/range granularity, including messages and alert styles. It resolves list ranges and defined names against live workbook values. With `editable`, the validation editor is enabled, changes are undoable, and export writes edited or added rules back as Excel validations. Untouched source rules, header validations, and validations outside configured load limits remain in the workbook. Use serializable row ranges when persisting the rule model. XLSX export materializes row predicates into the cells that match the current sheet data.
 
 `circleInvalidData` also works on `XlsxGrid`, `XlsxWorkbookGrid`, and the browser `mount()` options.
-
-Import through `workbookFromBlob` or `XlsxWorkbookGrid` to preserve formula-valued whole-number, decimal, text-length, and date bounds with OGrid's OOXML adapter. Streaming carries mapped rules into **Enable editing**, including per-cell dropdowns and alert behavior. The handover restores validation serialization on the hydrated workbook, so formula date bounds survive both native workbook export and the document's edited export.
 
 Warning decisions for one paste or fill finish together before the accepted changes are applied. A cut clears only the source cells whose destinations were accepted, and one undo restores the operation. Range moves cancel the whole move when a destination fails validation. Spill children remain read-only; `circleInvalidData` also checks their computed values.
 
@@ -96,4 +94,4 @@ Row and column insertion or deletion shifts validation targets, anchors and form
 
 XLSX import and export preserve formula bounds and each original relative anchor, including unloaded rule fragments. Date bounds use the core's 1900 date system internally and convert back to a workbook's 1904 system on export. Literal clock bounds export as fractions of a day. Lists containing commas, semicolons, quotes, newlines or more than 255 characters use a very hidden helper sheet and a defined name.
 
-Low-level `sheetToGridData()` consumers can pass `dataValidations={mapped.dataValidations}` for per-cell rules. Existing column dropdowns and `formatting.listValidations` remain available when one list covers every loaded data row in a column.
+Low-level `sheetToGridData()` consumers can pass `dataValidations={mapped.dataValidations}` for per-cell rules.

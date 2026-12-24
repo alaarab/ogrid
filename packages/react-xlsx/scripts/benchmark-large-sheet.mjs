@@ -1,8 +1,8 @@
-// Run: bun packages/react-xlsx/scripts/benchmark-large-sheet.mjs
-// Dense numeric 100k × 50, plus a header; this is deliberately outside the unit suite.
-import ExcelJS from 'exceljs';
+// Run: bun packages/react-xlsx/scripts/benchmark-large-sheet.mjs [rows] [columns]
+// Dense numbers, 100k x 50 plus a header by default. Deliberately outside the unit suite.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { workbookFromBlob } from '../src/sheetMapper.ts';
+import { workbookFromBlob } from '../src/loadWorkbook.ts';
+import { saveXlsx, Workbook } from '../src/workbook/index.ts';
 import { XlsxWorkbookDocument } from '../src/xlsxDocument.ts';
 
 const report = (phase, start) => console.log(JSON.stringify({
@@ -13,19 +13,22 @@ const report = (phase, start) => console.log(JSON.stringify({
 }));
 
 // --write file.xlsx and --read file.xlsx allow measuring opening in a fresh process.
-const [mode, filename] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const mode = args[0]?.startsWith('--') ? args.shift() : undefined;
+const filename = mode && args.shift();
+const [rows = 100_000, columns = 50] = args.map(Number);
 let start = performance.now();
 let blob;
 if (mode === '--read') {
   blob = new Blob([readFileSync(filename)]);
 } else {
-  let wb = new ExcelJS.Workbook();
+  let wb = new Workbook();
   let ws = wb.addWorksheet('Dense');
-  ws.addRow(Array.from({ length: 50 }, (_, c) => `Column ${c + 1}`));
-  for (let r = 0; r < 100_000; r++) ws.addRow(Array.from({ length: 50 }, (_, c) => r * 50 + c));
+  ws.addRow(Array.from({ length: columns }, (_, c) => `Column ${c + 1}`));
+  for (let r = 0; r < rows; r++) ws.addRow(Array.from({ length: columns }, (_, c) => r * columns + c));
   report('generate', start);
   start = performance.now();
-  blob = new Blob([await wb.xlsx.writeBuffer()]);
+  blob = await saveXlsx(wb);
   console.log(JSON.stringify({ fileMiB: Number((blob.size / 1024 ** 2).toFixed(2)) }));
   report('write', start);
   if (mode === '--write') {
@@ -43,6 +46,10 @@ start = performance.now();
 const doc = new XlsxWorkbookDocument(parsed);
 const state = doc.sheet('Dense');
 report('map-document', start);
-if (state.rows.length !== 100_000 || state.columns.length !== 50 || state.source.truncated || state.rows[99_999].AX !== 4_999_999) {
+if (state.rows.length !== rows || state.columns.length !== columns || state.source.truncated || state.rows[rows - 1][state.columns[columns - 1].columnId] !== rows * columns - 1) {
   throw new Error('Dense worksheet did not load completely');
 }
+start = performance.now();
+doc.setCellValues('Dense', [{ rowId: 0, columnId: 'A', value: -1 }]);
+await doc.toBlob();
+report('edit-and-save', start);

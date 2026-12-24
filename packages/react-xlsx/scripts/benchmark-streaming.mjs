@@ -2,35 +2,35 @@
 // bun .../benchmark-streaming.mjs --generate /tmp/ogrid-stream-fixtures
 // node .../benchmark-streaming.mjs --browser stream /tmp/.../10k20.xlsx
 // node .../benchmark-streaming.mjs --browser full /tmp/.../10k20.xlsx
+// Another version to compare with: its browser bundle's dist directory as the last argument.
 import { createServer } from 'node:http';
-import { mkdir, readFile, readdir, copyFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
-import ExcelJS from '../node_modules/exceljs/excel.js';
 
-const [command, mode, filename] = process.argv.slice(2);
+const [command, mode, filename, otherDist] = process.argv.slice(2);
 if (command === '--generate') {
+  const { XlsxStreamWriter } = await import('../src/workbook/index.ts');
   await mkdir(mode, { recursive: true });
   for (const [name, rows, cols, styled] of [['10k20', 10000, 20, false], ['100k50', 100000, 50, false], ['styled20k30', 20000, 30, true]]) {
     const path = join(mode, name + '.xlsx');
-    // Reuse the structure branch's dense fixture when supplied on this machine.
-    if (name === '100k50') {
-      try { await copyFile('/tmp/ogrid-xlsx-structure-100k50.xlsx', path); continue; } catch { /* Generate if absent. */ }
-    }
-    const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: path, useStyles: styled, useSharedStrings: true });
-    const ws = wb.addWorksheet('Dense');
-    ws.addRow(Array.from({ length: cols }, (_, c) => `Column ${c + 1}`)).commit();
+    const file = await open(path, 'w');
+    const writer = new XlsxStreamWriter(async (chunk) => { await file.write(chunk); }, { strings: 'shared' });
+    const ws = writer.addWorksheet('Dense');
+    ws.addRow(Array.from({ length: cols }, (_, c) => `Column ${c + 1}`));
     for (let r = 0; r < rows; r++) {
       const row = ws.addRow(Array.from({ length: cols }, (_, c) => r * cols + c));
       if (styled) row.eachCell(cell => { cell.numFmt = '#,##0.00'; cell.font = { bold: r % 2 === 0, color: { argb: 'FF217346' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: r % 2 ? 'FFFFF2CC' : 'FFE2EFDA' } }; });
-      row.commit();
+      if (r % 1000 === 999) await writer.flush(ws);
     }
-    ws.commit(); await wb.commit();
+    await writer.finish();
+    await file.close();
     console.log('Generated ' + path);
   }
 } else if (command === '--browser') {
-  const dist = new URL('../../react-xlsx-browser/dist/', import.meta.url);
+  const dist = otherDist ? pathToFileURL(`${otherDist}/`) : new URL('../../react-xlsx-browser/dist/', import.meta.url);
   const assets = new Map(await Promise.all((await readdir(dist)).filter(name => /\.(js|css)$/.test(name)).map(async name => ['/' + name, await readFile(new URL(name, dist))])));
   const input = await readFile(filename);
   const server = createServer((request, response) => {

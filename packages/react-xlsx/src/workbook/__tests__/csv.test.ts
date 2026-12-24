@@ -21,8 +21,16 @@ describe('readCsv', () => {
     ]);
   });
   test('what only looks like a number or date stays text', () => {
-    const text = ['007', '12345678901234567890', '2023-02-29', '1,5', '+', '-', '1e', 'Infinity', '3/4/2024'];
+    const text = ['007', '12345678901234567890', '2023-02-29', '1,5', '+', '-', '1e', 'Infinity', '3/4/2024', '12e456', '1e-999', '0001-01-01', '1850-05-05', '1899-12-31', '1900-01-01T00:00:00+02:00'];
     expect(values(text.join(';'), { delimiter: ';' })).toEqual(text);
+  });
+  test('formulas, as when Excel opens the file', () => {
+    const sheet = readCsv('n,total\n3,=A2*2\n4," =SUM(A2,A3) "\n5,=> see below').worksheets[0];
+    expect([2, 3, 4].map((row) => sheet?.getCell(row, 2).value)).toEqual([{ formula: 'A2*2' }, { formula: 'SUM(A2,A3)' }, '=> see below']);
+  });
+  test('dates from the first one Excel has', () => {
+    expect(values('1900-01-01,0e5')).toEqual([new Date('1900-01-01T00:00:00Z'), 0]);
+    expect(values('3/4/1850', { dateOrder: 'mdy' })).toEqual(['3/4/1850']);
   });
   test('local dates once their order is known', () => {
     expect(values('3/4/2024', { dateOrder: 'mdy' })).toEqual([new Date('2024-03-04T00:00:00Z')]);
@@ -54,6 +62,14 @@ describe('writeCsv', () => {
   test('values as shown, with other separators', () => {
     expect(writeCsv(book(), { formatted: true, delimiter: ';', newline: '\n', skipEmptyRows: true, bom: true })).toBe('\ufeffa,b;"say ""x""";" pad";;1,234.50;TRUE\n2;02-29-24;link\n');
   });
+  test('what a number format hides stays hidden', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.addRow([0, 5, { formula: 'A1', result: 0 }, 7]);
+    for (const [address, numFmt] of [['A1', '0;-0;;@'], ['B1', ';;;'], ['C1', '0;-0;;@']] as const) sheet.getCell(address).numFmt = numFmt;
+    expect(writeCsv(workbook, { formatted: true })).toBe(',,,7\r\n');
+    expect(writeCsv(workbook)).toBe('0,5,0,7\r\n');
+  });
   test('text a spreadsheet would run as a formula is made harmless', () => {
     const workbook = new Workbook();
     workbook.addWorksheet('S').addRow(['=1+1', '-5', '@x', -5]);
@@ -63,5 +79,10 @@ describe('writeCsv', () => {
   test('comes back the same', () => {
     const text = 'a,"b\n""c""",1.5,TRUE,2024-02-29,007\r\n';
     expect(writeCsv(readCsv(text))).toBe(text);
+  });
+  test('a formula whose result is not known is written itself', () => {
+    const workbook = readCsv('3,=A1*2');
+    for (const formatted of [false, true]) expect(writeCsv(workbook, { formatted, preventFormulaInjection: false })).toBe('3,=A1*2\r\n');
+    expect(writeCsv(workbook)).toBe("3,'=A1*2\r\n");
   });
 });

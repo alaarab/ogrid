@@ -1,23 +1,24 @@
 import '@testing-library/jest-dom';
 import { describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { workbookFromBlob } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
+import { partsOf } from '../workbook/__tests__/helpers';
 
 const MEETING = new Date('2024-01-10T14:30:00Z');
 
 /** When: dates, one with a time. Year: a formula on it. Code: text cells. */
-async function dateWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function dateWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Dates');
   ws.addRow(['When', 'Year', 'Code']);
   ws.addRow([MEETING, { formula: 'YEAR(A2)', result: 2024 }, '00123']);
   ws.addRow([new Date('2024-02-20T00:00:00Z'), { formula: 'YEAR(A3)', result: 2024 }, '00456']);
   ws.getColumn(1).numFmt = 'yyyy-mm-dd hh:mm';
   ws.getColumn(3).numFmt = '@';
-  return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+  return workbookFromBlob(await saveXlsx(wb));
 }
 
 function cellAt(row: number, column: number): HTMLElement {
@@ -68,6 +69,22 @@ describe('xlsx date cells', () => {
     fireEvent.keyDown(await editCell(0, 0), { key: 'Enter' });
     await waitFor(() => expect(document.querySelector('tbody input:not([type="checkbox"]), tbody textarea') === null).toBe(true));
     expect(value(0, 0)).toEqual(MEETING);
+  });
+
+  test('a time goes into the file as a part of a day', async () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('Dates');
+    ws.addRows([['Start'], [0.5], [0.25]]);
+    ws.getColumn(1).numFmt = 'h:mm';
+    let doc: XlsxWorkbookDocument | undefined;
+    render(<XlsxWorkbookGrid workbook={await workbookFromBlob(await saveXlsx(wb))} height={400} editable onDocument={(d) => { doc = d; }} />);
+    await screen.findByText('12:00');
+    const input = await editCell(0, 0);
+    fireEvent.change(input, { target: { value: '14:30' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText('14:30')).toBeInTheDocument();
+    const xml = partsOf(new Uint8Array(await (await doc!.toBlob()).arrayBuffer()))['xl/worksheets/sheet1.xml'];
+    expect(Number(/<c r="A2"[^>]*><v>([^<]*)</.exec(xml ?? '')?.[1])).toBeCloseTo(14.5 / 24, 9);
   });
 
   test('a day that does not exist stays as typed', async () => {

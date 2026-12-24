@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatGeneral, formatWithNumFmt, isDateFormat } from '../numFmt';
+import { dateToSerial, formatGeneral, formatWithNumFmt, isDateFormat } from '../numFmt';
 
 const fmt = (value: unknown, numFmt?: string) => formatWithNumFmt(value, numFmt)?.text;
 
@@ -59,4 +59,11 @@ describe('formatWithNumFmt', () => {
     expect(isDateFormat('#,##0.00')).toBe(false);
     expect(isDateFormat('"d"0')).toBe(false);
   });
+});
+
+test('a time without a day is a part of one, whichever day a program put it on', () => {
+  for (const day of ['1899-12-30', '1899-12-31']) {
+    for (const date1904 of [false, true]) expect(dateToSerial(new Date(`${day}T18:00:00Z`), date1904)).toBe(0.75);
+  }
+  expect([dateToSerial(new Date('1900-01-01T00:00:00Z')), dateToSerial(new Date('1904-01-01T06:00:00Z'), true)]).toEqual([1, 0.25]);
 });

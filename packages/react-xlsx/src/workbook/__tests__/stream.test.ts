@@ -44,6 +44,20 @@ describe('reading a file bit by bit', () => {
     for await (const _ of file.rows('Empty')) throw new Error('No rows expected');
   });
 
+  test('columns and views are there before the first row', async () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('Data', { views: [{ state: 'frozen', ySplit: 1 }] });
+    sheet.addRows([['a', 'b'], [1, 2]]);
+    sheet.getColumn(2).width = 30;
+    const file = await openXlsxStream(blobOf(writeXlsx(workbook)));
+    for await (const row of file.rows('Data')) {
+      expect(row.number).toBe(1);
+      expect(file.workbook.getWorksheet('Data')?.getColumn(2).width).toBe(30);
+      expect(file.workbook.getWorksheet('Data')?.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
+      break;
+    }
+  });
+
   test('can be stopped, reports progress and says what is wrong', async () => {
     const file = await openXlsxStream(blobOf(book()));
     const stop = new AbortController();

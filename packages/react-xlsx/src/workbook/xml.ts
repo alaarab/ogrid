@@ -228,6 +228,10 @@ export function readAttributes(xml: string, from: number, to: number): Record<st
   return out;
 }
 
+/** Finds an element's opening tag in source text: its prefix, its attributes, and "/" when it is empty. A quoted value may hold a ">". */
+export const openingTag = (name: string): RegExp =>
+  new RegExp(`<((?:[\\w.-]+:)?)${name}((?:\\s+[\\w.:-]+\\s*=\\s*(?:"[^"]*"|'[^']*'))*)\\s*(\\/?)>`);
+
 export function parseXml(xml: string): XmlElement {
   const scan = new XmlScanner(xml);
   for (;;) {

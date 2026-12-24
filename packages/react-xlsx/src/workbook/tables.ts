@@ -5,6 +5,7 @@ import { decodeAddress, encodeRange, type Range } from './address';
 import { FormulaValue, type Cell, type Stored } from './cells';
 import { translateFormula } from './references';
 import { moveFilter, moveRange, type ShiftMove } from './structure';
+import { columnReference, type TableMove } from './tableReferences';
 import type { CellInput, CellStyle, CellValue, TableColumn, TableStyle, TotalsRowFunction } from './types';
 import type { Worksheet } from './worksheet';
 import type { XmlElement } from './xml';
@@ -28,8 +29,7 @@ const SUBTOTALS: Partial<Record<TotalsRowFunction, number>> = { average: 101, co
 export function totalsFormula(table: string, column: TableColumn): string | undefined {
   const { totalsRowFunction: use, totalsRowFormula } = column;
   if (!use || use === 'none') return undefined;
-  // Brackets and quotes in a column name are escaped inside a table reference.
-  return use === 'custom' ? totalsRowFormula : `SUBTOTAL(${SUBTOTALS[use]},${table}[${column.name.replace(/['#[\]]/g, "'$&")}])`;
+  return use === 'custom' ? totalsRowFormula : `SUBTOTAL(${SUBTOTALS[use]},${table}${columnReference(column.name)})`;
 }
 
 interface Snapshot { stored: Stored; styleId: number; row: number; col: number }
@@ -53,8 +53,14 @@ export class Table {
     this.headerRow = options.headerRow ?? true;
     this.hasTotals = options.totalsRow ?? false;
     this.style = options.style ?? {};
+    this.known = this.names();
   }
   private hasTotals: boolean;
+  /** What formulas call the table and its columns. */
+  private known: { name: string; columns: Map<TableColumn, string> };
+  private names(): { name: string; columns: Map<TableColumn, string> } {
+    return { name: this.displayName, columns: new Map(this.columns.map((column) => [column, column.name])) };
+  }
 
   /** @internal */
   static create(worksheet: Worksheet, { ref, rows, columns, ...options }: TableDefinition): Table {
@@ -82,6 +88,7 @@ export class Table {
       const node = this.columnNodes.get(column);
       if (node) copy.columnNodes.set(copy.columns[i] as TableColumn, node);
     });
+    copy.known = { ...this.known, columns: new Map([...this.known.columns].map(([column, name]) => [copy.columns[this.columns.indexOf(column)] ?? { ...column }, name])) };
     return copy;
   }
 
@@ -147,7 +154,7 @@ export class Table {
     if (this.hasTotals) {
       this.columns.forEach((column, i) => {
         const cell = style(at(i), column.style);
-        const formula = totalsFormula(this.name, column);
+        const formula = totalsFormula(this.displayName, column);
         const label = column.totalsRowLabel ?? (i === 0 && !formula ? 'Total' : undefined);
         if (label !== undefined && !formula) column.totalsRowLabel = label;
         cell.value = formula ? { formula, ...(column.totalsRowResult === undefined ? {} : { result: column.totalsRowResult }) } : label ?? null;
@@ -162,6 +169,7 @@ export class Table {
     this.clear();
     edit(rows);
     this.store(rows.length ? rows : [this.columns.map(() => null)]);
+    this.worksheet.workbook.followTables([this]);
   }
 
   /** Add a data row at the end, or before a zero-based index. The table grows down over what is below it. */
@@ -192,6 +200,19 @@ export class Table {
     this.change(() => { Object.assign(column, changes); });
   }
 
+  /** @internal What changed about the table and its columns since formulas were last told, if anything. */
+  changes(): TableMove | undefined {
+    const { worksheet, known, range } = this;
+    const isGone = !worksheet.content.tables.includes(this);
+    if (!isGone) this.matchHeader();
+    const columns = [...known.columns].map(([column, name]) => ({ name, to: this.columns.includes(column) ? column.name : undefined }));
+    this.known = this.names();
+    if (!isGone && known.name === this.displayName && columns.every(({ name, to }) => name === to)) return undefined;
+    // Without a data row it can't be a table any more, though some of its cells may be left.
+    const plain = isGone && this.firstRow <= this.lastRow && this.columns.length ? { headerRow: this.headerRow, totalsRow: this.hasTotals } : undefined;
+    return { kind: 'table', sheetId: worksheet.id, sheet: worksheet.name, table: known.name, to: isGone ? undefined : this.displayName, range, columns, ...(plain ? { plain } : {}) };
+  }
+
   /** @internal Rewrite the formulas the table itself holds. */
   follow(change: (formula: string) => string): void {
     for (const column of this.columns) {
@@ -204,7 +225,7 @@ export class Table {
   move(move: ShiftMove): boolean {
     const before = this.range;
     const after = moveRange(before, move);
-    if (!after) return false;
+    if (!after) { this.columns = []; return false; }
     const { axis, at, count } = move;
     if (this.filterNode) this.filterNode = moveFilter(this.filterNode, { ...before, bottom: this.lastRow }, move);
     if (axis === 'row') {
@@ -224,14 +245,20 @@ export class Table {
   /** @internal Excel refuses a table whose column names differ from its header cells. The cells win. */
   matchHeader(): void {
     if (!this.headerRow) return;
+    // Cells covered by a merged one have no text of their own. Their columns keep their names.
+    const cells = this.columns.map((_, i) => this.worksheet.getCell(this.range.top, this.range.left + i));
+    const texts = cells.map((cell) => cell.master === cell ? cell.text : '');
+    const taken = new Set(texts.map((text) => text.toLowerCase()));
     const used = new Set<string>();
     this.columns.forEach((column, i) => {
-      const cell = this.worksheet.getCell(this.range.top, this.range.left + i);
-      const shown = cell.text || column.name || `Column${i + 1}`;
+      const cell = cells[i] as Cell;
+      const text = texts[i];
+      const shown = text || column.name || `Column${i + 1}`;
       let name = shown;
-      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${shown}${n}`;
+      for (let n = 2; used.has(name.toLowerCase()) || (name !== text && taken.has(name.toLowerCase())); n++) name = `${shown}${n}`;
       used.add(name.toLowerCase());
       column.name = name;
+      if (cell.master !== cell) return;
       if (cell.stored !== name && !(typeof cell.stored === 'object' && cell.stored && 'richText' in cell.stored && name === shown)) cell.value = name;
     });
   }

@@ -13,7 +13,7 @@ import XlsxStreamingDemo from '@site/src/components/demos/XlsxStreamingDemo';
 
 # XLSX Import & Export
 
-Render any `.xlsx`, CSV, or TSV blob as a fully featured OGrid, edit and format it, and save it back out as a real `.xlsx` workbook. Multi-sheet workbooks get tabbed navigation, formulas evaluate live, cells show the workbook's own styles and number formats, and Excel-style cell references (A1, B2…) are on by default.
+Render any `.xlsx`, `.xlsm`, CSV, or TSV blob as a fully featured OGrid, edit and format it, and save it back out as a real `.xlsx` workbook. Multi-sheet workbooks get tabbed navigation, formulas evaluate live, cells show the workbook's own styles and number formats, and Excel-style cell references (A1, B2…) are on by default.
 
 <XlsxImportDemo />
 
@@ -25,6 +25,8 @@ Two packages ship this:
 | [`@alaarab/ogrid-react-xlsx-browser`](https://www.npmjs.com/package/@alaarab/ogrid-react-xlsx-browser) | Static HTML pages, SharePoint Framework drops, or any no-bundler context. Self-contained ESM with local lazy chunks. |
 
 Both expose the same component surface — `XlsxWorkbookGrid`, `XlsxGrid`, and an imperative `mount()` helper.
+
+To read or write Excel files without showing a grid, see [Excel Files Without a Grid](./workbook-engine).
 
 ## React (with a bundler)
 
@@ -47,12 +49,11 @@ function Preview({ file }: { file: Blob }) {
   <TabItem value="single" label="Single sheet">
 
 ```tsx
-import { XlsxGrid, workbookFromBlob } from '@alaarab/ogrid-react-xlsx';
+import { XlsxGrid, workbookFromBlob, type Workbook } from '@alaarab/ogrid-react-xlsx';
 import { useEffect, useState } from 'react';
-import type ExcelJS from 'exceljs';
 
 function SingleSheet({ file }: { file: Blob }) {
-  const [wb, setWb] = useState<ExcelJS.Workbook | null>(null);
+  const [wb, setWb] = useState<Workbook | null>(null);
   useEffect(() => { workbookFromBlob(file).then(setWb); }, [file]);
   if (!wb) return null;
   return <XlsxGrid workbook={wb} sheetName="Summary" density="compact" />;
@@ -66,19 +67,18 @@ function SingleSheet({ file }: { file: Blob }) {
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `blob` | `Blob` | — | The raw `.xlsx`/CSV/TSV file. Parsed inside the component. Use this OR `workbook`. |
-| `workbook` | `ExcelJS.Workbook` | — | A pre-parsed workbook. Use this OR `blob`. |
-| `streaming` | `boolean` | `true` for Blobs ≥ 1 MiB without `onDocument` | Progressive value preview, progress and cancellation; `false` uses the eager formatted view. CSV/TSV use the existing loader. |
-| `streamOptions` | `{ workerFactory?, chunkSize?, maxSharedStringsBytes? }` | 256 rows / 32 MiB shared strings | Override worker hosting or the streaming budgets. `workerFactory: null` uses the fallback. |
-| `onLoadProgress` | `(percent: number) => void` | — | Worksheet compressed bytes consumed, from 0 to 100. Metadata and shared-string parsing precede worksheet progress. |
-| `onStreamedWorkbook` | `(workbook: StreamedXlsxWorkbook) => void` | — | Completed preview, with `toBlob()` and `loadDocument()` for lazy editing. |
+| `blob` | `Blob` | — | The raw `.xlsx`/`.xlsm`/CSV/TSV file. Parsed inside the component. Use this OR `workbook`. |
+| `workbook` | [`Workbook`](./workbook-engine) | — | A workbook you read or built yourself. Use this OR `blob`. |
+| `streaming` | `boolean` | `true` for Blobs ≥ 1 MiB without `onDocument` | Progressive value preview, progress and cancellation; `false` loads the whole formatted workbook first. CSV/TSV files always load whole. |
+| `onLoadProgress` | `(percent: number) => void` | — | How much of the worksheets has been read, from 0 to 100. |
+| `onStreamedWorkbook` | `(workbook: StreamedXlsxWorkbook) => void` | — | Completed preview, with `toBlob()`, `download()` and `loadDocument()` for lazy editing. |
 | `height` | `number \| string` | `'100%'` | Container height. |
 | `initialSheet` | `string` | first sheet | Which sheet to show on mount. |
 | `density` | `'compact' \| 'normal' \| 'comfortable'` | `'compact'` | Row height. |
 | `onSheetChange` | `(name: string) => void` | — | Fired when the user clicks a sheet tab. |
 | `headerRow` | `'auto' \| 'header' \| 'none'` | `'auto'` | Whether to promote row 1 to the header. `'auto'` detects strings-only top rows; `'header'` forces it; `'none'` uses A/B/C letters. |
-| `limits` | `{ maxRows?, maxCols?, maxCells?, maxFileBytes?, maxUncompressedBytes? }` | 1,048,576 rows / 1,000 cols / 5,100,000 cells; 50 MiB file / 200 MiB inflated ZIP | Per-sheet mapping caps and file parsing checks. A notice shows when mapping or CSV parsing is limited. |
-| `onTruncated` | `(notice: XlsxTruncationNotice) => void` | — | Reports the displayed sheet name, loaded row/column counts, full extent when known, and `parseTruncated` for CSV. |
+| `limits` | `{ maxRows?, maxCols?, maxCells?, maxFileBytes?, maxUncompressedBytes? }` | 1,048,576 rows / 1,000 cols / 5,100,000 cells; 50 MiB file / 200 MiB inflated ZIP | Per-sheet caps and file checks. A notice shows when a sheet is cut. |
+| `onTruncated` | `(notice: XlsxTruncationNotice) => void` | — | Reports the displayed sheet name, the loaded row and column counts, and the sheet's full size. |
 | `editable` | `boolean` | `false` | Allow editing values, formulas, rows and columns through the grid menus. Off, the grid is a read-only preview. |
 | `circleInvalidData` | `boolean` | `false` | Outline cells that fail their Excel validation rules. |
 | `toolbar` | `boolean` | `editable` | Show the formatting toolbar above the grid. |
@@ -118,13 +118,13 @@ doc.insertColumns('Orders', 2);   // blank column before C
 doc.deleteColumns('Orders', 2, 1);
 ```
 
-Indexes are zero-based grid positions. Inserted rows and columns start blank, with default formatting. Existing cells, styles, notes, hyperlinks, merges, validation coverage, conditional-format ranges, heights, widths, hidden state and frozen boundaries move with the edit. Local and cross-sheet A1 references (absolute and relative), whole-row/column references and defined range names shift, including on unopened sheets. Deleted references become `#REF!`; partially deleted ranges shrink. A defined range name whose entire range is deleted is removed because ExcelJS cannot retain an error-valued name. Shared formulas expand into individual formulas. The input workbook stays unchanged.
+Indexes are zero-based grid positions. Inserted rows and columns start blank, with default formatting. Existing cells, styles, notes, hyperlinks, merges, validation coverage, conditional-format ranges, heights, widths, hidden state and frozen boundaries move with the edit. Local and cross-sheet A1 references (absolute and relative), whole-row/column references and defined range names shift, including on unopened sheets. Deleted references become `#REF!`, also in defined names; partially deleted ranges shrink. Tables, filters, print areas, images, charts, chart ranges, sparklines and pivot table sources move too. The input workbook stays unchanged.
 
 Grid formulas count rows under the promoted header, so with a header row `B1` in the grid is `B2` in Excel. Export translates formulas back to sheet coordinates and adds the `_xlfn.` prefix Excel requires for newer functions such as `CONCAT` and `XLOOKUP`.
 
 ### What round-trips
 
-Export starts from a copy of the source workbook and writes back only what changed. Images round-trip through ExcelJS. For files loaded with `blob` or `workbookFromBlob`, chart and pivot parts are restored from the original ZIP after ExcelJS writes the edited cells.
+Export starts from the source file and writes back only what changed. Sheets you didn't edit are copied as they were. What the grid doesn't know, such as slicers, shapes or macros, stays in the file.
 
 | Feature | Shown in the grid | Editable | Saved on export |
 |---|---|---|---|
@@ -146,16 +146,18 @@ Export starts from a copy of the source workbook and writes back only what chang
 | Row heights | Yes, scaled from sheet heights | Yes (resize) | Yes; shift with rows |
 | Merged cells | Yes | Merge / unmerge | Yes; shift, expand or shrink with structure edits |
 | Frozen panes | Frozen rows and columns shown | Freeze via the cell context menu | Yes; boundaries shift with structure edits |
-| List data validation | Dropdown editor when one list rule covers every loaded row of a column | No | Yes, every validation kept |
-| Other data validation (number, date, length, custom) | No | No | Yes |
-| Every sheet, in order, with names and tab colors | Tabs with color | No | Yes |
+| Data validation (list, number, date, time, length, custom) | Dropdowns, prompts and alerts per cell | Yes, with [Data validation…](#data-validation) | Yes |
+| Every sheet, in order, with names and tab colors | Tabs with color; hidden sheets have no tab | No | Yes |
 | Cell notes | Yes | Yes | Yes; shift with their cells |
 | Conditional formatting | Supported rules render in the grid | No | Yes; ranges and rule formulas shift |
-| Defined range names | Used by the workbook; named formulas show cached results | No | Yes; ranges shift |
-| Rich text, hyperlinks, print setup | Rich text and hyperlinks as plain text | Overwriting replaces with plain text | ExcelJS-supported content kept; cell hyperlinks shift |
-| Anchored images (PNG, JPEG, GIF) | Yes, above the cells; follows scrolling and cell sizes | No | Yes |
-| Charts | Title placeholder at the anchor | No | Original chart XML, drawings, relationships and dependent parts preserved |
-| Pivot tables | Saved result cells | Cell values only; no pivot editor | Pivot definitions, cache definitions and records preserved; Excel refreshes on open |
+| Defined names | Used by the workbook; named formulas show cached results | No | Yes; ranges shift |
+| Tables, filters, page breaks, sheet protection | Cells and table contents | No | Yes; shift with their cells |
+| Rich text, hyperlinks, print setup | Rich text and hyperlinks as plain text | Overwriting replaces with plain text | Yes; hyperlinks shift with their cells |
+| Anchored images | Yes, above the cells; follows scrolling and cell sizes | No | Yes; move with their cells |
+| Charts | Title placeholder at the anchor | No | Yes; they move with their cells, and their data ranges shift |
+| Pivot tables | Saved result cells | Cell values only; no pivot editor | Yes; location and source range shift, and Excel refreshes them on open after an edit |
+| Slicers, sparklines, shapes, form controls, chart sheets, macros | No | No | Yes |
+| Links to other workbooks | Cached results | No | Yes |
 | Header row (row 1) when promoted to column names | As column headers | No | Yes, unchanged |
 
 ### Images, charts and pivot tables
@@ -164,25 +166,18 @@ Export starts from a copy of the source workbook and writes back only what chang
 
 Images sit over their anchored cells and follow column widths, saved row heights, sorting and scrolling, including virtual scrolling. Media whose anchor cells are hidden, filtered out, off the current page, or outside the loaded limits is hidden. Images and chart placeholders are display-only; select and edit the underlying cells as usual.
 
-Charts show **Chart: Sales by Region — opens in Excel** rather than an interactive chart. On export, chart parts and their drawing relationships are restored with new relationship IDs where needed, alongside ExcelJS's image drawings. Pivot tables show their saved cells; their caches are marked `refreshOnLoad` so Excel rebuilds them from the edited source data or their preserved external connections. Pivot number formats and differential styles are merged into the exported workbook's style tables, and their IDs are remapped. Cached chart values may remain stale until Excel recalculates.
-
-To preserve charts and pivots, load the original bytes through `blob` or `workbookFromBlob`, then save with `document.toBlob()`, `document.download()` or `xlsxBlobFromWorkbook(await document.toWorkbook())`. A workbook parsed directly with `workbook.xlsx.load()` has already lost the unsupported parts. Raw `workbook.xlsx.writeBuffer()` also bypasses preservation.
-
-The fixture above is generated by `packages/react-xlsx/src/__tests__/fixtures/mediaWorkbook.ts` and contains both a mixed image/chart drawing and a chart-only sheet, plus a pivot table. Its edit/export path is checked by re-reading with ExcelJS, inspecting ZIP relationships and content types, and opening with LibreOffice headless.
+Charts show **Chart: Sales by Region — opens in Excel** rather than an interactive chart. Pivot tables show their saved cells. After an edit, pivot tables on cells of the workbook are marked `refreshOnLoad`, so Excel brings them up to date when it opens the file. Pivot tables on an external connection keep the setting they had. Charts show the values saved with them until Excel redraws them.
 
 Known gaps:
 
 - Image move, resize and delete controls, chart rendering, and pivot authoring are not implemented. Worksheet background images and absolute (non-cell) chart anchors are not displayed.
-- Images and chart placeholders retain their original worksheet anchor coordinates when rows or columns are inserted or deleted, including through `XlsxWorkbookDocument`. Chart series, pivot locations and pivot source references also retain their original A1 ranges. Their parts survive structure edits and undo, but their anchors and references are not shifted. A changed sheet extent produces an export warning; equal-size structural changes do not. Adjust media and pivot ranges in Excel after structural edits.
-- Preservation targets worksheet charts and pivots in `.xlsx`; other unsupported ExcelJS features (such as slicers, chart sheets, macros and drawing shapes) are not restored.
-
 - Rows render at their saved heights (scaled to the grid's row height), but rows without a saved height don't grow to fit wrapped text. See [Wrap Text](./wrap-text#xlsx).
 - The toolbar reads the selection from the rendered cells. With row virtualization, a selection taller than the visible window only formats the rows on screen.
 - Sorting a column sorts formula cells by their formula text, not their result.
 - Text that starts with `=` in the source file is treated as a formula.
 - Sheets cut down by `limits` save the loaded part's edits; the rest of the sheet is kept as it was.
-- Structural edits also move the unloaded part of a truncated sheet, but the grid remains subject to its load caps. Structured table references, table extents, 3D references and drawing/chart anchors are not structurally rewritten. Use Excel for structural edits in workbooks that depend on these features.
-- The eager path, editing, edited export and structural snapshots use ExcelJS's full in-memory workbook. Streaming preview avoids that model. Structural undo retains workbook snapshots and can be expensive on dense sheets.
+- Structural edits also move the unloaded part of a truncated sheet, but the grid remains subject to its load caps.
+- Undo of inserted or deleted rows and columns keeps a copy of the workbook for each step, which takes memory on dense sheets.
 - Excel's locale short date (`m/d/yyyy`, built-in format 14) displays as `YYYY-MM-DD`. Other number formats render in en-US style.
 
 ### Untrusted files
@@ -191,17 +186,15 @@ Only populated cells are read, and each sheet is capped by `limits`. `sheetToGri
 
 ### Large files
 
-Blobs of at least 1 MiB without `onDocument` open as a progressive value preview by default. Use `streaming` to opt smaller files in. Rows become visible as chunks arrive, with **Loading… 42%** and **Cancel**. Changing the Blob or unmounting terminates the worker. Without Workers, or if construction is blocked by CSP, the same SAX reader runs in small tasks on the main thread. SSR renders the loading state; parsing begins on the client.
+Blobs of at least 1 MiB without `onDocument` open as a value preview while they load. Use `streaming` to opt smaller files in. Rows appear as they are read, with **Loading… 42%** and **Cancel**. Reading happens in turns of a few milliseconds, so the page keeps responding; it needs no worker and no special CSP rules. Changing the Blob or unmounting stops it. SSR renders the loading state; reading begins on the client.
 
 <XlsxStreamingDemo />
 
-Preview shows text, numbers, dates, booleans and cached formula results. Formatting, merges, validations, notes, live recalculation and sorting become available after **Enable editing** when `editable` is set. This prepares the full ExcelJS document in the worker and transfers rows and pre-mapped data back in batches. `onDocument` then receives that document. Supplying this callback disables automatic streaming, so existing read-only consumers still receive a full document. Explicit `streaming={true}` opts into deferred delivery. Set `streaming={false}` when you need the complete formatted view immediately. Pre-parsed `workbook` and `XlsxGrid` retain their existing behavior.
+The preview shows text, numbers, dates, booleans and cached formula results, with column widths and frozen panes. Formatting, merges, validations, notes, live recalculation and sorting become available after **Enable editing**, when `editable` is set. This loads the full document and hands it to `onDocument`. Supplying that callback turns automatic streaming off, so you get the document right away; with `streaming={true}` you get it after **Enable editing**. Set `streaming={false}` when you need the formatted view at once.
 
-An unedited streamed export returns the original Blob byte-for-byte, preserving every ZIP part, including media and features ExcelJS cannot interpret. After editing, export uses the existing document path, preserving styles, merges, validations, conditional formatting, notes, images, charts, pivots and dynamic-array metadata. Loading and editing a full document still require memory proportional to that workbook; edited serialization and structural operations retain ExcelJS's existing costs. Streaming preview does not promise constant memory for retained grid values.
+Exporting a streamed file nobody edited returns the original Blob, byte for byte.
 
-The parser reads the ZIP directory and 8 KiB compressed slices, without retaining an inflated worksheet string or creating ExcelJS cells. The main thread acknowledges each chunk before delivery continues and supplies only the viewport to OGrid. Shared strings are retained for lookup, capped at 32 MiB of decoded UTF-16 text plus entry pointers by default; an oversized table is rejected. ZIP checks enforce both declared sizes and actual inflated bytes.
-
-The default mapping cap remains 1,048,576 worksheet rows, 1,000 columns and 5,100,000 rectangular cells **per sheet**, allowing 100,000 × 50 plus a header. Input is capped at 50 MiB and total uncompressed ZIP bytes at 200 MiB. A far-away cell can hit the rectangle cap; dense styles or long strings can hit byte/string budgets. Lower `limits` for memory-constrained devices. Truncation limits the preview and editable mapped area; unedited export preserves the complete original file. Rows and columns outside the edited area retain their original values on edited export.
+By default a sheet can have 1,048,576 rows, 1,000 columns and 5,100,000 cells (counting the whole rectangle), which allows 100,000 × 50 plus a header. Files can be 50 MiB, and 200 MiB unpacked. A cell far away from the rest can reach the cell limit. Lower `limits` for devices with little memory. A cut sheet limits what you see and can edit; the rest keeps its values on export.
 
 For non-React consumers:
 
@@ -210,25 +203,26 @@ import { streamWorkbook } from '@alaarab/ogrid-react-xlsx';
 const controller = new AbortController();
 const preview = await streamWorkbook(file, {
   signal: controller.signal,
-  onProgress: (percent: number) => console.log(percent),
-  onChunk: async (chunk) => { /* append chunk.rows; awaited for backpressure */ },
+  onProgress: (percent) => console.log(percent),
+  onChunk: async ({ sheet, rows }) => { console.log(sheet.name, rows.length); }, // reading waits for it
 });
 const original = await preview.toBlob();
-const doc = await preview.loadDocument(); // lazy full load in the worker
+const doc = await preview.loadDocument(); // the full document, loaded when you ask
 // doc.setCellValues(...); then preview.toBlob() includes those edits.
 ```
 
-`preview.sheets` and chunk rows use zero-based **worksheet** coordinates, including row 1; header promotion applies when the document is mapped. `chunk.complete` marks a sheet's final extent. `workerFactory` supports custom CSP/hosting requirements; the normal package uses the literal `new Worker(new URL('./xlsxWorker.js', import.meta.url), { type: 'module' })` pattern for Vite, webpack 5 and Next.js client components. Keep the emitted worker and lazy chunks when copying the browser package.
+`rows` has the rows that are new since the last call, and `sheet.rows` all so far, by zero-based **worksheet** row, including row 1. Header promotion applies when the document is made. `sheet.complete` says that all of a sheet is in.
 
-Measurements on the same Linux x64 laptop (Core i9-13900H, 32 GiB RAM), Chromium 153.0.8010.12, ExcelJS 4.4.0, 2026-10-08. Each row used a fresh browser process and identical input for both paths. Times start after downloading the fixture and importing the API, and include lazy preview/worker startup. First rows means DOM cells followed by an animation frame; total means the complete preview or full editable document. Peak RSS sums the browser process tree, sampled every 100 ms, including worker heaps and shared pages; it is not comparable to a single Node/Bun process RSS. These single runs under shared machine load are illustrative.
+Measured in Chromium 159 on 4 cloud CPU cores, December 2026, against version 2.21.4, which used ExcelJS. Each run has its own browser process and the same file. Times start after fetching the file and loading the bundle. Total means the whole preview, or the whole editable document. Memory is that of all browser processes together. These are single runs, so take small differences lightly.
 
-| Workbook (data rows × columns) | File | Full: first / total | Stream: first / total | Full / stream peak browser RSS |
-|---|---|---|---|---|
-| Numeric 10k × 20 | 1.30 MiB | 1.00 / 1.00 s | 0.50 / 1.25 s | 508 / 495 MiB |
-| Numeric 100k × 50 | 14.06 MiB | 15.11 / 15.11 s | 1.14 / 22.63 s | 1,896 / 784 MiB |
-| Styled 20k × 30 (font, fill, number format on every cell) | 4.29 MiB | 4.05 / 4.05 s | 0.56 / 2.77 s | 717 / 585 MiB |
-
-Streaming favors early interaction and lower memory; total throughput can be slower, especially with dense numeric data. The dense full load's longest main-thread task was 8.47 s; the streamed run's was 0.26 s (including initial UI mounting). The prior Bun 1.4.0 dense baseline took 33.6 s to parse plus 3.37 s to map at 3,900 MiB RSS; the new parser-only run delivered its first chunk in 0.18 s, completed in 23.29 s and peaked at 405 MiB while discarding delivered rows. That parser-only memory figure excludes retained grid data.
+| Workbook | Version | Full load | Longest freeze, full load | Preview: first rows / all | Memory, full / preview |
+|---|---|---|---|---|---|
+| Numbers, 10,000 × 20 | 2.21.4 | 0.71 s | 0.27 s | 0.48 / 1.18 s | 552 / 513 MiB |
+| | now | 0.32 s | 0.10 s | 0.55 / 0.65 s | 389 / 433 MiB |
+| Styled, 20,000 × 30 | 2.21.4 | 2.29 s | 0.74 s | 0.53 / 1.97 s | 726 / 569 MiB |
+| | now | 1.07 s | 0.16 s | 0.54 / 0.92 s | 532 / 460 MiB |
+| Numbers, 100,000 × 50 | 2.21.4 | 12.8 s | 5.0 s | 0.59 / 11.1 s | 1,908 / 795 MiB |
+| | now | 2.8 s | 0.28 s | 0.54 / 3.6 s | 882 / 687 MiB |
 
 Reproduce with the benchmark script; generate fixtures once, then run each browser measurement separately after a build:
 
@@ -242,11 +236,11 @@ node packages/react-xlsx/scripts/benchmark-streaming.mjs --browser stream /tmp/o
 
 ### Format support
 
-Supported formats: `.xlsx`, `.csv`, `.tsv` (backed by ExcelJS).
+Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, dates and `TRUE`/`FALSE` become values. The older `.xls` and password-encrypted files can't be opened.
 
 ## Browser bundle (no bundler)
 
-For SharePoint Framework, static HTML, or any page that can't (or won't) run a JS bundler, install `@alaarab/ogrid-react-xlsx-browser`. Its entry is `dist/ogrid-xlsx.js`, with React, ReactDOM, ExcelJS and all OGrid dependencies included. Optional UI, drag behavior and media live in sibling chunks loaded on demand; no package imports or bundler are needed.
+For SharePoint Framework, static HTML, or any page that can't (or won't) run a JS bundler, install `@alaarab/ogrid-react-xlsx-browser`. Its entry is `dist/ogrid-xlsx.js`, with React, ReactDOM and all OGrid dependencies included. Optional UI, drag behavior, media and streaming live in sibling chunks loaded on demand; no package imports or bundler are needed.
 
 ```bash
 npm i @alaarab/ogrid-react-xlsx-browser
@@ -254,14 +248,11 @@ npm i @alaarab/ogrid-react-xlsx-browser
 
 Copy every `.js` and `.css` file from `dist/` into the same `vendor/` directory you serve statically:
 
-The worker is a separate self-contained asset with no external imports.
-
 ```
 vendor/
   ogrid-xlsx.js
   *.js  # Keep the generated relative chunks alongside the entry
   ogrid-xlsx.css
-  xlsxWorker.js
   ...other .js and .css chunks from dist/
 ```
 
@@ -337,10 +328,27 @@ to preserve those references in the grid data, or retain the original workbook
 when you need a lossless worksheet round trip. Exporting grid data always adds
 a column-header row and shifts its local formula references accordingly.
 
-For full control (multi-sheet assembly, styling), build the workbook yourself with `workbookFromGridData(rows, columns, getValue, options)` — it returns an `ExcelJS.Workbook` you can add sheets to before serializing with `xlsxBlobFromWorkbook(wb)`.
+For full control (multi-sheet assembly, styling), build the workbook yourself with `workbookFromGridData(rows, columns, getValue, options)` — it returns a [`Workbook`](./workbook-engine) you can add sheets to and style before saving it with `saveXlsx(workbook)`.
+
+## Upgrading from version 2
+
+Version 3 has its own Excel engine instead of ExcelJS. `XlsxWorkbookGrid`, `XlsxGrid` and `mount()` work as before when you give them a `blob`. If you use more than that:
+
+| Version 2 | Version 3 |
+|---|---|
+| `workbook` props and results are `ExcelJS.Workbook` | They are a [`Workbook`](./workbook-engine) of this package. See [Coming from ExcelJS](./workbook-engine#coming-from-exceljs), or save the ExcelJS workbook and pass the file as `blob`. |
+| `xlsxBlobFromWorkbook(workbook)` | `saveXlsx(workbook)` |
+| `await document.toWorkbook()` | `document.toWorkbook()`, no longer async |
+| `streamOptions`, `workerFactory`, `chunkSize`, `maxSharedStringsBytes`, `xlsxWorker.js` | Gone. Reading needs no worker. |
+| `onChunk(chunk)` with `chunk.rows`, `chunk.complete` | `onChunk({ sheet, rows })` with `sheet.complete` |
+| `formatting.listValidations` and column dropdowns from `sheetToGridData` | `dataValidations`, which has the rules of every cell |
+| `parseTruncated` in `onTruncated` | Gone. `rowCount` and `columnCount` always are the full size. |
+| CSV cells are text | Numbers, dates, `TRUE`/`FALSE` and errors become values, as in Excel |
+| Hidden sheets had tabs | Only visible sheets have tabs. Hidden ones are kept and used by formulas. |
 
 ## Related
 
+- [Excel Files Without a Grid](./workbook-engine) — read, change and write files in code
 - [Formulas](./formulas) — the engine that evaluates `=SUM(A1:A5)` cells lifted out of the workbook
 - [Cell References](./cell-references) — A/B/C column headers and the name box, on by default for xlsx grids
 - [CSV Export](./csv-export) — round-trip data back out of the grid

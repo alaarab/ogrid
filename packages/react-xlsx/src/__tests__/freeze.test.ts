@@ -3,12 +3,12 @@
  * views (frozen xSplit/ySplit) and round-trip through a real .xlsx.
  */
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
-import { workbookFromBlob } from '../sheetMapper';
+import { saveXlsx, Workbook, type Worksheet } from '../workbook';
+import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
-async function freezeWorkbook(): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
+async function freezeWorkbook(): Promise<Workbook> {
+  const wb = new Workbook();
   const ws = wb.addWorksheet('Sheet');
   ws.addRows([
     ['A', 'B', 'C'],
@@ -19,9 +19,9 @@ async function freezeWorkbook(): Promise<ExcelJS.Workbook> {
   return wb;
 }
 
-async function reload(wb: ExcelJS.Workbook): Promise<ExcelJS.Worksheet> {
-  const parsed = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
-  return parsed.getWorksheet('Sheet') as ExcelJS.Worksheet;
+async function reload(wb: Workbook): Promise<Worksheet> {
+  const parsed = await workbookFromBlob(await saveXlsx(wb));
+  return parsed.getWorksheet('Sheet') as Worksheet;
 }
 
 describe('react-xlsx freeze panes export', () => {
@@ -37,14 +37,15 @@ describe('react-xlsx freeze panes export', () => {
     const doc = new XlsxWorkbookDocument(await freezeWorkbook());
     doc.setFreeze('Sheet', 1, 0);
     const ws = await reload(await doc.toWorkbook());
-    expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 0, ySplit: 2 });
+    expect(ws.views[0]).toMatchObject({ state: 'frozen', ySplit: 2 });
+    expect(ws.views[0]?.xSplit ?? 0).toBe(0);
     expect(ws.views[0]?.topLeftCell).toBe('A3');
   });
 
   test('unfreezing clears the frozen view', async () => {
     const wb = await freezeWorkbook();
     wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 1, ySplit: 2, topLeftCell: 'B3' }];
-    const loaded = await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
+    const loaded = await workbookFromBlob(await saveXlsx(wb));
     expect(loaded.getWorksheet('Sheet').views[0]?.state).toBe('frozen');
     const doc = new XlsxWorkbookDocument(loaded);
     doc.setFreeze('Sheet', 0, 0);
@@ -55,7 +56,7 @@ describe('react-xlsx freeze panes export', () => {
   test('unfreezing a header-only pane clears it even though its grid counts are already zero', async () => {
     const wb = await freezeWorkbook();
     wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
-    const doc = new XlsxWorkbookDocument(await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()])));
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(wb)));
     expect(doc.sheet('Sheet')?.frozen).toEqual({ rows: 0, columns: 0 });
     doc.setFreeze('Sheet', 0, 0);
     const ws = await reload(await doc.toWorkbook());
@@ -70,7 +71,7 @@ describe('react-xlsx freeze panes export', () => {
     wb.getWorksheet('Sheet').views = state === 'frozen'
       ? [sibling, { ...settings, state, xSplit: 1, ySplit: 2, topLeftCell: 'B3' }]
       : [{ ...settings, state }, sibling];
-    const doc = new XlsxWorkbookDocument(await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()])));
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(wb)));
     const index = state === 'frozen' ? 1 : 0;
     doc.setFreeze('Sheet', 2, 2);
     let ws = await reload(await doc.toWorkbook());

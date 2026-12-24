@@ -2,8 +2,7 @@ import { afterAll, beforeAll } from 'bun:test';
 import { configure, getConfig } from '@testing-library/react';
 
 /**
- * Let this file's waits last as long as a worker needs to load a whole
- * workbook. On a busy machine that takes longer than the default second.
+ * Let this file's waits last as long as loading a whole workbook can take. On a busy machine that takes longer than the default second.
  */
 export function allowWorkbookLoads(): void {
   const { asyncUtilTimeout } = getConfig();

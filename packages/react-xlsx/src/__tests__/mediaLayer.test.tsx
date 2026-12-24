@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ExcelJS from 'exceljs';
+import { Workbook } from '../workbook';
 import type { IOGridApi } from '@alaarab/ogrid-core';
 import { XlsxMediaLayer } from '../XlsxMediaLayer';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
-import { workbookFromBlob, type SheetRow } from '../sheetMapper';
+import { workbookFromBlob } from '../loadWorkbook';
+import type { SheetRow } from '../sheetMapper';
 import { mediaWorkbookBlob, PNG } from './fixtures/mediaWorkbook';
 
 const sizes = { clientHeight: 300, offsetHeight: 300, clientWidth: 600, offsetWidth: 600 };
@@ -22,7 +23,7 @@ afterAll(() => {
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, left: x, top: y, right: x + width, bottom: y + height, width, height, toJSON: () => ({}) });
 
 describe('XLSX media display', () => {
-  function mountMedia(workbook: ExcelJS.Workbook, rows: SheetRow[], rowHeight = 20, rowHeights: Record<string, number> = {}) {
+  function mountMedia(workbook: Workbook, rows: SheetRow[], rowHeight = 20, rowHeights: Record<string, number> = {}) {
     const root = document.createElement('div');
     root.innerHTML = '<div data-ogrid-scroll-container><table><thead><tr><th data-column-id="A"></th><th data-column-id="B"></th><th data-column-id="C"></th></tr></thead><tbody><tr data-row-id="0"></tr></tbody></table></div>';
     document.body.append(root);
@@ -36,7 +37,7 @@ describe('XLSX media display', () => {
     sample.getBoundingClientRect = () => rect(0, 40, 600, rowHeight);
     sample.setAttribute('data-row-id', String(rows[0]?.__rowIdx));
     const apiRef = { current: { getDisplayedRows: () => currentRows.value } as IOGridApi<SheetRow> };
-    const view = render(<XlsxMediaLayer workbook={workbook} sheetName={workbook.worksheets[0]!.name} rootRef={{ current: root }} apiRef={apiRef} headerPromoted={false} rowHeight={rowHeight} rowHeights={rowHeights} />, { container: root.appendChild(document.createElement('div')) });
+    const view = render(<XlsxMediaLayer worksheet={workbook.worksheets[0]!} rootRef={{ current: root }} apiRef={apiRef} headerPromoted={false} rowHeight={rowHeight} rowHeights={rowHeights} />, { container: root.appendChild(document.createElement('div')) });
     return { root, changeRows: (next: SheetRow[]) => { currentRows.value = next; sample.setAttribute('data-row-id', String(next[0]?.__rowIdx)); }, resize: () => { widths = widths.map((w) => w * 2); root.querySelector('th')!.setAttribute('style', 'width:252px'); }, dispose: () => { view.unmount(); root.remove(); } };
   }
 
@@ -72,7 +73,7 @@ describe('XLSX media display', () => {
   });
 
   test('sorting moves a two-cell image origin while retaining its positive span', async () => {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = new Workbook();
     workbook.addWorksheet('Media').addImage(workbook.addImage({ base64: PNG, extension: 'png' }), { tl: { col: 0, row: 0 }, br: { col: 1, row: 2 } });
     const rows = Array.from({ length: 3 }, (_, __rowIdx) => ({ __rowIdx }));
     const fixture = mountMedia(workbook, rows);
@@ -85,8 +86,8 @@ describe('XLSX media display', () => {
   });
 
   test('a visible media origin survives a missing far-edge row or column', async () => {
-    const workbook = new ExcelJS.Workbook();
-    workbook.addWorksheet('Media').addImage(workbook.addImage({ base64: PNG, extension: 'png' }), { tl: { nativeCol: 0, nativeRow: 0, nativeColOff: 0, nativeRowOff: 0 } as ExcelJS.Anchor, br: { nativeCol: 3, nativeRow: 3, nativeColOff: 0, nativeRowOff: 95250 } as ExcelJS.Anchor });
+    const workbook = new Workbook();
+    workbook.addWorksheet('Media').addImage(workbook.addImage({ base64: PNG, extension: 'png' }), { tl: { col: 0, row: 0 }, br: { col: 3, row: 3.5 } });
     const fixture = mountMedia(workbook, [{ __rowIdx: 0 }, { __rowIdx: 1 }]);
     // The fractional bottom is beyond the loaded/page/filtered row list.
     try {
@@ -98,9 +99,9 @@ describe('XLSX media display', () => {
   });
 
   test('positions fractional image anchors using resized columns and variable row heights, including unrendered rows', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('Media');
-    ws.addImage(wb.addImage({ base64: PNG, extension: 'png' }), { tl: { nativeCol: 0, nativeRow: 2, nativeColOff: 304800, nativeRowOff: 95250 } as ExcelJS.Anchor, br: { nativeCol: 2, nativeRow: 5, nativeColOff: 0, nativeRowOff: 0 } as ExcelJS.Anchor });
+    ws.addImage(wb.addImage({ base64: PNG, extension: 'png' }), { tl: { col: 0.5, row: 2.5 }, br: { col: 2, row: 5 } });
     // This is the grid's public DOM and displayed-row API. Row 2 is outside
     // the virtual window, but its image reaches into the rendered viewport.
     const root = document.createElement('div');
@@ -119,7 +120,7 @@ describe('XLSX media display', () => {
     sample.getBoundingClientRect = () => rect(0, 80 - scroll.scrollTop, 600, 20);
     let rows: SheetRow[] = Array.from({ length: 8 }, (_, __rowIdx) => ({ __rowIdx }));
     const apiRef = { current: { getDisplayedRows: () => rows } as IOGridApi<SheetRow> };
-    const props = { workbook: wb, sheetName: 'Media', rootRef: { current: root }, apiRef, headerPromoted: false, rowHeight: 20, rowHeights: { '2': 40 } };
+    const props = { worksheet: ws, rootRef: { current: root }, apiRef, headerPromoted: false, rowHeight: 20, rowHeights: { '2': 40 } };
     const view = render(<XlsxMediaLayer {...props} />, { container: root.appendChild(document.createElement('div')) });
     const image = await screen.findByRole('img');
     expect(image).toHaveStyle({ left: '80px', top: '20px', width: '130px', height: '60px' });

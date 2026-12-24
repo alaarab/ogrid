@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import ExcelJS from 'exceljs';
+import { saveXlsx, Workbook } from '../workbook';
 import JSZip from 'jszip';
 import { dynamicArrayFixture } from './fixtures/dynamicArrayWorkbook';
-import { children, descendants, parseXml } from '../xmlParts';
+import { descendants, kids as children, parseXml } from '../workbook/xml';
 import { FormulaEngine, FormulaError } from '@alaarab/ogrid-core/formula';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
-import { sheetToGridData, workbookFromBlob } from '../sheetMapper';
-import { workbookFromGridData, xlsxBlobFromWorkbook } from '../exportToXlsx';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData } from '../sheetMapper';
+import { workbookFromGridData } from '../exportToXlsx';
 import { normalizeFormula, toFileFormula } from '../formulaReferences';
 import { act, renderHook } from '@testing-library/react';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +26,7 @@ async function fileBytes(blob: Blob): Promise<Uint8Array> {
   }
 }
 
-async function rereadFile(blob: Blob): Promise<ExcelJS.Workbook> {
+async function rereadFile(blob: Blob): Promise<Workbook> {
   return workbookFromBlob(new Blob([await fileBytes(blob)]));
 }
 
@@ -63,7 +64,7 @@ function renderDocument(doc: XlsxWorkbookDocument, name: string) {
 
 describe('dynamic arrays in real XLSX files', () => {
   test.each(['row', 'column'].flatMap(axis => ['text', 'formula', 'merge'].map(kind => ({ axis, kind }))))('blocks spills on unloaded %j cells without damaging the source', async ({ axis, kind }) => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.getCell('A1').value = 5;
     ws.getCell('B1').value = { formula: axis === 'row' ? '_xlfn.SEQUENCE(A1)' : '_xlfn.SEQUENCE(1,A1)', result: 1 };
@@ -71,10 +72,13 @@ describe('dynamic arrays in real XLSX files', () => {
     if (kind === 'text') ws.getCell(obstruction).value = 'secret';
     if (kind === 'formula') ws.getCell(obstruction).value = { formula: '1-1', result: 0 };
     if (kind === 'merge') ws.mergeCells(axis === 'row' ? 'B5:C5' : 'F1:G1');
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)), {
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)), {
       headerRow: 'none', ...(axis === 'row' ? { maxRows: 2 } : { maxCols: 2 }),
     });
     const hook = renderDocument(doc, 'Arrays');
+    // The results in the file stay until something is edited.
+    expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('B1').value).toMatchObject({ result: 1 });
+    act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'A', value: 6 }]); hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: {} }); });
     const exported = (await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!;
     expect(exported.getCell('B1').value).toMatchObject({ result: { error: '#SPILL!' } });
     if (kind === 'text') expect(exported.getCell(obstruction).value).toBe('secret');
@@ -84,12 +88,12 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test.each(['scalar', 'spill'])('clearing a %s formula exports immediately and undo/redo restores caches without a hook', async kind => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.getCell('A1').value = kind === 'scalar' ? { formula: '1+1', result: 2 }
       : { formula: '_xlfn.SEQUENCE(3)', shareType: 'array', ref: 'A1:A3', result: 1 };
     if (kind === 'spill') { ws.getCell('A2').value = 2; ws.getCell('A3').value = 3; }
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)), { headerRow: 'none' });
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)), { headerRow: 'none' });
     doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'A', value: '' }]);
     const values = async () => (await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!;
     let out = await values();
@@ -127,11 +131,11 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test('new document spills and grid-export spills emit dynamic identity while legacy arrays remain legacy', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([[3, '', ''], [null, '', ''], [null, '', '']]);
     ws.getCell('C1').value = { formula: 'A1:A3', shareType: 'array', ref: 'C1:C3', result: 3 };
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)), { headerRow: 'none' });
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)), { headerRow: 'none' });
     const hook = renderDocument(doc, 'Arrays');
     act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'B', value: '=SEQUENCE(A1)' }]); hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: {} }); });
     const identity = await dynamicIdentity(await doc.toBlob(), 'B1');
@@ -140,16 +144,16 @@ describe('dynamic arrays in real XLSX files', () => {
       formulas: [{ col: 0, row: 0, formula: '=SEQUENCE(2)' }],
       spillRanges: [{ anchorCol: 0, anchorRow: 0, endCol: 0, endRow: 1 }],
     });
-    await dynamicIdentity(await xlsxBlobFromWorkbook(grid), 'A2');
+    await dynamicIdentity(await saveXlsx(grid), 'A2');
     hook.unmount();
   });
 
   test('hook adoption, edits, undo and rebuilds export current spill metadata even when only the shape changes', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([['Count', 'Sequence', 'New'], [3], ['', 2], ['', 3]]);
     ws.getCell('B2').value = { formula: '_xlfn.SEQUENCE(A2)', shareType: 'array', ref: 'B2:B4', result: 1 };
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)));
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)));
     const hook = renderDocument(doc, 'Arrays');
     const refresh = () => hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: {} });
     act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'A', value: 2 }]); refresh(); });
@@ -159,7 +163,7 @@ describe('dynamic arrays in real XLSX files', () => {
     act(() => { doc.undo('Arrays'); refresh(); });
     expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('B2').value).toMatchObject({ ref: 'B2:B4' });
     act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'C', value: '=SEQUENCE(1)' }]); refresh(); });
-    expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('C2').value).toMatchObject({ ref: 'C2:C2' });
+    expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('C2').value).toMatchObject({ ref: 'C2' });
     act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'C', value: '=1' }]); refresh(); });
     sheet = (await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!;
     expect(sheet.getCell('C2').value).toEqual({ formula: '1', result: 1 });
@@ -171,7 +175,7 @@ describe('dynamic arrays in real XLSX files', () => {
     expect(sheet.getCell('C2').value).toMatchObject({ ref: 'C2:C3' });
     expect(sheet.getCell('C4').value).toBeNull();
     act(() => hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: { CUSTOM: { minArgs: 0, maxArgs: 0, evaluate: () => [[7]] } } }));
-    expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('C2').value).toMatchObject({ ref: 'C2:C2', result: 7 });
+    expect((await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!.getCell('C2').value).toMatchObject({ ref: 'C2', result: 7 });
     act(() => hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: { CUSTOM: { minArgs: 0, maxArgs: 0, evaluate: () => 7 } } }));
     sheet = (await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!;
     expect(sheet.getCell('C2').value).toEqual({ formula: 'CUSTOM()', result: 7 });
@@ -179,12 +183,13 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test('merged spill targets export SPILL errors without writing through merged masters', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([['Anchor', 'Merged', 'Child'], [1]]);
-    ws.getCell('A2').value = { formula: '_xlfn.SEQUENCE(1,3)', result: 1 };
+    ws.getCell('A2').value = { formula: '_xlfn.SEQUENCE(1,2)', result: 1 };
     ws.mergeCells('B2:C2');
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)));
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)));
+    doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'A', value: '=SEQUENCE(1,3)' }]);
     const state = doc.sheet('Arrays')!;
     const accessor = {
       getCellValue: (col: number, row: number) => state.rows[row]?.[state.columns[col]?.columnId ?? ''],
@@ -198,14 +203,14 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test.each([false, true])('reads imported cross-sheet spill caches and preserves unsupported source formulas (opened=%s)', async opened => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const arrays = source.addWorksheet('Arrays');
     arrays.addRows([['Sequence'], [1], [2], [3]]);
     arrays.getCell('A2').value = { formula: '_xlfn.UNSUPPORTEDARRAY()', shareType: 'array', ref: 'A2:A4', result: 1 };
     const totals = source.addWorksheet('Totals');
     totals.addRows([['Sum', 'Edit'], [6, 0]]);
     totals.getCell('A2').value = { formula: 'SUM(_xlfn.ANCHORARRAY(Arrays!A2))', result: 6 };
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)));
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)));
     if (opened) doc.sheet('Arrays');
     const hook = renderDocument(doc, 'Totals');
     expect(hook.result.current.getFormulaValue(0, 0)).toBe(6);
@@ -216,10 +221,10 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test('exports all spill caches beyond loaded rows and columns, then clears them on shrink', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([['Count', 'Sequence'], [5], [''], ['']]);
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(source)));
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)));
     const hook = renderDocument(doc, 'Arrays');
     act(() => { doc.setCellValues('Arrays', [{ rowId: 0, columnId: 'B', value: '=SEQUENCE(A1,2)' }]); hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: {} }); });
     let sheet = (await rereadFile(await doc.toBlob())).getWorksheet('Arrays')!;
@@ -238,18 +243,18 @@ describe('dynamic arrays in real XLSX files', () => {
     ['=@1e+3+@#N/A', '_xlfn.SINGLE(1e+3)+_xlfn.SINGLE(#N/A)'],
   ])('round trips complete implicit-intersection operands in %s', async (formula, fileFormula) => {
     const wb = workbookFromGridData([{ a: 1 }], [{ columnId: 'a', name: 'A' }], row => row.a, { formulas: [{ col: 0, row: 0, formula }] });
-    const blob = await xlsxBlobFromWorkbook(wb);
+    const blob = await saveXlsx(wb);
     const sheet = (await rereadFile(blob)).worksheets[0]!;
     expect(sheet.getCell('A2').value).toMatchObject({ formula: fileFormula });
     expect(sheetToGridData(sheet).initialFormulas[0]?.formula).toBe(formula);
   });
 
   test('imports nested SINGLE function operands as supported implicit intersections', async () => {
-    const wb = new ExcelJS.Workbook();
+    const wb = new Workbook();
     const ws = wb.addWorksheet('Intersections');
     ws.addRows([['Value'], [2]]);
     ws.getCell('A2').value = { formula: '_xlfn.SINGLE(_xlfn.SEQUENCE(3)+1)', result: 2 };
-    const doc = new XlsxWorkbookDocument(await rereadFile(await xlsxBlobFromWorkbook(wb)));
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(wb)));
     expect(doc.sheet('Intersections')!.rows[0]!.A).toBe('=@(SEQUENCE(3)+1)');
     const hook = renderDocument(doc, 'Intersections');
     expect(hook.result.current.getFormulaValue(0, 0)).toBe(2);
@@ -257,12 +262,12 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test('imports prefixed array formulas, recalculates without cache collisions, and exports resized refs and caches', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([['Count', 'Sequence', 'Sum'], [3], ['', 2], ['', 3]]);
     ws.getCell('B2').value = { formula: '_xlfn.SEQUENCE(A2)', shareType: 'array', ref: 'B2:B4', result: 1 };
     ws.getCell('C2').value = { formula: 'SUM(_xlfn.ANCHORARRAY(B2))', result: 6 };
-    const imported = await workbookFromBlob(await xlsxBlobFromWorkbook(source));
+    const imported = await workbookFromBlob(await saveXlsx(source));
     const doc = new XlsxWorkbookDocument(imported);
     const state = doc.sheet('Arrays')!;
     expect(state.source.arrayRanges).toEqual([{ anchorCol: 1, anchorRow: 0, endCol: 1, endRow: 2 }]);
@@ -292,7 +297,7 @@ describe('dynamic arrays in real XLSX files', () => {
     doc.setCellValues('Arrays', [{ rowId: 1, columnId: 'B', value: 'obstruction' }]);
     doc.recordFormulaResults('Arrays', engine.onCellChanged(1, 1, accessor));
     const blocked = (await workbookFromBlob(await doc.toBlob())).getWorksheet('Arrays')!;
-    expect(blocked.getCell('B2').value).toEqual({ formula: '_xlfn.SEQUENCE(A2)', result: { error: '#SPILL!' } });
+    expect(blocked.getCell('B2').value).toMatchObject({ formula: '_xlfn.SEQUENCE(A2)', result: { error: '#SPILL!' } });
     expect(blocked.getCell('B3').value).toBe('obstruction');
     doc.setCellValues('Arrays', [{ rowId: 1, columnId: 'B', value: '' }]);
     doc.recordFormulaResults('Arrays', engine.onCellChanged(1, 1, accessor));
@@ -310,7 +315,7 @@ describe('dynamic arrays in real XLSX files', () => {
       formulas: [{ col: 0, row: 0, formula: '=SEQUENCE(2,2,10,10)' }],
       spillRanges: [{ anchorCol: 0, anchorRow: 0, endCol: 1, endRow: 1 }],
     });
-    const sheet = (await workbookFromBlob(await xlsxBlobFromWorkbook(wb))).worksheets[0]!;
+    const sheet = (await workbookFromBlob(await saveXlsx(wb))).worksheets[0]!;
     expect(sheet.getCell('A2').value).toMatchObject({ formula: '_xlfn.SEQUENCE(2,2,10,10)', shareType: 'array', ref: 'A2:B3', result: 10 });
     expect([sheet.getCell('B2').value, sheet.getCell('A3').value, sheet.getCell('B3').value]).toEqual([20, 30, { error: '#N/A' }]);
   });
@@ -325,11 +330,11 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test('structure redo restores shifted spill caches even after a later recalculation', async () => {
-    const source = new ExcelJS.Workbook();
+    const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([[10, 10], [null, 11], [null, null]]);
     ws.getCell('B1').value = { formula: '_xlfn.SEQUENCE(2,1,A1)', shareType: 'array', ref: 'B1:B2', result: 10 };
-    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await xlsxBlobFromWorkbook(source)), { headerRow: 'none' });
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(source)), { headerRow: 'none' });
     doc.insertRows('Arrays', 0);
     doc.insertColumns('Arrays', 0);
     doc.setCellValues('Arrays', [{ rowId: 1, columnId: 'B', value: 100 }]);

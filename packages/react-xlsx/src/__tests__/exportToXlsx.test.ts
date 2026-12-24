@@ -4,8 +4,10 @@
  * must match what was exported.
  */
 import { describe, expect, test } from 'bun:test';
-import { workbookFromGridData, xlsxBlobFromWorkbook } from '../exportToXlsx';
-import { sheetToGridData, workbookFromBlob } from '../sheetMapper';
+import { workbookFromGridData } from '../exportToXlsx';
+import { saveXlsx } from '../workbook';
+import { workbookFromBlob } from '../loadWorkbook';
+import { sheetToGridData } from '../sheetMapper';
 
 interface PersonRow {
   id: number;
@@ -31,7 +33,7 @@ const getPersonValue = (item: PersonRow, columnId: string) =>
   item[columnId as keyof PersonRow];
 
 async function roundTrip(wb: ReturnType<typeof workbookFromGridData>) {
-  const blob = await xlsxBlobFromWorkbook(wb);
+  const blob = await saveXlsx(wb);
   const parsed = await workbookFromBlob(blob);
   const sheet = parsed.worksheets[0];
   return sheetToGridData(sheet);
@@ -55,7 +57,7 @@ describe('exportToXlsx round-trip', () => {
       const wb = workbookFromGridData(imported.rows, imported.columns, (item, id) => item[id], {
         formulas: imported.initialFormulas,
       });
-      const parsed = await workbookFromBlob(await xlsxBlobFromWorkbook(wb));
+      const parsed = await workbookFromBlob(await saveXlsx(wb));
       const cell = parsed.worksheets[0].getCell(headerRow === 'none' ? 'B3' : 'B2');
       expect(cell.formula).toBe(headerRow === 'none' ? 'A3+$A$3' : 'A2+$A$2');
       expect(cell.result).toBe(4);
@@ -68,7 +70,7 @@ describe('exportToXlsx round-trip', () => {
     ], (item, id) => item[id as 'a' | 'b' | 'c'], {
       formulas: [{ col: 2, row: 0, formula: '=1/0' }],
     });
-    const parsed = await workbookFromBlob(await xlsxBlobFromWorkbook(wb));
+    const parsed = await workbookFromBlob(await saveXlsx(wb));
     expect(parsed.worksheets[0].getCell('A2').value).toBeNull();
     expect(parsed.worksheets[0].getCell('B2').value).toBeNull();
     expect(parsed.worksheets[0].getCell('C2').result).toBeUndefined();
@@ -77,7 +79,7 @@ describe('exportToXlsx round-trip', () => {
   test('sheet names are sanitized before serialization', async () => {
     for (const sheetName of ['', 'a/b:c*?[]\\', "'name'", 'History', 'x'.repeat(40)]) {
       const wb = workbookFromGridData([{ x: 1 }], [{ columnId: 'x', name: 'X' }], (item) => item.x, { sheetName });
-      const parsed = await workbookFromBlob(await xlsxBlobFromWorkbook(wb));
+      const parsed = await workbookFromBlob(await saveXlsx(wb));
       expect(parsed.worksheets[0].name.length).toBeGreaterThan(0);
       expect(parsed.worksheets[0].name.length).toBeLessThanOrEqual(31);
       expect(parsed.worksheets[0].name).not.toMatch(/[\\/*?:[\]]|^'|'$/);

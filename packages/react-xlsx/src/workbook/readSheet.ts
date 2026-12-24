@@ -7,10 +7,11 @@ import { readConditionalFormats } from './conditionalFormatting';
 import { readDrawing } from './drawing';
 import { readNotes } from './notes';
 import type { SourcePackage } from './package';
-import { SheetReader, textPieces, type FormulaSource, type RowHandler } from './rowParser';
+import { SheetReader, type FormulaSource, type RowHandler } from './rowParser';
 import { SECTIONS } from './sections';
 import type { Section, SheetContent } from './sheetContent';
 import { readText, type SharedString } from './sharedStrings';
+import type { Steps } from './steps';
 import type { StyleTable } from './styles';
 import { readTable } from './tableParts';
 import type { CellErrorValue, ErrorCode } from './types';
@@ -160,28 +161,34 @@ function readSettings(content: SheetContent, sections: readonly Section[]): void
 export class SheetStream {
   private readonly reader: SheetReader;
 
-  constructor(private readonly content: SheetContent, context: SheetContext, handler: RowHandler = new ContentBuilder(content, context)) {
-    this.reader = new SheetReader(handler);
+  constructor(private readonly content: SheetContent, context: SheetContext, handler?: (context: SheetContext) => RowHandler) {
+    this.reader = new SheetReader(handler?.(context) ?? new ContentBuilder(content, context));
   }
   /** Rows completed by this piece of text. */
   push(piece: string): readonly Row[] {
     this.reader.push(piece);
+    // Column widths and views come before the rows, for whoever shows those as they come in.
+    if (!this.settingsRead && this.reader.before !== undefined) this.readSettings(this.reader.before);
     return this.content.rows.take();
   }
-  /** Read the settings around the rows: sizes, merges, filters. */
+  private settingsRead = 0;
+  private readSettings(xml: string): void {
+    const { sections } = readSections(xml);
+    readSettings(this.content, sections.slice(this.settingsRead));
+    this.settingsRead = sections.length;
+  }
+  /** Read the settings after the rows, such as merges and filters. */
   finish(): void {
     const { head, tail } = this.reader.finish();
-    readSettings(this.content, readSections(head + tail).sections);
+    this.readSettings(head + tail);
   }
 }
 
-export function readSheet(content: SheetContent, part: string, context: SheetContext): void {
-  const { pkg, styles } = context;
+export function* readSheet(content: SheetContent, part: string, context: SheetContext): Steps {
+  const { pkg, styles, date1904 } = context;
   const { worksheet } = content;
-  const bytes = pkg.zip.read(part);
-  if (!bytes) throw new Error(`The file has no data for worksheet ${worksheet.name}`);
   const reader = new SheetReader(new ContentBuilder(content, context));
-  for (const piece of textPieces(bytes)) reader.push(piece);
+  for (const piece of pkg.zip.pieces(part)) { reader.push(piece); yield; }
   const { head, tail } = reader.finish();
   const { attrs, sections } = readSections(head + tail);
   content.source = { part, attrs, sections };
@@ -192,11 +199,11 @@ export function readSheet(content: SheetContent, part: string, context: SheetCon
 
   const targets = new Map(pkg.rels(part).map(({ id, target }) => [id, target]));
   for (const { raw } of find('hyperlinks')) readLinks(parseXml(raw), content, (id) => id === undefined ? undefined : targets.get(id));
-  for (const { raw } of find('dataValidations')) readValidations(raw, content.validations, false);
+  for (const { raw } of find('dataValidations')) readValidations(raw, content.validations, date1904);
   const extensions = find('extLst').flatMap(({ raw }) => kids(parseXml(raw), 'ext'));
   const extension = (uri: string) => extensions.find((ext) => ext.attrs.uri?.toUpperCase() === uri.toUpperCase());
   const [formats, validations] = [extension(FORMATS_EXT), extension(VALIDATIONS_EXT)];
-  if (validations) readValidations(xmlOf(validations), content.validations, true);
+  if (validations) readValidations(xmlOf(validations), content.validations, date1904, true);
   content.conditionalFormattings = readConditionalFormats(find('conditionalFormatting').map(({ raw }) => raw), formats && xmlOf(formats), styles);
 
   const picture = find('picture')[0];

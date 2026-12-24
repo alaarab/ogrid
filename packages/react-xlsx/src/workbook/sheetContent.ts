@@ -1,9 +1,10 @@
 // Everything on a sheet, apart from its name and place in the workbook. It is
 // read from the file the first time something asks for it.
 
-import { contains, encodeRange, intersects, parseRanges, subtract, type Address, type Range } from './address';
+import { contains, encodeRange, joinRanges, parseRanges, subtract, type Address, type Range } from './address';
 import { Cell, ColumnRuns, Row } from './cells';
 import type { Drawing } from './drawing';
+import { RangeIndex } from './rangeIndex';
 import { translateFormula } from './references';
 import type { Table } from './tables';
 import type {
@@ -36,6 +37,17 @@ export class RowStore {
     }
     return this.order;
   }
+  /** Rows that exist from one number to another. */
+  *within(top: number, bottom: number): Generator<Row, void, undefined> {
+    const rows = this.list();
+    let [low, high] = [0, rows.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((rows[middle] as Row).index < top) low = middle + 1;
+      else high = middle;
+    }
+    for (let row = rows[low]; row && row.index <= bottom; row = rows[++low]) yield row;
+  }
   get last(): number {
     const rows = this.list();
     return rows[rows.length - 1]?.index ?? this.gone;
@@ -58,69 +70,50 @@ export class RowStore {
   }
 }
 
-const BUCKET = 64;
-
-/** Merged blocks, with an index so that asking about one cell doesn't walk all of them. */
+/** Merged blocks. */
 export class MergeStore {
   private ranges: Range[] = [];
-  private buckets: Map<number, Range[]> | undefined;
-  /** Blocks too tall to list in every bucket they cross. */
-  private tall: Range[] = [];
+  /** Built when something first asks what is where. */
+  private index: RangeIndex<Range> | undefined;
+  private extent: { row: number; col: number } | undefined;
 
   get size(): number { return this.ranges.length; }
   get list(): readonly Range[] { return this.ranges; }
   /** Last row and column any block reaches. */
   get end(): { row: number; col: number } {
-    this.extent ??= this.ranges.reduce((end, { bottom, right }) => ({ row: Math.max(end.row, bottom), col: Math.max(end.col, right) }), { row: 0, col: 0 });
+    if (!this.extent) {
+      this.extent = { row: 0, col: 0 };
+      for (const range of this.ranges) this.reach(range);
+    }
     return this.extent;
   }
-  private extent: { row: number; col: number } | undefined;
+  private reach({ bottom, right }: Range): void {
+    if (this.extent) this.extent = { row: Math.max(this.extent.row, bottom), col: Math.max(this.extent.col, right) };
+  }
+  private get places(): RangeIndex<Range> {
+    return (this.index ??= new RangeIndex((range) => range, this.ranges));
+  }
 
   at(row: number, col: number): Range | undefined {
-    const holds = (range: Range) => contains(range, row, col);
-    return this.index().get(Math.floor(row / BUCKET))?.find(holds) ?? this.tall.find(holds);
+    return this.places.at(row, col);
   }
-  private index(): Map<number, Range[]> {
-    if (this.buckets) return this.buckets;
-    this.buckets = new Map();
-    this.tall = [];
-    for (const range of this.ranges) this.file(range);
-    return this.buckets;
-  }
-  private file(range: Range): void {
-    const [first, last] = [Math.floor(range.top / BUCKET), Math.floor(range.bottom / BUCKET)];
-    if (last - first > 16) { this.tall.push(range); return; }
-    for (let n = first; n <= last; n++) {
-      const bucket = this.buckets?.get(n);
-      if (bucket) bucket.push(range);
-      else this.buckets?.set(n, [range]);
-    }
-  }
-  /** Any block that shares a cell with `range`. */
-  crossing(range: Range): Range | undefined {
-    if (!this.ranges.length) return undefined;
-    const [first, last] = [Math.floor(range.top / BUCKET), Math.floor(range.bottom / BUCKET)];
-    if (last - first > 16) return this.ranges.find((other) => intersects(other, range));
-    const index = this.index();
-    for (let n = first; n <= last; n++) {
-      const hit = index.get(n)?.find((other) => intersects(other, range));
-      if (hit) return hit;
-    }
-    return this.tall.find((other) => intersects(other, range));
+  /** Whether any block shares a cell with `range`. */
+  crosses(range: Range): boolean {
+    return this.ranges.length > 0 && !this.places.crossing(range).next().done;
   }
   add(range: Range): void {
     this.ranges.push(range);
-    this.extent = undefined;
-    if (this.buckets) this.file(range);
+    this.index?.add(range);
+    this.reach(range);
   }
-  removeCrossing(range: Range): Range[] {
-    const removed = this.ranges.filter((other) => intersects(other, range));
-    if (removed.length) this.replace(this.ranges.filter((other) => !removed.includes(other)));
-    return removed;
+  removeCrossing(range: Range): void {
+    if (!this.crosses(range)) return;
+    const removed = new Set(this.places.crossing(range));
+    this.replace(this.ranges.filter((other) => !removed.has(other)));
   }
   replace(ranges: Range[]): void {
     this.ranges = ranges;
-    this.buckets = undefined;
+    this.index = undefined;
     this.extent = undefined;
   }
 }
@@ -178,14 +171,38 @@ interface ValidationEntry {
   extended?: boolean;
 }
 
+/** A rule as it reads for one cell. */
+function ruleAt({ rule, origin }: ValidationEntry, row: number, col: number): DataValidation {
+  const move = (formula: string | number | Date) => typeof formula === 'string' && !formula.startsWith('"')
+    ? translateFormula(formula, row - origin.row, col - origin.col) : formula;
+  return { ...rule, ...(rule.formulae ? { formulae: rule.formulae.map(move) } : {}) };
+}
+
 /** A rule and the cells it covers. Its formulas are relative to the first cell of `sqref`. */
 export interface AppliedValidation { sqref: string; rule: DataValidation; extended?: boolean }
 
 /** The sheet's validation rules. A rule is kept once, however many cells it covers. */
 export class DataValidations {
-  /** @internal */ entries: ValidationEntry[] = [];
+  private rules: ValidationEntry[] = [];
+  /** Built when something first asks what is where. */
+  private index: RangeIndex<{ range: Range; entry: ValidationEntry }> | undefined;
 
-  get size(): number { return this.entries.length; }
+  /** @internal */
+  get entries(): ValidationEntry[] { return this.rules; }
+  /** @internal Takes entries nobody else has: taking cells off a rule changes its entry. */
+  set entries(entries: ValidationEntry[]) {
+    this.rules = entries;
+    this.index = undefined;
+  }
+  private get places(): RangeIndex<{ range: Range; entry: ValidationEntry }> {
+    return (this.index ??= new RangeIndex(({ range }) => range, this.rules.flatMap((entry) => entry.ranges.map((range) => ({ range, entry })))));
+  }
+  private put(entry: ValidationEntry): void {
+    this.rules.push(entry);
+    for (const range of entry.ranges) this.index?.add({ range, entry });
+  }
+
+  get size(): number { return this.rules.length; }
 
   /** Set the rule for a range or a space-separated list of them, replacing what was there. */
   add(sqref: string, rule: DataValidation): void {
@@ -197,31 +214,49 @@ export class DataValidations {
   /** @internal */
   load(ranges: Range[], rule: DataValidation, extended = false): void {
     const first = ranges[0];
-    if (first) this.entries.push({ ranges, origin: { row: first.top, col: first.left }, rule, ...(extended ? { extended } : {}) });
+    if (first) this.put({ ranges, origin: { row: first.top, col: first.left }, rule, ...(extended ? { extended } : {}) });
   }
-  /** Take the rules off a range, or off the whole sheet. */
-  remove(sqref?: string): void {
-    if (sqref === undefined) this.entries = [];
-    else this.cut(parseRanges(sqref));
+  /** Take the rules off a range, or off the whole sheet: all of them, or those a test picks. */
+  remove(sqref?: string, which?: (rule: DataValidation) => boolean): void {
+    if (sqref === undefined) this.entries = which ? this.entries.filter(({ rule }) => !which(rule)) : [];
+    else this.cut(parseRanges(sqref), which);
   }
-  private cut(areas: Range[]): void {
-    this.entries = this.entries.flatMap((entry) => {
-      const ranges = entry.ranges.flatMap((range) => areas.reduce((left, area) => left.flatMap((piece) => subtract(piece, area)), [range]));
-      return ranges.length ? [{ ...entry, ranges }] : [];
-    });
+  private cut(areas: Range[], which?: (rule: DataValidation) => boolean): void {
+    const emptied = new Set<ValidationEntry>();
+    for (const area of areas) {
+      for (const place of [...this.places.crossing(area)]) {
+        const { range, entry } = place;
+        if (which && !which(entry.rule)) continue;
+        const pieces = subtract(range, area);
+        entry.ranges = entry.ranges.flatMap((own) => own === range ? pieces : [own]);
+        this.places.remove(place);
+        for (const piece of pieces) this.places.add({ range: piece, entry });
+        if (!entry.ranges.length) emptied.add(entry);
+      }
+    }
+    if (emptied.size === 1) for (const entry of emptied) this.rules.splice(this.rules.indexOf(entry), 1);
+    else if (emptied.size) this.rules = this.rules.filter((entry) => !emptied.has(entry));
   }
-  /** The rule for a cell, with formulas as the rule states them. */
+  /** The rule for a cell, with its formulas as they read there. */
   find(address: string): DataValidation | undefined {
     const at = parseRanges(address)[0];
-    return at && this.entries.find(({ ranges }) => ranges.some((range) => contains(range, at.top, at.left)))?.rule;
+    const entry = at && this.places.at(at.top, at.left)?.entry;
+    return entry && ruleAt(entry, at.top, at.left);
   }
-  /** All rules with the cells they cover. */
+  /** All rules with the cells they cover. Cells that were given the same rule one by one share it. */
   list(): AppliedValidation[] {
-    return this.entries.map(({ ranges, origin, rule, extended }) => {
-      const first = ranges[0] as Range;
-      const move = (formula: string | number | Date) => typeof formula === 'string' && !formula.startsWith('"')
-        ? translateFormula(formula, first.top - origin.row, first.left - origin.col) : formula;
-      return { sqref: ranges.map(encodeRange).join(' '), rule: { ...rule, ...(rule.formulae ? { formulae: rule.formulae.map(move) } : {}) }, ...(extended ? { extended } : {}) };
+    const same = new Map<string, ValidationEntry[]>();
+    for (const entry of this.entries) {
+      const key = JSON.stringify([ruleAt(entry, 1, 1), entry.extended]);
+      const group = same.get(key);
+      if (group) group.push(entry);
+      else same.set(key, [entry]);
+    }
+    return [...same.values()].map((group) => {
+      const entry = group[0] as ValidationEntry;
+      const ranges = group.length === 1 ? entry.ranges : joinRanges(group.flatMap((item) => item.ranges));
+      const { top, left } = ranges[0] as Range;
+      return { sqref: ranges.map(encodeRange).join(' '), rule: ruleAt(entry, top, left), ...(entry.extended ? { extended: true } : {}) };
     });
   }
   [Symbol.iterator](): Iterator<AppliedValidation> {

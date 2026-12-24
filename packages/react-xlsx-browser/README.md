@@ -1,12 +1,12 @@
 # @alaarab/ogrid-react-xlsx-browser
 
-Self-contained browser ESM bundle of `ogrid-react-xlsx`, including React, ReactDOM, ExcelJS and OGrid dependencies. For static pages and other hosts without a bundler. No host React installation is required.
+Self-contained browser ESM bundle of `ogrid-react-xlsx`, including React, ReactDOM and OGrid dependencies. For static pages and other hosts without a bundler. No host React installation is required.
 
 ```bash
 npm install @alaarab/ogrid-react-xlsx-browser
 ```
 
-Copy the **complete `dist/` directory** into your static `vendor/` directory, including all JS/CSS chunks and `xlsxWorker.js`. Keep relative paths and serve JavaScript with a JavaScript MIME type. Optional UI, media and streaming code load on demand.
+Copy the **complete `dist/` directory** into your static `vendor/` directory, including all JS/CSS chunks. Keep relative paths and serve JavaScript with a JavaScript MIME type. Optional UI, media and streaming code load on demand.
 
 ```html
 <link rel="stylesheet" href="/vendor/ogrid-xlsx.css" />
@@ -23,11 +23,11 @@ Copy the **complete `dist/` directory** into your static `vendor/` directory, in
 </script>
 ```
 
-This includes the workbook editor's formatting, merges/freezing, structure edits, validation, notes, images and chart/pivot preservation. Charts show placeholders rather than rendered charts. The same [fidelity and load limits](https://alaarab.github.io/ogrid/docs/features/xlsx-import) apply.
+This includes the workbook editor's formatting, merges/freezing, structure edits, validation, notes, images, and keeping charts and pivot tables. Charts show placeholders rather than rendered charts. The same [fidelity and load limits](https://alaarab.github.io/ogrid/docs/features/xlsx-import) apply.
 
-Blobs of at least 1 MiB without `onDocument` use a progressive worker preview. Use `streaming: false` for the eager formatted view. With `editable: true`, Enable editing prepares the full document; unedited streamed export returns the original bytes.
+Blobs of at least 1 MiB without `onDocument` show their values while they load. Use `streaming: false` to load the whole formatted workbook first. With `editable: true`, Enable editing loads the full document; an unedited export returns the original bytes.
 
-The size-limit entry measures **517.05 kB minified + Brotli**, within its 517.5 kB budget; the validation dialog measures 9.43 kB separately. These are independent entry measurements, not the total download of `dist/`; see the [root size table](../../README.md#bundle-sizes-minified--brotli).
+The size-limit entry measures **326.13 kB minified + Brotli**, within its 327 kB budget; the validation dialog measures 9.29 kB separately. These are independent entry measurements, not the total download of `dist/`; see the [root size table](../../README.md#bundle-sizes-minified--brotli).
 
 Use `mount()` to render with the bundle's React. Rendering its exported components in a host React tree creates a second React copy. Apps with a bundler should use `@alaarab/ogrid-react-xlsx` instead.
 

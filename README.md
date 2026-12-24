@@ -129,16 +129,16 @@ Both React kits share the same behavior. Features are enabled through props and 
 **Formulas and workbooks**
 
 - [Formula engine](https://alaarab.github.io/ogrid/docs/features/formulas): **191 registered built-in functions**, plus evaluator-level `LET` bindings, custom functions, autocomplete, argument hints and dependency recalculation. Dynamic arrays spill into empty cells with `A1#` references, `@` intersection and `#SPILL!` collision errors.
-- [XLSX/CSV/TSV import and XLSX export](https://alaarab.github.io/ogrid/docs/features/xlsx-import) through `@alaarab/ogrid-react-xlsx`: workbook styles, number formats, widths, row heights, merges, frozen panes, validation, conditional formatting and notes round-trip. Images display; charts and pivots are preserved from the original file. Insert/delete operations shift formulas and worksheet metadata.
-- Large XLSX Blobs open in a progressive worker preview with progress and Cancel. Enable editing prepares the full document; unedited streamed export returns the original bytes. See [Large files](https://alaarab.github.io/ogrid/docs/features/xlsx-import#large-files) for measured load times, memory use and configurable limits.
+- [XLSX/CSV/TSV import and XLSX export](https://alaarab.github.io/ogrid/docs/features/xlsx-import) through `@alaarab/ogrid-react-xlsx`: workbook styles, number formats, widths, row heights, merges, frozen panes, validation, conditional formatting and notes round-trip. Images display; charts, pivot tables, slicers, shapes and macros are kept. Inserting and deleting rows and columns moves everything that refers to them.
+- [Our own Excel engine](https://alaarab.github.io/ogrid/docs/features/workbook-engine), which also reads and writes `.xlsx` and CSV files without a grid or React. It reads about 4 times faster than ExcelJS, writes about 2.5 times faster and is a quarter of the size.
+- Large XLSX Blobs show their first rows while they load, with progress and Cancel. Enable editing loads the full document; an unedited export returns the original bytes. See [Large files](https://alaarab.github.io/ogrid/docs/features/xlsx-import#large-files) for measured load times, memory use and configurable limits.
 - Toolbar, column chooser, sidebar, status aggregates, context menu and CSV export; [MCP docs and live-grid bridge](#editor-integration-mcp) for development tools.
 
 ### Known limits
 
 - OGrid is not a complete Excel implementation. `SUBTOTAL` includes filtered-out rows; codes 101–111 skip explicitly hidden rows. See [formula differences](https://alaarab.github.io/ogrid/docs/features/formulas#where-ogrid-differs-from-excel).
-- XLSX charts show title placeholders, and pivots show saved result cells. Chart rendering and pivot authoring aren't implemented. Chart/pivot preservation needs original bytes loaded through `blob` or `workbookFromBlob` and exported through OGrid's Blob helpers. Media anchors and chart/pivot ranges don't shift with structural edits.
-- ExcelJS cannot write native dynamic-array metadata itself. OGrid adds/preserves that metadata in its OOXML Blob export; raw ExcelJS `writeBuffer()` bypasses this and chart/pivot preservation.
-- Streaming is a value preview; editing and edited export still require ExcelJS's full workbook in memory. XLSX rows without saved heights don't auto-fit wrapped text, and formatting a virtual selection applies to rendered rows. See [XLSX limits](https://alaarab.github.io/ogrid/docs/features/xlsx-import#images-charts-and-pivot-tables).
+- XLSX charts show title placeholders, and pivots show saved result cells. Chart rendering and pivot authoring aren't implemented.
+- The preview of a large file shows values only; editing needs the full workbook in memory. XLSX rows without saved heights don't auto-fit wrapped text, and formatting a virtual selection applies to rendered rows. See [XLSX limits](https://alaarab.github.io/ogrid/docs/features/xlsx-import#images-charts-and-pivot-tables).
 - Windowed data sources don't support merges or hidden rows. Variable heights use a fixed-height fallback for windowed sources and the scaled scrolling model. [Merged spans](https://alaarab.github.io/ogrid/docs/features/merged-cells) are clipped at paging, pinning and frozen-row boundaries.
 
 ## Packages and dependencies
@@ -153,8 +153,8 @@ All nine published packages are released together at one shared version. UI kits
 | [`@alaarab/ogrid-react-radix`](./packages/react-radix/README.md) | Radix UI grid kit | React + ReactDOM 17/18/19, Radix Checkbox + Popover |
 | [`@alaarab/ogrid-react-fluent`](./packages/react-fluent/README.md) | Fluent UI v9 grid kit | React + ReactDOM 17/18/19, Fluent components + icons |
 | [`@alaarab/ogrid-react-inputs`](./packages/react-inputs/README.md) | Optional React cell editors | React + ReactDOM 17/18/19 |
-| [`@alaarab/ogrid-react-xlsx`](./packages/react-xlsx/README.md) | ExcelJS workbook editor and import/export helpers | React + ReactDOM 18/19 |
-| [`@alaarab/ogrid-react-xlsx-browser`](./packages/react-xlsx-browser/README.md) | Browser ESM bundle, including React, ExcelJS and local chunks | None required at runtime |
+| [`@alaarab/ogrid-react-xlsx`](./packages/react-xlsx/README.md) | Excel workbook editor, and an `.xlsx`/CSV reader and writer that works without React | React + ReactDOM 18/19 |
+| [`@alaarab/ogrid-react-xlsx-browser`](./packages/react-xlsx-browser/README.md) | Browser ESM bundle, including React and local chunks | None required at runtime |
 | [`@alaarab/ogrid-mcp`](./packages/mcp/README.md) | Standalone documentation server and optional live bridge | None |
 
 [`packages/docs`](./packages/docs/README.md) (Docusaurus) and [`packages/examples`](./packages/examples/README.md) (Vite apps) are private workspaces.
@@ -163,7 +163,7 @@ All nine published packages are released together at one shared version. UI kits
 core (no dependencies)
 └── react → core + @tanstack/react-virtual
     ├── react-radix → react + core; Radix peers
-    │   └── react-xlsx → react-radix + react + core + ExcelJS + ZIP/XML helpers
+    │   └── react-xlsx → react-radix + react + core + fflate (ZIP)
     │       └── react-xlsx-browser (bundles react-xlsx and its dependencies)
     └── react-fluent → react + core; Fluent peers
 inputs (no dependencies) + core
@@ -181,20 +181,20 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 | core formula assist (lazy) | 5.33 kB | 5.4 kB |
 | react | 158.07 kB | 158.4 kB |
 | react-radix | 191.57 kB | 192 kB |
-| react-radix (PaginationControls only) | 72.75 kB | 73 kB |
+| react-radix (PaginationControls only) | 72.92 kB | 73 kB |
 | react-fluent | 231.27 kB | 231.7 kB |
-| react-fluent (PaginationControls only) | 125.31 kB | 125.5 kB |
-| react-xlsx | 515.52 kB | 516 kB |
-| react-xlsx streaming reader (lazy) | 12.12 kB | 14 kB |
-| react-xlsx-browser | 517.05 kB | 517.5 kB |
+| react-fluent (PaginationControls only) | 125.42 kB | 125.5 kB |
+| react-xlsx | 327.86 kB | 328.5 kB |
+| react-xlsx workbook engine only | 61.99 kB | 62.5 kB |
+| react-xlsx-browser | 326.13 kB | 327 kB |
 | react validation form (lazy) | 6.65 kB | 6.7 kB |
-| react-radix validation dialog (lazy) | 9.72 kB | 10 kB |
-| react-fluent validation dialog (lazy) | 55.12 kB | 56.4 kB |
-| react-xlsx-browser validation dialog (lazy) | 9.43 kB | 9.7 kB |
+| react-radix validation dialog (lazy) | 9.74 kB | 10 kB |
+| react-fluent validation dialog (lazy) | 55.09 kB | 56.4 kB |
+| react-xlsx-browser validation dialog (lazy) | 9.29 kB | 9.7 kB |
 
-Main entries exclude the formula-assist module and validation dialogs where configured, and `react-xlsx` excludes its streaming reader. Size-limit otherwise follows dynamic imports without code splitting; separately emitted worker assets aren't included in these entry measurements. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
+Main entries exclude the formula-assist module and validation dialogs where configured. Size-limit otherwise follows dynamic imports without code splitting. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
 
-Optional panels, notes, validation dialogs, XLSX controls/media and streaming code load lazily. ESM exports are tree-shakeable, so unused exports and optional editor imports can be removed by your bundler. ExcelJS is a static dependency of `react-xlsx`; lazy-load the route that imports it to keep it out of your app's initial bundle. No-bundler hosts must copy the browser package's complete `dist/` directory, including sibling chunks, CSS and the worker.
+Optional panels, notes, validation dialogs, XLSX controls/media and streaming code load lazily. ESM exports are tree-shakeable, so unused exports and optional editor imports can be removed by your bundler. Lazy-load the route that imports `react-xlsx` to keep it out of your app's initial bundle. No-bundler hosts must copy the browser package's complete `dist/` directory, including sibling chunks and CSS.
 
 ## Headless hooks
 
