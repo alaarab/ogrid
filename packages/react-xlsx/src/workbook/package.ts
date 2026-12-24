@@ -135,7 +135,9 @@ export class RelationshipList {
   }
   /** Drop those the part's text doesn't mention. */
   prune(xml: string): void {
-    this.keep(({ id }) => xml.includes(`"${escapeAttribute(id)}"`));
+    const mentioned = new Set<string | undefined>();
+    for (const [, double, single] of xml.matchAll(/=\s*(?:"([^"<>]*)"|'([^'<>]*)')/g)) mentioned.add(double ?? single);
+    this.keep(({ id }) => mentioned.has(escapeAttribute(id)));
   }
   toXml(part: string): string {
     return XML_HEADER + tag('Relationships', { xmlns: PACKAGE_RELS }, this.items.map(({ id, type, target, external }) =>
@@ -158,11 +160,16 @@ export class PackageBuilder {
 
   /** A name for a new part that neither the source nor this package uses: `xl/media/image3.png`. */
   freeName(stem: string, extension: string): string {
-    for (let n = 1; ; n++) {
+    const kind = `${stem}.${extension}`;
+    for (let n = this.numbers.get(kind) ?? 1; ; n++) {
       const name = `${stem}${n}.${extension}`;
-      if (!this.has(name) && !this.source?.has(name)) return name;
+      if (this.has(name) || this.source?.has(name)) continue;
+      this.numbers.set(kind, n);
+      return name;
     }
   }
+  /** Where to go on looking for a free name; those before it are taken. */
+  private readonly numbers = new Map<string, number>();
 
   /** Add a part. A function is called when the package is written, after everything before it. */
   put(part: string, type: string, content: Content, rels?: RelationshipList): void {

@@ -241,14 +241,13 @@ export function XlsxGrid({
     [doc, sheetName, sheetSource, palette],
   );
   const worksheet = doc.worksheet(sheetName);
-  const currentWorkbook = worksheet?.workbook;
   const sheets = useMemo(() => doc.sheetAccessors(), [doc]);
   const validationResolver = useMemo(() => {
     const sheet = worksheet;
     return sheet ? validationSourceResolver(sheet, sheets, sheetSource?.formatting.headerPromoted ? 1 : 0) : undefined;
   }, [worksheet, sheets, sheetSource]);
   const onDataValidationsChange = useCallback((rules: IDataValidationRule<SheetRow>[]) => doc.setDataValidations(sheetName, rules), [doc, sheetName]);
-  const namedRanges = useMemo(() => Object.fromEntries(currentWorkbook?.definedNames.model.map((n) => [n.name, n.ranges[0] ?? '']) ?? []), [currentWorkbook]);
+  const namedRanges = useMemo(() => worksheet?.workbook.definedNames.rangesOn(worksheet) ?? {}, [worksheet]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<IOGridApi<SheetRow>>(null);
   const hasMedia = !!worksheet && (worksheet.getImages().length > 0 || worksheet.getCharts().length > 0);

@@ -31,6 +31,8 @@ const target = (reference: string): { sheet: string; range: Range } | undefined 
 
 export class DefinedNames {
   /** @internal */ entries: DefinedName[] = [];
+  /** Entries by scope and name, for the list as it was when this was made. */
+  private index: { entries: DefinedName[]; count: number; byKey: Map<string, DefinedName> } | undefined;
 
   constructor(private readonly workbook: Workbook) {}
 
@@ -43,8 +45,15 @@ export class DefinedNames {
 
   /** A name by itself, or the one only a given sheet knows. */
   get(name: string, scope?: string): DefinedName | undefined {
-    const id = this.idOf(scope);
-    return this.entries.find((entry) => entry.sheetId === id && entry.name.toLowerCase() === name.toLowerCase());
+    const keyOf = (sheetId: number | undefined, own: string) => `${sheetId ?? ''}!${own.toLowerCase()}`;
+    if (this.index?.entries !== this.entries) this.index = { entries: this.entries, count: 0, byKey: new Map() };
+    const { index } = this;
+    for (; index.count < this.entries.length; index.count++) {
+      const entry = this.entries[index.count] as DefinedName;
+      const key = keyOf(entry.sheetId, entry.name);
+      if (!index.byKey.has(key)) index.byKey.set(key, entry);
+    }
+    return index.byKey.get(keyOf(this.idOf(scope), name));
   }
 
   /** Give a name to a formula, a constant or a range, replacing what it stood for. */
@@ -86,9 +95,16 @@ export class DefinedNames {
     this.entries = this.entries.filter((entry) => entry !== existing);
   }
 
-  /** The ranges a name covers; empty for a constant or a formula. */
-  getRanges(name: string): { name: string; ranges: string[] } {
-    return { name, ranges: rangesOf(this.entries.find((entry) => entry.name.toLowerCase() === name.toLowerCase())) };
+  /** The ranges a name covers; empty for a constant or a formula. Without a scope, a name of the whole workbook comes first. */
+  getRanges(name: string, scope?: string): { name: string; ranges: string[] } {
+    const entry = this.get(name, scope) ?? (scope === undefined ? this.entries.find((other) => other.name.toLowerCase() === name.toLowerCase()) : undefined);
+    return { name, ranges: rangesOf(entry) };
+  }
+  /** Names that stand for a range on a sheet. Its own hide those of the workbook; those of other sheets are unknown there. */
+  rangesOn({ id }: Worksheet): Record<string, string> {
+    const known = new Map<string, DefinedName>();
+    for (const scope of [undefined, id]) for (const entry of this.entries) if (entry.sheetId === scope) known.set(entry.name.toLowerCase(), entry);
+    return Object.fromEntries([...known.values()].flatMap((entry) => rangesOf(entry).slice(0, 1).map((range) => [entry.name, range])));
   }
   /** Every name with its ranges. */
   get model(): Array<{ name: string; ranges: string[] }> {

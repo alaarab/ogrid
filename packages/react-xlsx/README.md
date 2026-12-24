@@ -61,7 +61,7 @@ export async function addTotal(file: Blob): Promise<Blob> {
 }
 ```
 
-The engine is 59 kB (minified and compressed) and runs in browsers, workers, Node.js and Bun. It also reads and writes large files bit by bit, and CSV. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine), also for how it differs from ExcelJS.
+The engine is 60 kB (minified and compressed) and runs in browsers, workers, Node.js and Bun. It also reads and writes large files bit by bit, and CSV. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine), also for how it differs from ExcelJS.
 
 ## Bundling
 

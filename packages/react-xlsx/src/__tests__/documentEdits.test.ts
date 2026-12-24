@@ -1,9 +1,12 @@
 /** What an edited document saves: merges, results on other sheets, names in any case, and the kind of file. */
 import { describe, expect, spyOn, test } from 'bun:test';
+import { readDataValidations, validationSourceResolver, writeDataValidations } from '../dataValidation';
+import { workbookFromGridData } from '../exportToXlsx';
 import { streamWorkbook } from '../streamWorkbook';
-import { saveXlsx, Workbook, writeXlsx } from '../workbook';
+import { readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';
 import { partsOf, patch } from '../workbook/__tests__/helpers';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
+import { shownSheets } from '../XlsxWorkbookGrid';
 
 const sheetXml = (document: XlsxWorkbookDocument) => partsOf(document.toWorkbook())['xl/worksheets/sheet1.xml'] ?? '';
 const mergesOf = (document: XlsxWorkbookDocument) => [...sheetXml(document).matchAll(/<mergeCell ref="([^"]+)"/g)].map((match) => match[1]);
@@ -110,5 +113,55 @@ describe('the kind of file', () => {
     expect(await downloads(async () => { await document.download('a.b.xlsx'); await document.download('Budget'); await document.download('Budget.xlsm'); })).toEqual(['a.b.xlsx', 'Budget', 'Budget.xlsx']);
     const streamed = await streamWorkbook(await saveXlsx(document.workbook));
     expect(await downloads(() => streamed.download())).toEqual(['workbook.xlsx']);
+  });
+});
+
+test('a formula that comes to empty text keeps that result', () => {
+  const document = documentOf([[1, { formula: 'IF(A1=1,"","x")', result: '' }]], undefined, { headerRow: 'none' });
+  document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 1.5 }]);
+  document.recordFormulaResults('Data', { updatedCells: [{ col: 1, row: 0, oldValue: '', newValue: '' }] } as never);
+  expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('B1').value).toEqual({ formula: 'IF(A1=1,"","x")', result: '' });
+  const exported = workbookFromGridData([{ a: 1, b: '' }], [{ columnId: 'a', name: 'A' }, { columnId: 'b', name: 'B' }], (row, column) => row[column as 'a'], { formulas: [{ col: 1, row: 0, formula: '=IF(A1=1,"","x")' }] });
+  expect(exported.worksheets[0]?.getCell('B2').value).toEqual({ formula: 'IF(A2=1,"","x")', result: '' });
+});
+
+test('new text in a cell with a link does not lead to the old address', () => {
+  const document = documentOf([[{ text: 'old', hyperlink: 'https://old.example' }, { text: 'kept', hyperlink: 'https://kept.example' }]], undefined, { headerRow: 'none' });
+  document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 'https://new.example' }]);
+  const sheet = document.toWorkbook().getWorksheet('Data');
+  expect([sheet?.getCell('A1').value, sheet?.getCell('A1').hyperlink, sheet?.getCell('B1').hyperlink]).toEqual(['https://new.example', undefined, 'https://kept.example']);
+});
+
+test('tabs: a hidden first sheet stays out of sight while the rest is still loading', () => {
+  const workbook = new Workbook();
+  const [hidden, shown] = [workbook.addWorksheet('Hidden', { state: 'veryHidden' }), workbook.addWorksheet('Shown')];
+  expect(shownSheets([hidden], undefined, true)).toEqual([]);
+  expect(shownSheets([hidden], 'Hidden', true)).toEqual(['Hidden']);
+  expect(shownSheets([hidden, shown], undefined, true)).toEqual(['Shown']);
+  expect(shownSheets([hidden])).toEqual(['Hidden']);
+});
+
+describe('validation', () => {
+  test('a list named on two sheets has the values of its own sheet', () => {
+    const workbook = new Workbook();
+    for (const name of ['A', 'B']) {
+      workbook.addWorksheet(name).addRow([`${name}1`, `${name}2`]);
+      workbook.definedNames.set('Choices', `${name}!$A$1:$B$1`, name);
+    }
+    for (const sheet of workbook.worksheets) expect(validationSourceResolver(sheet, {})('=Choices')).toEqual([`${sheet.name}1`, `${sheet.name}2`]);
+  });
+
+  test('a rule for some rows is saved in blocks, and the last rule for a cell wins', () => {
+    const sheet = new Workbook().addWorksheet('Data');
+    const items = Array.from({ length: 9 }, (_, i) => ({ __rowIdx: i, A: i }));
+    const whole = (value: number) => ({ type: 'whole' as const, operator: 'equal' as const, value, columnIds: ['A'] });
+    const layout = { rowCount: 9, columnCount: 2, headerPromoted: false };
+    writeDataValidations(sheet, [
+      { ...whole(1), rows: { start: 6, end: 8 } },
+      { ...whole(2), rowFilter: (row: { A?: unknown }) => row.A !== 3 && Number(row.A) < 7 },
+      { ...whole(3), columnIds: ['A', 'B'], rows: { start: 0, end: 0 } },
+    ] as never, layout as never, items);
+    expect(sheet.dataValidations.list().map(({ sqref, rule }) => [sqref, rule.formulae?.[0]])).toEqual([['A8:A9', 1], ['A2:A3 A5:A7', 2], ['A1:B1', 3]]);
+    expect(readDataValidations(sheet, layout as never)).toHaveLength(4);
   });
 });

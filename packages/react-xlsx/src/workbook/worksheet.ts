@@ -222,7 +222,7 @@ export class Worksheet {
         to.stored = stored instanceof FormulaValue ? stored.with({ source: translateFormula(stored.textAt(from.row, from.col), i, 0), ...(stored.array ? { array: encodeAddress(to.row, to.col) } : {}) }) : stored;
         to.styleId = from.styleId;
       }
-      for (const range of merges) if (!this.content.merges.crossing({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
+      for (const range of merges) if (!this.content.merges.crosses({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
     }
   }
 
@@ -348,7 +348,7 @@ export class Worksheet {
     const area = toRange(range);
     const { merges } = this.content;
     if (area.top === area.bottom && area.left === area.right) return;
-    if (merges.crossing(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
+    if (merges.crosses(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
     const master = this.getCell(area.top, area.left);
     for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) {
       const cell = master.styleId ? this.getCell(r, c) : this.findCell(r, c);

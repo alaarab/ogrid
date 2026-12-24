@@ -175,10 +175,10 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
   );
 }
 
-/** Tabs to show: the sheets that aren't hidden, and one that was asked for. */
-export function shownSheets(sheets: readonly Worksheet[], wanted?: string): string[] {
+/** Tabs to show: the sheets that aren't hidden, and one that was asked for. All of them if that leaves none, unless there are more to come. */
+export function shownSheets(sheets: readonly Worksheet[], wanted?: string, isLoading = false): string[] {
   const shown = sheets.filter(({ state, name }) => state === 'visible' || name === wanted);
-  return (shown.length ? shown : sheets).map(({ name }) => name);
+  return (shown.length || isLoading ? shown : sheets).map(({ name }) => name);
 }
 
 // Inline, so that consumers don't need to import a separate stylesheet.

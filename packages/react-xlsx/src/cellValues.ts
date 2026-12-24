@@ -23,8 +23,9 @@ export function cellInput(value: unknown): CellInput {
   return typeof type === 'string' && type.startsWith('#') ? { error: type } as CellErrorValue : String(value);
 }
 
-/** The same for what a formula came to; undefined when that isn't known. */
+/** The same for what a formula came to, which can be empty text; undefined when it isn't known. */
 export function formulaResult(value: unknown): FormulaResult | undefined {
+  if (value === '') return '';
   const input = cellInput(value);
   return input === null ? undefined : input as FormulaResult;
 }

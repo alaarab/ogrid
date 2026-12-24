@@ -10,6 +10,7 @@ import { normalizeFormula, rebaseFormulaRows, toFileFormula } from './formulaRef
 import type { SheetRow } from './sheetMapper';
 import type { DataValidation, Worksheet } from './workbook';
 import { encodeRange, parseRanges, type Range } from './workbook/address';
+import { RangeIndex } from './workbook/rangeIndex';
 
 type GridRule = IDataValidationRule<SheetRow>;
 export interface ValidationLayout { headerPromoted: boolean; columnCount: number; rowCount: number }
@@ -90,7 +91,11 @@ function gridBlocks(ranges: readonly Range[], { rowCount, columnCount }: Validat
   for (const { top, left, bottom, right } of ranges) {
     const [start, end] = [Math.max(0, top - 1 - offset), Math.min(rowCount, bottom - offset) - 1];
     if (end < start) continue;
-    for (let col = left - 1; col < Math.min(right, columnCount); col++) columns.set(col, [...columns.get(col) ?? [], { start, end }]);
+    for (let col = left - 1; col < Math.min(right, columnCount); col++) {
+      const spans = columns.get(col);
+      if (spans) spans.push({ start, end });
+      else columns.set(col, [{ start, end }]);
+    }
   }
   const blocks = new Map<string, { columnIds: string[]; rows: { start: number; end: number } }>();
   for (const [col, spans] of [...columns].sort(([a], [b]) => a - b)) {
@@ -114,19 +119,21 @@ function gridBlocks(ranges: readonly Range[], { rowCount, columnCount }: Validat
 export function validationSourceResolver(sheet: Worksheet, accessors: Record<string, IGridDataAccessor>, rowOffset = 0): (source: string, anchor?: { col: number; row: number }, cell?: { col: number; row: number }, changes?: readonly IDataValidationChange[]) => unknown[] | undefined {
   const { workbook } = sheet;
   let engine: FormulaEngine | undefined;
+  let names: Map<string, string> | undefined;
   const accessorOf = (target: Worksheet): IGridDataAccessor => accessors[target.name] ?? {
     getCellValue: (col, row) => gridValue(target.findCell(row + 1, col + 1)?.stored),
     getRowCount: () => target.rowCount, getColumnCount: () => target.columnCount,
   };
   return (source, anchor, cell, changes) => {
     let ref = source.trim().replace(/^=/, '');
-    const [named] = workbook.definedNames.getRanges(ref).ranges;
+    names ??= new Map(Object.entries(workbook.definedNames.rangesOn(sheet)).map(([name, range]) => [name.toLowerCase(), range]));
+    const named = names.get(ref.toLowerCase());
     if (named) ref = named;
     else if (anchor && cell) ref = adjustFormulaReferences(ref, cell.col - anchor.col, cell.row - anchor.row);
     // Lists retain worksheet coordinates, including promoted headers. The
     // detached evaluator reads ranges and expressions through the same overlay.
     if (!engine) {
-      engine = new FormulaEngine({ namedRanges: Object.fromEntries(workbook.definedNames.model.map(({ name, ranges }) => [name, ranges[0] ?? ''])), limits: { maxRangeCells: 100000 } });
+      engine = new FormulaEngine({ namedRanges: Object.fromEntries(names), limits: { maxRangeCells: 100000 } });
       for (const target of workbook.worksheets) engine.registerSheet(target.name, accessorOf(target));
     }
     const position = { col: cell?.col ?? 0, row: (cell?.row ?? 0) + rowOffset };
@@ -163,16 +170,26 @@ export function writeDataValidations(sheet: Worksheet, rules: GridRule[], layout
 /** One rule per cell at most, the last one given, and none that need a function to say which rows they are for. */
 function effectiveRules(rules: readonly GridRule[], { rowCount }: ValidationLayout, items: SheetRow[] | undefined): GridRule[] {
   let out: GridRule[] = [];
+  // Mostly no rule has to make way for another, and then there is no need to go over all of them.
+  const taken = new RangeIndex<Range>((range) => range);
+  const put = (rule: GridRule, start: number, end: number) => {
+    const places = rule.columnIds.map(columnLetterToIndex).map((col) => ({ top: start, bottom: end, left: col, right: col }));
+    if (places.some((place) => !taken.crossing(place).next().done)) out = replaceDataValidationRange(out, rule.columnIds, { start, end }, rule);
+    else out.push({ ...rule, rows: { start, end } });
+    for (const place of places) taken.add(place);
+  };
   for (const rule of rules) {
     const start = Math.max(0, rule.rows?.start ?? 0);
     const end = Math.min(rowCount - 1, rule.rows?.end ?? rowCount - 1);
     const { rowFilter } = rule;
-    if (!rowFilter) { out = replaceDataValidationRange(out, rule.columnIds, { start, end }, rule); continue; }
+    if (!rowFilter) { put(rule, start, end); continue; }
     if (!items) throw new Error('XLSX validation export with rowFilter requires the sheet rows.');
+    const unfiltered = { ...rule, rowFilter: undefined, anchor: rule.anchor ?? { columnId: rule.columnIds[0] ?? 'A', row: start } };
+    const isFor = (row: number) => { const item = items[row]; return row <= end && item !== undefined && rowFilter(item, row); };
     for (let row = start; row <= end; row++) {
-      const item = items[row];
-      if (item === undefined || !rowFilter(item, row)) continue;
-      out = replaceDataValidationRange(out, rule.columnIds, { start: row, end: row }, { ...rule, rowFilter: undefined, anchor: rule.anchor ?? { columnId: rule.columnIds[0] ?? 'A', row: start } });
+      const first = row;
+      while (isFor(row)) row++;
+      if (row > first) put(unfiltered, first, row - 1);
     }
   }
   return out;

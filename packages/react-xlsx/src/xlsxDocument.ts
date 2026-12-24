@@ -16,8 +16,9 @@ import { rebaseFormulaRows } from './formulaReferences';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
 import { cellKey, mapSheet, sheetToGridData, type SheetFormula, type SheetGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
-import { encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
+import { contains, encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
 import { FormulaValue } from './workbook/cells';
+import { RangeIndex } from './workbook/rangeIndex';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
 import { fittingName } from './workbook/writeWorkbook';
@@ -127,13 +128,29 @@ function sameValue(a: unknown, b: unknown): boolean {
   return Object.is(a, b) || (isBlank(a) && isBlank(b));
 }
 
-const covers = (range: ISpillRange, col: number, row: number) => col >= range.anchorCol && col <= range.endCol && row >= range.anchorRow && row <= range.endRow;
+const boxOf = ({ anchorCol, anchorRow, endCol, endRow }: ISpillRange): Box => ({ top: anchorRow, left: anchorCol, bottom: endRow, right: endCol });
+const covers = (range: ISpillRange, col: number, row: number) => contains(boxOf(range), row, col);
 const isAnchor = (range: ISpillRange, col: number, row: number) => range.anchorCol === col && range.anchorRow === row;
 const keyAt = (col: number, row: number) => cellKey(row, indexToColumnLetter(col));
 const placeOf = (key: string): { row: number; col: number } => {
   const split = key.indexOf(':');
   return { row: Number(key.slice(0, split)), col: columnLetterToIndex(key.slice(split + 1)) };
 };
+
+/** The lists are replaced, never changed, so one index does for as long as a list is used. */
+const spillIndexes = new WeakMap<readonly ISpillRange[], RangeIndex<ISpillRange>>();
+/** The array that fills a cell, which can be the cell with its formula. */
+function spillAt(ranges: readonly ISpillRange[] | undefined, col: number, row: number): ISpillRange | undefined {
+  if (!ranges?.length) return undefined;
+  let index = spillIndexes.get(ranges);
+  if (!index) spillIndexes.set(ranges, index = new RangeIndex(boxOf, ranges));
+  return index.at(row, col);
+}
+/** The array whose formula is in a cell. */
+function spillFrom(ranges: readonly ISpillRange[] | undefined, col: number, row: number): ISpillRange | undefined {
+  const spill = spillAt(ranges, col, row);
+  return spill && isAnchor(spill, col, row) ? spill : undefined;
+}
 
 type Box = Range;
 const overlaps = (a: Box, b: Box) => a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
@@ -253,13 +270,13 @@ export class XlsxWorkbookDocument {
     }
     // Cells an array formula fills hold results, not input. They are emptied
     // so that the engine can spill into them.
-    for (const range of arrayRanges) {
+    for (const [i, range] of arrayRanges.entries()) {
+      if (i % 500 === 0) yield;
       const anchorId = columns[range.anchorCol]?.columnId;
       if (anchorId === undefined || !isFormulaText(rows[range.anchorRow]?.[anchorId])) continue;
       // A range can be far larger than what the file has cells for.
-      for (const row of worksheet.content.rows.list()) {
+      for (const row of worksheet.content.rows.within(range.anchorRow + 1 + offset, range.endRow + 1 + offset)) {
         const r = row.number - 1 - offset;
-        if (r < range.anchorRow || r > range.endRow) continue;
         for (let c = range.anchorCol, end = Math.min(range.endCol, row.cells.length - 1); c <= end; c++) {
           if (!row.cells[c] || isAnchor(range, c, r)) continue;
           const columnId = indexToColumnLetter(c);
@@ -379,7 +396,7 @@ export class XlsxWorkbookDocument {
   private forgetResult(state: MutableSheetState, row: number, columnId: string): void {
     const col = state.columnIndex.get(columnId) ?? -1;
     this.setResult(state, cellKey(row, columnId), undefined);
-    const spill = state.spillRanges.find((range) => isAnchor(range, col, row));
+    const spill = spillFrom(state.spillRanges, col, row);
     if (!spill) return;
     // Null, so that export empties the cells it had filled, in and outside the loaded part of the sheet.
     for (const key of [...state.formulaResults.keys()]) {
@@ -658,20 +675,22 @@ export class XlsxWorkbookDocument {
     }
     if (!spillRanges) return;
     // Arrays the engine can't evaluate keep the extent and the results the file has.
+    const updated = new Set(updatedCells.map(({ col, row }) => keyAt(col, row)));
     const kept = state.spillRanges.filter((range) => {
       const value = state.rows[range.anchorRow]?.[indexToColumnLetter(range.anchorCol)];
-      return value !== undefined && !isFormulaText(value) && !updatedCells.some(({ col, row }) => isAnchor(range, col, row));
+      return value !== undefined && !isFormulaText(value) && !updated.has(keyAt(range.anchorCol, range.anchorRow));
     });
     const before = state.spillRanges;
     this.setSpills(state, [...kept, ...spillRanges]);
     // The file's arrays may have been larger than the engine ever knew.
-    const reaches = (a: ISpillRange, b: ISpillRange) => isAnchor(a, b.anchorCol, b.anchorRow) && a.endRow >= b.endRow && a.endCol >= b.endCol;
-    const shrunk = before.filter((range) => !state.spillRanges.some((next) => reaches(next, range)));
+    const shrunk = before.filter(({ anchorCol, anchorRow, endCol, endRow }) => {
+      const next = spillFrom(state.spillRanges, anchorCol, anchorRow);
+      return !next || next.endRow < endRow || next.endCol < endCol;
+    });
     if (!shrunk.length) return;
     for (const key of [...state.formulaResults.keys()]) {
       const { col, row } = placeOf(key);
-      const holds = (range: ISpillRange) => covers(range, col, row);
-      if (shrunk.some((range) => holds(range) && !isAnchor(range, col, row)) && !state.spillRanges.some(holds)) this.setResult(state, key, null);
+      if (spillAt(shrunk, col, row) && !spillFrom(shrunk, col, row) && !spillAt(state.spillRanges, col, row)) this.setResult(state, key, null);
     }
   }
 
@@ -721,7 +740,10 @@ export class XlsxWorkbookDocument {
     const offset = () => state()?.offset ?? 0;
     const stored = (col: number, row: number) => this.worksheet(sheetName)?.findCell(row + 1 + offset(), col + 1)?.stored;
     // Cells an array formula of the file fills are its results, and not in its way.
-    const isFilled = (col: number, row: number) => state()?.source.arrayRanges?.some((range) => covers(range, col, row) && !isAnchor(range, col, row)) === true;
+    const isFilled = (col: number, row: number) => {
+      const array = spillAt(state()?.source.arrayRanges, col, row);
+      return array !== undefined && !isAnchor(array, col, row);
+    };
     const isLoaded = (col: number, row: number) => !!state()?.rows[row] && !!state()?.columns[col];
     const accessor: IGridDataAccessor = {
       getCellValue: (col, row) => isLoaded(col, row) ? state()?.rows[row]?.[indexToColumnLetter(col)] : isFilled(col, row) ? '' : gridValue(stored(col, row)),
@@ -766,7 +788,7 @@ export class XlsxWorkbookDocument {
         const value = loaded && columnId !== undefined ? loaded[columnId] : undefined;
         if (loaded && !isBlank(value) && !isFormulaText(value)) return value;
         const key = keyAt(col, row);
-        const isResult = isFormulaText(value) || state.spillRanges.some((range) => covers(range, col, row));
+        const isResult = isFormulaText(value) || spillAt(state.spillRanges, col, row) !== undefined;
         if (isResult && state.formulaResults.has(key)) return state.formulaResults.get(key);
         return loaded && !isFormulaText(value) ? value : gridValue(stored(col, sheetRow));
       },
@@ -774,7 +796,7 @@ export class XlsxWorkbookDocument {
         const state = this.sheets.get(name);
         if (state) {
           const { offset } = state;
-          const spill = state.spillRanges.find((range) => isAnchor(range, col, sheetRow - offset));
+          const spill = spillFrom(state.spillRanges, col, sheetRow - offset);
           return spill && { ...spill, anchorRow: spill.anchorRow + offset, endRow: spill.endRow + offset };
         }
         const value = stored(col, sheetRow);
@@ -841,6 +863,8 @@ export class XlsxWorkbookDocument {
         const cell = sheet.getCell(index + 1 + offset, c + 1);
         // A covered cell has no value of its own, and setting one would go to the block's first cell.
         if (cell.master !== cell) return;
+        // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
+        cell.hyperlink = undefined;
         cell.value = isFormulaText(value) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
       });
     });
@@ -863,13 +887,13 @@ export class XlsxWorkbookDocument {
         const cell = sheet.findCell(row + 1 + offset, col + 1);
         if (!(cell?.stored instanceof FormulaValue) || (!changed && cell.stored.result !== null)) continue;
         cell.result = formulaResult(result);
-        const spill = spillRanges.find((range) => isAnchor(range, col, row));
+        const spill = spillFrom(spillRanges, col, row);
         if (spill) this.writeSpill(state, cell, spill);
         // An array formula that came to one value stays one, but has no claim on other cells any more.
         else if (cell.stored.array !== undefined) cell.stored = cell.stored.with({ array: cell.address });
       } else if (changed && isBlank(value) && (local.isCellOccupied?.(col, row) === false)) {
         const cell = sheet.getCell(row + 1 + offset, col + 1);
-        if (!cell.isMerged) cell.value = formulaResult(result) ?? null;
+        if (!cell.isMerged) cell.value = cellInput(result);
       }
     }
   }
@@ -879,7 +903,7 @@ export class XlsxWorkbookDocument {
     const range: Range = { top: anchorRow + 1 + offset, left: anchorCol + 1, bottom: endRow + 1 + offset, right: endCol + 1 };
     // An array formula of the file that nobody edited stays of the kind it was.
     const columnId = indexToColumnLetter(anchorCol);
-    const isOriginal = source.arrayRanges?.some((array) => isAnchor(array, anchorCol, anchorRow)) && rows[anchorRow]?.[columnId] === initialRows[anchorRow]?.[columnId];
+    const isOriginal = spillFrom(source.arrayRanges, anchorCol, anchorRow) && rows[anchorRow]?.[columnId] === initialRows[anchorRow]?.[columnId];
     cell.stored = cell.stored.with({ array: encodeRange(range), dynamic: isOriginal ? cell.stored.dynamic : true });
   }
 

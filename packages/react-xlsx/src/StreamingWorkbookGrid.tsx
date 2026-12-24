@@ -69,7 +69,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
   // Navigation must not reload the source or discard its editable document.
   useEffect(() => { setPicked(initialSheet); }, [initialSheet]);
 
-  const sheetNames = shownSheets([...sheets.values()].map(({ worksheet }) => worksheet), initialSheet);
+  const sheetNames = shownSheets([...sheets.values()].map(({ worksheet }) => worksheet), initialSheet, phase === 'loading');
   const active = picked !== undefined && sheetNames.includes(picked) ? picked : sheetNames[0] ?? '';
   const pick = (name: string) => { setPicked(name); callbacks.current.onSheetChange?.(name); };
   const sheet = sheets.get(active);
