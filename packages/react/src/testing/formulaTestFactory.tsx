@@ -106,7 +106,7 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
     const input = grid.querySelector('tbody input') as HTMLInputElement;
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(grid.querySelector('tbody input')).toBeNull());
+    await waitFor(() => expect(grid.querySelector('tbody input') === null).toBe(true));
   }
 
   function gridKey(container: HTMLElement, init: KeyboardEventInit) {

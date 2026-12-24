@@ -5,7 +5,10 @@ import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
 import { workbookFromBlob } from '../sheetMapper';
 import { diskRoundTrip } from './fixtures/xlsxFile';
+import { allowWorkbookLoads } from './fixtures/workbookWaits';
 import { xlsxWorkerFactory } from './fixtures/xlsxWorker';
+
+allowWorkbookLoads();
 
 async function mount(transport: 'worker' | 'fallback', workbook: ExcelJS.Workbook) {
   let doc: XlsxWorkbookDocument | undefined;
@@ -16,7 +19,7 @@ async function mount(transport: 'worker' | 'fallback', workbook: ExcelJS.Workboo
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(doc).toBeDefined());
-  await waitFor(() => expect(view.container.querySelector('[inert]')).toBeNull());
+  await waitFor(() => expect(view.container.querySelector('[inert]') === null).toBe(true));
   const cell = (row: number, col = 'A') => view.container.querySelector<HTMLElement>(`tbody tr[data-row-id="${row}"] td[data-column-id="${col}"] [data-row-index]`)!;
   const command = async (row: number, label: string, col = 'A') => {
     fireEvent.pointerDown(cell(row, col)); fireEvent.contextMenu(cell(row, col));

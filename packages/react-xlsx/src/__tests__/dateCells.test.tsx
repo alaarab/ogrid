@@ -66,7 +66,7 @@ describe('xlsx date cells', () => {
   test('opening the editor and pressing Enter changes nothing', async () => {
     const { value } = await setup();
     fireEvent.keyDown(await editCell(0, 0), { key: 'Enter' });
-    await waitFor(() => expect(document.querySelector('tbody input:not([type="checkbox"]), tbody textarea')).toBeNull());
+    await waitFor(() => expect(document.querySelector('tbody input:not([type="checkbox"]), tbody textarea') === null).toBe(true));
     expect(value(0, 0)).toEqual(MEETING);
   });
 

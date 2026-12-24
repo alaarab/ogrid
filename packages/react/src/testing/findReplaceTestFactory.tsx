@@ -174,7 +174,7 @@ export function createFindReplaceTests(OGrid: React.ComponentType<IOGridProps<Fr
       const { container, grid } = renderGrid();
       const input = await openFind(container, grid);
       fireEvent.keyDown(input, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByRole('search')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('search') === null).toBe(true));
       expect(grid.contains(document.activeElement)).toBe(true);
     });
 

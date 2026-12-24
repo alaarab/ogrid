@@ -174,7 +174,7 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
 
       const next = rows.map((r) => (r.id === '3' ? { ...r, status: 'Paused' } : r));
       rerender(element({ onCellValueChanged, items: next }));
-      await waitFor(() => expect(container.querySelector('tbody tr:nth-child(3) input')).toBeNull());
+      await waitFor(() => expect(container.querySelector('tbody tr:nth-child(3) input') === null).toBe(true));
       expect(getCell(container, 2, 1).textContent).toBe('Paused');
     });
 
@@ -209,7 +209,7 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
       };
       await open();
       fireEvent.keyDown(screen.getByTestId('pick'), { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByTestId('pick')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('pick') === null).toBe(true));
       expect(onCellValueChanged).not.toHaveBeenCalled();
 
       await open();
@@ -217,7 +217,7 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
       fireEvent.pointerDown(outside);
       fireEvent.mouseDown(outside);
       fireEvent.click(outside);
-      await waitFor(() => expect(screen.queryByTestId('pick')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('pick') === null).toBe(true));
       expect(onCellValueChanged).toHaveBeenCalledTimes(1);
       expect(onCellValueChanged.mock.calls[0]?.[0]).toMatchObject({ columnId: 'status', oldValue: 'Closed', newValue: 'Picked' });
     });
