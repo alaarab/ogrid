@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { OGrid } from '@alaarab/ogrid-react-radix';
 import type { IOGridProps, IColumnDef } from '@alaarab/ogrid-react-radix';
-import { indexToColumnLetter, triggerBlobDownload } from '@alaarab/ogrid-core';
+import { indexToColumnLetter } from '@alaarab/ogrid-core';
 import type { IDataSource } from '@alaarab/ogrid-core';
 import { WorkbookSheetTabs } from './WorkbookSheetTabs';
 import { ROW_HEIGHT_BY_DENSITY } from './XlsxGrid';
-import { shownSheets, XlsxWorkbookGrid, type XlsxWorkbookGridProps } from './XlsxWorkbookGrid';
+import { LoadedWorkbookGrid, shownSheets, XlsxWorkbookGrid, type XlsxWorkbookGridProps } from './XlsxWorkbookGrid';
 import { describeColumns, gridColumns, HEADER_SAMPLE, loadedExtent, tabColorOf, type SheetRow } from './sheetMapper';
 import { streamWorkbook, type StreamedXlsxWorkbook, type XlsxStreamSheet } from './streamWorkbook';
 import { isZip } from './workbook/package';
@@ -52,8 +52,9 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
           reading.set(sheet.name, sheet);
           if (isNew || sheet.complete || performance.now() - refreshed > REFRESH) { refreshed = performance.now(); setRefreshes((n) => n + 1); }
           if (sheet.truncated) {
-            const { rowCount, columnCount } = loadedExtent(sheet, { maxRows, maxCols, maxCells });
-            const { promoted } = previewOf(sheet, headerRow);
+            const loadLimits = { maxRows, maxCols, maxCells };
+            const { rowCount, columnCount } = loadedExtent(sheet, loadLimits);
+            const { promoted } = previewOf(sheet, headerRow, loadLimits);
             callbacks.current.onTruncated?.({ sheetName: sheet.name, loadedRows: rowCount - (promoted ? 1 : 0), loadedColumns: columnCount, rowCount: sheet.rowCount, columnCount: sheet.columnCount });
           }
         },
@@ -68,8 +69,8 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
   // Navigation must not reload the source or discard its editable document.
   useEffect(() => { setPicked(initialSheet); }, [initialSheet]);
 
-  const sheetNames = shownSheets([...sheets.values()].map(({ worksheet }) => worksheet), picked);
-  const active = picked !== undefined && sheets.has(picked) ? picked : sheetNames[0] ?? '';
+  const sheetNames = shownSheets([...sheets.values()].map(({ worksheet }) => worksheet), initialSheet);
+  const active = picked !== undefined && sheetNames.includes(picked) ? picked : sheetNames[0] ?? '';
   const pick = (name: string) => { setPicked(name); callbacks.current.onSheetChange?.(name); };
   const sheet = sheets.get(active);
   const rowCount = sheet?.rows.length ?? 0;
@@ -77,7 +78,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
   // The first rows decide on the columns; new columns for every stretch of rows would rebuild the grid's header each time.
   const sampled = Math.min(rowCount, HEADER_SAMPLE);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `sheet` is filled in place; its size says when there is more.
-  const preview = useMemo(() => sheet && previewOf(sheet, headerRow), [sheet, headerRow, sampled, columnCount]);
+  const preview = useMemo(() => sheet && previewOf(sheet, headerRow, limits), [sheet, headerRow, sampled, columnCount]);
   const offset = preview?.promoted ? 1 : 0;
   const shownRows = Math.max(0, rowCount - offset);
   // A windowed source avoids rebuilding OGrid's full row order as rows come
@@ -106,7 +107,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
   if (error) return <div role="alert">Could not parse workbook: {error}</div>;
   if (phase === 'not-xlsx') return <XlsxWorkbookGrid {...props} streaming={false} />;
   if (phase === 'cancelled') return <div role="status">Workbook loading cancelled.</div>;
-  if (document) return <XlsxWorkbookGrid {...props} blob={undefined as never} workbook={document.workbook} document={document} initialSheet={picked} streaming={false} onSheetChange={pick} />;
+  if (document) return <LoadedWorkbookGrid {...props} blob={undefined as never} workbook={document.workbook} document={document} startSheet={picked} onSheetChange={pick} />;
 
   const rowHeight = ROW_HEIGHT_BY_DENSITY[density];
   const gridProps: IOGridProps<SheetRow> = {
@@ -128,7 +129,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
         {preparing && <span role="status">Preparing editable workbook…</span>}
         {(loading || preparing) && <button {...button} onClick={cancel}>Cancel</button>}
         {editable && !preparing && <button {...button} data-primary="" disabled={!usable} onClick={() => { void enableEditing(); }}>Enable editing</button>}
-        {exportFileName && <button {...button} disabled={!usable} onClick={() => { void result?.toBlob().then((saved) => triggerBlobDownload(saved, exportFileName)).catch((reason) => setError(messageOf(reason))); }}>Export</button>}
+        {exportFileName && <button {...button} disabled={!usable} onClick={() => { void result?.download(exportFileName).catch((reason) => setError(messageOf(reason))); }}>Export</button>}
         {usable && <span>{shownRows.toLocaleString()} rows loaded{sheet?.truncated ? ' (load limit reached)' : ''}</span>}
       </div>
       <WorkbookSheetTabs sheetNames={sheetNames} active={active} idBase={idBase} onSelect={pick} tabColors={new Map([...sheets.values()].map(({ name, worksheet }) => [name, tabColorOf(worksheet)]))} />
@@ -141,8 +142,8 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
 }
 
 /** Columns for the rows read so far. Sorting would only sort those, so there is none. */
-function previewOf(sheet: XlsxStreamSheet, headerRow: XlsxWorkbookGridProps['headerRow']) {
-  const letters = Array.from({ length: Math.min(sheet.columnCount, Object.keys(sheet.rows[sheet.rows.length - 1] ?? {}).length - 1) }, (_, i) => indexToColumnLetter(i));
+function previewOf(sheet: XlsxStreamSheet, headerRow: XlsxWorkbookGridProps['headerRow'], limits: XlsxWorkbookGridProps['limits'] = {}) {
+  const letters = Array.from({ length: loadedExtent(sheet, limits).columnCount }, (_, i) => indexToColumnLetter(i));
   const { promoted, names, types } = describeColumns(sheet.rows, letters, headerRow);
   return { promoted, columns: gridColumns(sheet.worksheet, letters, names, types).map((column) => ({ ...column, sortable: false })) };
 }

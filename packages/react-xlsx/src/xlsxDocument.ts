@@ -20,6 +20,7 @@ import { encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './w
 import { FormulaValue } from './workbook/cells';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
+import { fittingName } from './workbook/writeWorkbook';
 
 type Op =
   | { t: 'cell'; rowId: number; columnId: string; before: unknown; after: unknown }
@@ -146,18 +147,25 @@ function copyState(state: MutableSheetState): MutableSheetState {
   return { ...state, rows: state.rows.slice(), styles: new Map(state.styles), formulaResults: new Map(state.formulaResults), lastEdit: undefined };
 }
 
+/** By sheet name, for which case doesn't matter in Excel. */
+class SheetMap<T> extends Map<string, T> {
+  override get(name: string): T | undefined { return super.get(name.toLowerCase()); }
+  override has(name: string): boolean { return super.has(name.toLowerCase()); }
+  override set(name: string, value: T): this { return super.set(name.toLowerCase(), value); }
+}
+
 export class XlsxWorkbookDocument {
   /** The workbook as it was opened. */
   readonly workbook: Workbook;
   readonly options: SheetToGridDataOptions;
   /** The workbook with rows and columns inserted and deleted. Other edits are in the sheet states until export. */
   private current: Workbook;
-  private readonly sheets = new Map<string, MutableSheetState>();
+  private readonly sheets = new SheetMap<MutableSheetState>();
   private readonly listeners = new Set<() => void>();
   private versionValue = 0;
   private accessors: Record<string, IGridDataAccessor> | null = null;
-  private readonly localAccessors = new Map<string, IGridDataAccessor>();
-  private extents = new Map<string, { rowCount: number; columnCount: number }>();
+  private readonly localAccessors = new SheetMap<IGridDataAccessor>();
+  private extents = new SheetMap<{ rowCount: number; columnCount: number }>();
   private readonly history = new UndoRedoStack<HistoryEntry>(100);
   private batchOpen = false;
   private batchToken = 0;
@@ -191,6 +199,11 @@ export class XlsxWorkbookDocument {
   /** The sheet's grid state, read and mapped on first access. */
   sheet(name: string): XlsxSheetState | undefined {
     return this.state(name);
+  }
+
+  /** Whether the sheet has been read, so that {@link sheet} has it at once. */
+  isLoaded(name: string): boolean {
+    return this.sheets.has(name);
   }
 
   /** The same, without holding up the page while a large sheet is read. */
@@ -328,7 +341,7 @@ export class XlsxWorkbookDocument {
       case 'structure': {
         const { workbook, sheets, extents } = op[direction];
         this.current = workbook;
-        this.extents = new Map(extents);
+        this.extents = new SheetMap(extents);
         this.sheets.clear();
         for (const [name, sheet] of sheets) this.sheets.set(name, copyState(sheet));
       }
@@ -788,6 +801,8 @@ export class XlsxWorkbookDocument {
     });
     // One changed value can change a formula anywhere.
     const changed = written.some((sheet) => sheet.changed);
+    // Results on sheets nobody opened are from before the change.
+    if (changed) out.calcProperties.fullCalcOnLoad = true;
     for (const { state, sheet } of written) {
       this.writeResults(state, sheet, changed);
       this.writeFormatting(state, sheet);
@@ -800,22 +815,21 @@ export class XlsxWorkbookDocument {
     return saveXlsx(this.toWorkbook(), options);
   }
 
-  /** Save as a downloaded .xlsx (browser only). */
+  /** Save as a downloaded .xlsx (browser only), or as .xlsm when the workbook has macros. */
   async download(filename = 'workbook.xlsx'): Promise<void> {
-    triggerBlobDownload(await this.toBlob(), filename);
+    const blob = await this.toBlob();
+    triggerBlobDownload(blob, fittingName(filename, blob.type));
   }
 
   /** Write changed merges and values. Returns whether there were any changed values. */
   private writeValues(state: MutableSheetState, sheet: Worksheet): boolean {
     const { offset, initialRows, columns } = state;
-    // Merges first: cells they covered may have a value now.
-    if (state.merges !== state.source.formatting.merges) {
-      const { merges } = sheet.content;
-      const ranges = (list: readonly IMergedCell[]) => list.map((merge) => this.mergeBounds(state, merge)).filter(({ top, left }) => top >= 0 && left >= 0)
-        .map(({ top, left, bottom, right }) => ({ top: top + 1 + offset, bottom: bottom + 1 + offset, left: left + 1, right: right + 1 }));
-      for (const range of ranges(state.source.formatting.merges)) merges.removeCrossing(range);
-      for (const range of ranges(state.merges)) merges.add(range);
-    }
+    const { merges } = sheet.content;
+    const [mergesBefore, mergesNow] = [new Set(state.source.formatting.merges), new Set(state.merges)];
+    const changedMerges = (list: Iterable<IMergedCell>, kept: ReadonlySet<IMergedCell>) => [...list].filter((merge) => !kept.has(merge)).map((merge) => this.mergeBounds(state, merge))
+      .filter(({ top, left }) => top >= 0 && left >= 0).map(({ top, left, bottom, right }) => ({ top: top + 1 + offset, bottom: bottom + 1 + offset, left: left + 1, right: right + 1 }));
+    // Values go in between: cells of a block that is gone can have one, and a new block empties the cells it covers.
+    for (const range of changedMerges(mergesBefore, mergesNow)) merges.removeCrossing(range);
     let changed = false;
     state.rows.forEach((row, index) => {
       const initial = initialRows[index];
@@ -830,6 +844,11 @@ export class XlsxWorkbookDocument {
         cell.value = isFormulaText(value) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
       });
     });
+    for (const range of changedMerges(mergesNow, mergesBefore)) {
+      // One the grid can't show, such as a block that starts in the header row.
+      merges.removeCrossing(range);
+      merges.add(range);
+    }
     return changed;
   }
 

@@ -37,7 +37,7 @@ These come from the new Excel engine in `@alaarab/ogrid-react-xlsx`. `XlsxWorkbo
 
 ### Fixed
 
-- **Files keep what the grid doesn't show** (`@alaarab/ogrid-react-xlsx`): slicers, sparklines, shapes, form controls, chart sheets, macros and links to other workbooks were lost when a workbook was saved. They are now kept, and sheets nobody edited are copied as they were.
+- **Files keep what the grid doesn't show** (`@alaarab/ogrid-react-xlsx`): slicers, sparklines, shapes, form controls, chart sheets, macros and links to other workbooks were lost when a workbook was saved. They are now kept (a workbook with macros downloads as `.xlsm`), and sheets nobody edited are copied as they were.
 - Formula results of `0`, `FALSE` and empty text no longer get lost when a workbook is saved.
 - **Cells stay under their headers with column virtualization** (`virtualScroll.columns`): after a horizontal scroll, body cells were shown under the wrong column headers. Skipped columns now keep their place in the table, including between pinned columns. Scrolled past the last unpinned column, the grid renders the last few columns instead of all of them.
 - **Typing with an input method** (`@alaarab/ogrid-react`, `-react-inputs`): the Enter that accepts a suggestion no longer commits or closes the cell editor, formula bar, name box, sheet name, filter, note, find box, date, time, color, slider or tags editor. Escape and the arrow keys stay with the suggestion list too.

@@ -15,12 +15,27 @@ test('Cancel stops the pending preview and clears its progress indicator', async
   const wb = new Workbook();
   const ws = wb.addWorksheet('Values');
   ws.addRow(['Name', 'Amount']);
-  for (let i = 0; i < 20_000; i++) ws.addRow(['row-' + i, i]);
-  render(<XlsxWorkbookGrid blob={await saveXlsx(wb)} streaming height={400} />);
-  // Clicked as soon as it is there: the file doesn't take long.
-  await waitFor(() => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+  ws.addRow(['Alice', 12]);
+  // The file is held back until after the click.
+  const blob = await saveXlsx(wb);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const slice = blob.slice.bind(blob);
+  blob.slice = (...range) => {
+    const part = slice(...range);
+    const arrayBuffer = part.arrayBuffer.bind(part);
+    part.arrayBuffer = async () => { await released; return arrayBuffer(); };
+    return part;
+  };
+  const loaded: unknown[] = [];
+  render(<XlsxWorkbookGrid blob={blob} streaming height={400} onStreamedWorkbook={(workbook) => { loaded.push(workbook); }} />);
+  expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.getByText('Workbook loading cancelled.')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  await act(async () => { release(); await new Promise((resolve) => { setTimeout(resolve, 100); }); });
+  expect(screen.getByText('Workbook loading cancelled.')).toBeInTheDocument();
+  expect(loaded).toHaveLength(0);
 }, 20000);
 
 test('a streamed file switches to the editable model only after Enable editing', async () => {
@@ -32,7 +47,7 @@ test('a streamed file switches to the editable model only after Enable editing',
   expect(docs).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(docs).toHaveLength(1));
-  expect(screen.getByText('Alice')).toBeInTheDocument();
+  expect(await screen.findByText('Alice')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
 }, 20000);
 
@@ -218,4 +233,34 @@ test('Enable editing hands spills and frozen panes to structure and drag command
   expect(zip.file('xl/metadata.xml')).not.toBeNull();
   await act(async () => { doc!.undo('Arrays'); });
   await waitFor(() => expect(doc!.sheet('Arrays')!.rows[1]!.C).toBe('MOVE'));
+}, 20000);
+
+test('the preview shows a column that only the last row has', async () => {
+  const wb = new Workbook();
+  const ws = wb.addWorksheet('Values');
+  ws.addRows([['row 1', 1], ['row 2', 2]]);
+  ws.getCell('A3').value = 'Total'; ws.getCell('F3').value = 'far right';
+  const { container } = render(<XlsxWorkbookGrid blob={await saveXlsx(wb)} streaming height={400} />);
+  await screen.findByText('3 rows loaded');
+  await waitFor(() => expect([...container.querySelectorAll('thead tr:first-child > *')].map((cell) => cell.textContent).join('')).toBe('ABCDEF'));
+});
+
+test('a hidden sheet that was asked for keeps its tab, in the preview and after it', async () => {
+  const wb = new Workbook();
+  wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
+  wb.addWorksheet('Config', { state: 'hidden' }).addRows([['Name', 'Amount'], ['Bob', 24]]);
+  wb.addWorksheet('Secret', { state: 'hidden' });
+  const tabs = () => screen.getAllByRole('tab').map((tab) => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? ' (shown)' : ''}`);
+  render(<XlsxWorkbookGrid blob={await saveXlsx(wb)} streaming editable initialSheet="Config" height={400} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' })).toBeEnabled());
+  expect(tabs()).toEqual(['Values', 'Config (shown)']);
+  fireEvent.click(screen.getByRole('tab', { name: 'Values' }));
+  expect(tabs()).toEqual(['Values (shown)', 'Config']);
+  fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
+  await screen.findByText('Alice');
+  expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
+  expect(tabs()).toEqual(['Values (shown)', 'Config']);
+  fireEvent.click(screen.getByRole('tab', { name: 'Config' }));
+  await screen.findByText('Bob');
+  expect(tabs()).toEqual(['Values', 'Config (shown)']);
 }, 20000);

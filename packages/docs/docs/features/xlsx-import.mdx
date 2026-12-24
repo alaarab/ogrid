@@ -71,7 +71,7 @@ function SingleSheet({ file }: { file: Blob }) {
 | `workbook` | [`Workbook`](./workbook-engine) | — | A workbook you read or built yourself. Use this OR `blob`. |
 | `streaming` | `boolean` | `true` for Blobs ≥ 1 MiB without `onDocument` | Progressive value preview, progress and cancellation; `false` loads the whole formatted workbook first. CSV/TSV files always load whole. |
 | `onLoadProgress` | `(percent: number) => void` | — | How much of the worksheets has been read, from 0 to 100. |
-| `onStreamedWorkbook` | `(workbook: StreamedXlsxWorkbook) => void` | — | Completed preview, with `toBlob()` and `loadDocument()` for lazy editing. |
+| `onStreamedWorkbook` | `(workbook: StreamedXlsxWorkbook) => void` | — | Completed preview, with `toBlob()`, `download()` and `loadDocument()` for lazy editing. |
 | `height` | `number \| string` | `'100%'` | Container height. |
 | `initialSheet` | `string` | first sheet | Which sheet to show on mount. |
 | `density` | `'compact' \| 'normal' \| 'comfortable'` | `'compact'` | Row height. |
@@ -236,7 +236,7 @@ node packages/react-xlsx/scripts/benchmark-streaming.mjs --browser stream /tmp/o
 
 ### Format support
 
-Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, dates and `TRUE`/`FALSE` become values. The older `.xls` and password-encrypted files can't be opened.
+Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, dates and `TRUE`/`FALSE` become values. The older `.xls` and password-encrypted files can't be opened.
 
 ## Browser bundle (no bundler)
 

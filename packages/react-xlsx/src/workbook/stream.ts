@@ -41,6 +41,12 @@ export class XlsxStreamReader {
     return new XlsxStreamReader(zip, workbook);
   }
 
+  /** @internal What the file says it is: a workbook or a template, with or without macros. */
+  get type(): string {
+    const { pkg, part } = this.workbook.source as WorkbookFile;
+    return pkg.typeOf(part);
+  }
+
   /** Compressed size of a sheet, for progress. */
   size(sheet: Worksheet): number { return this.zip.compressed(sheet.part as string); }
 

@@ -59,8 +59,9 @@ export function XlsxWorkbookGrid(props: XlsxWorkbookGridProps) {
   return <LoadedWorkbookGrid {...props} />;
 }
 
-function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
-  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp } = props;
+/** @param props.startSheet The sheet to show first, when that isn't `initialSheet` any more. */
+export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?: string }) {
+  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp, startSheet = initialSheet } = props;
   const sourceBlob = 'blob' in props ? props.blob : null;
   const sourceWorkbook = 'workbook' in props ? props.workbook : null;
   const [workbook, setWorkbook] = useState<Workbook | null>(sourceWorkbook);
@@ -112,23 +113,25 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
     onSheetChange?.(name);
   };
 
-  // Pick the initial sheet once the workbook is in.
+  // Pick the first sheet to show once the workbook is in.
   useEffect(() => {
     if (!sheetNames.length) { setActive(null); return; }
-    const wanted = initialSheet && sheetNames.includes(initialSheet) ? initialSheet : (sheetNames[0] ?? null);
+    const wanted = startSheet && sheetNames.includes(startSheet) ? startSheet : (sheetNames[0] ?? null);
     setActive(wanted);
-  }, [sheetNames, initialSheet]);
+  }, [sheetNames, startSheet]);
 
   // A sheet is read when it is first shown, in pieces, so that a large one doesn't hold up the page.
-  const [ready, setReady] = useState<{ doc: XlsxWorkbookDocument; sheet: string } | null>(null);
+  const [read, setRead] = useState<{ doc: XlsxWorkbookDocument; sheet: string; error?: string } | null>(null);
+  const result = read?.doc === doc && read?.sheet === active ? read : undefined;
   // Before the browser paints, so that a small sheet appears at once.
   useLayoutEffect(() => {
     if (!doc || !active) return;
     const controller = new AbortController();
     const { signal } = controller;
     doc.loadSheet(active, signal)
-      .then(() => { if (!signal.aborted) setReady({ doc, sheet: active }); })
-      .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
+      .then(() => { if (!signal.aborted) setRead({ doc, sheet: active }); })
+      // The other sheets, and what was changed on them, are still there.
+      .catch((reason) => { if (!signal.aborted) setRead({ doc, sheet: active, error: String(reason?.message ?? reason) }); });
     return () => controller.abort();
   }, [doc, active]);
 
@@ -152,7 +155,8 @@ function LoadedWorkbookGrid(props: XlsxWorkbookGridProps) {
           ? { role: 'tabpanel', 'aria-labelledby': `${idBase}-tab-${sheetNames.indexOf(active)}` }
           : {})}
       >
-        {ready?.doc !== doc || ready.sheet !== active ? <div style={loadingStyle}>Loading sheet…</div> : <XlsxGrid
+        {result?.error !== undefined ? <div role="alert" style={errorStyle}>Could not read this sheet: {result.error}</div>
+          : !result && !doc.isLoaded(active) ? <div style={loadingStyle}>Loading sheet…</div> : <XlsxGrid
           key={active}
           workbook={workbook}
           document={doc}

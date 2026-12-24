@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { saveXlsx, Workbook } from '../workbook';
+import { readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';
+import { patch } from '../workbook/__tests__/helpers';
+import type { XlsxWorkbookDocument } from '../xlsxDocument';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { XlsxGrid } from '../XlsxGrid';
 import { mount } from '../index';
@@ -217,4 +219,39 @@ describe('XlsxWorkbookGrid sheet tabs keyboard', () => {
     expect(summary).toHaveAttribute('aria-selected', 'true');
     expect(panel).toHaveAttribute('aria-labelledby', summary.id);
   });
+});
+
+describe('a workbook with a damaged sheet', () => {
+  const damaged = () => {
+    const workbook = buildWorkbook();
+    workbook.getWorksheet('Orders')!.getCell('B4').value = { formula: 'Summary!B2*3', result: 6 };
+    return patch(writeXlsx(workbook), { 'xl/worksheets/sheet2.xml': (text) => text.replace('</sheetData>', '</oops>') });
+  };
+
+  test('says so on that sheet and keeps the others with their edits', async () => {
+    let doc: XlsxWorkbookDocument | undefined;
+    render(<XlsxWorkbookGrid workbook={readXlsx(damaged())} editable exportFileName="orders.xlsx" height={400} onDocument={(value) => { doc = value; }} />);
+    await screen.findByText('150');
+    act(() => { doc!.setCellValues('Orders', [{ rowId: 0, columnId: 'B', value: 77 }]); });
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read this sheet');
+    fireEvent.click(screen.getByRole('tab', { name: 'Orders' }));
+    expect(await screen.findByText('77')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Export .xlsx' })).toBeEnabled();
+    // The damaged sheet is saved as it was.
+    const saved = readXlsx(await (await doc!.toBlob()).arrayBuffer());
+    expect(saved.getWorksheet('Orders')!.getCell('B2').value).toBe(77);
+    expect(() => saved.getWorksheet('Summary')!.getCell('A1')).toThrow();
+  });
+});
+
+test('a sheet that was read before is there at once', async () => {
+  let doc: XlsxWorkbookDocument | undefined;
+  render(<XlsxWorkbookGrid workbook={buildWorkbook()} height={400} onDocument={(value) => { doc = value; }} />);
+  await screen.findByText('150');
+  await doc!.loadSheet('Summary');
+  fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+  expect(screen.queryByText('Loading sheet…')).not.toBeInTheDocument();
+  expect(screen.getByRole('tabpanel')).toHaveTextContent('metric');
 });

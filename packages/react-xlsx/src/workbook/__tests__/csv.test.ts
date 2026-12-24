@@ -21,8 +21,12 @@ describe('readCsv', () => {
     ]);
   });
   test('what only looks like a number or date stays text', () => {
-    const text = ['007', '12345678901234567890', '2023-02-29', '1,5', '+', '-', '1e', 'Infinity', '3/4/2024'];
+    const text = ['007', '12345678901234567890', '2023-02-29', '1,5', '+', '-', '1e', 'Infinity', '3/4/2024', '12e456', '1e-999', '0001-01-01', '1850-05-05', '1899-12-31', '1900-01-01T00:00:00+02:00'];
     expect(values(text.join(';'), { delimiter: ';' })).toEqual(text);
+  });
+  test('dates from the first one Excel has', () => {
+    expect(values('1900-01-01,0e5')).toEqual([new Date('1900-01-01T00:00:00Z'), 0]);
+    expect(values('3/4/1850', { dateOrder: 'mdy' })).toEqual(['3/4/1850']);
   });
   test('local dates once their order is known', () => {
     expect(values('3/4/2024', { dateOrder: 'mdy' })).toEqual([new Date('2024-03-04T00:00:00Z')]);

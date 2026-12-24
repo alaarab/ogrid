@@ -49,7 +49,14 @@ export class WorkbookFile implements WorkbookSource {
     const { stringsPart } = this;
     while (!this.table) {
       this.reading ??= readStrings(stringsPart ? this.pkg.zip.pieces(stringsPart) : []);
-      const step = this.reading.next();
+      let step: IteratorResult<void, readonly SharedString[]>;
+      try {
+        step = this.reading.next();
+      } catch (error) {
+        // Whoever asks next is told the same.
+        this.reading = undefined;
+        throw error;
+      }
       if (step.done) this.table = step.value;
       else yield;
     }

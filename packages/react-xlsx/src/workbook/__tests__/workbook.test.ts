@@ -117,3 +117,10 @@ test('a file that starts with the letters PK is not a workbook because of that',
   expect(() => readXlsx(new TextEncoder().encode('PK,Name\n1,a'))).toThrow();
   expect(patch(writeXlsx(twoSheets()), {}).subarray(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 3, 4]));
 });
+
+test('damaged shared strings are reported to everyone who asks', () => {
+  const bytes = patch(writeXlsx(twoSheets()), { 'xl/sharedStrings.xml': (text) => text.replace('<si>', '<si><r><t>text</r></si><si>') });
+  const workbook = readXlsx(bytes);
+  for (let i = 0; i < 3; i++) expect(() => workbook.getWorksheet('Data')?.getCell('B1')).toThrow();
+  expect(() => workbook.getWorksheet('Sum')?.getCell('A1')).toThrow();
+});

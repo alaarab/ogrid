@@ -35,7 +35,7 @@ const WORKBOOK_ORDER = [
 ];
 const IMAGE_TYPES: Record<string, string> = { svg: 'image/svg+xml', emf: 'image/x-emf', wmf: 'image/x-wmf' };
 
-/** Save as .xlsx (or .xlsm, when that is what the workbook came from). */
+/** Save as .xlsx (or .xlsm, when the workbook came from a file with macros). A template becomes a workbook. */
 export function writeXlsx(workbook: Workbook, options: WriteXlsxOptions = {}): Uint8Array<ArrayBuffer> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -63,6 +63,9 @@ export async function saveXlsx(workbook: Workbook, { signal, ...options }: Write
 export const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 /** A workbook with macros has a type of its own. */
 const contentTypeOf = ({ pkg, part }: WorkbookFile): string => /macroEnabled/i.test(pkg.typeOf(part)) ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : XLSX_MIME_TYPE;
+/** Excel refuses a file whose name doesn't fit its contents. Correct the extension by the type of the file or of its workbook part. */
+export const fittingName = (filename: string, type: string): string =>
+  filename.replace(/\.xl[st][xm]$/i, `.xl${/template/i.test(type) ? 't' : 's'}${/macroEnabled/i.test(type) ? 'm' : 'x'}`);
 
 function* writing(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions): Steps {
   const output = new WorkbookOutput(workbook);
@@ -165,7 +168,7 @@ export class WorkbookOutput {
     if (opened && strings) put('sharedStrings', file?.stringsPart, 'xl/sharedStrings.xml', `${SPREADSHEET}.sharedStrings+xml`, () => strings.toXml(file?.stringsPart && source?.text(file.stringsPart)));
     dropUnusedCaches(workbook, file, rels);
 
-    const type = source ? source.typeOf(bookPart) : `${SPREADSHEET}.sheet.main+xml`;
+    const type = source ? source.typeOf(bookPart).replace(/\.(?:template|addin)\./, '.sheet.') : `${SPREADSHEET}.sheet.main+xml`;
     builder.put(bookPart, type, workbookXml(workbook, file, rels, (sheet) => this.partOf(sheet), this.unsolved), rels);
     const root = documentParts(workbook, file, builder, opened || workbook.moves.length > 0);
     if (!source) root.add('officeDocument', bookPart);

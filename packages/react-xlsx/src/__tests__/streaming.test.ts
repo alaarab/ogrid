@@ -92,6 +92,18 @@ describe('streaming XLSX import', () => {
     await expect(streamWorkbook(blob, { maxUncompressedBytes: 100 })).rejects.toThrow('maxUncompressedBytes');
   });
 
+  test('every row has every column, however late the sheet gets wide', async () => {
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('Values');
+    for (let i = 1; i < 10; i++) ws.addRow([`row ${i}`, i]);
+    ws.getCell('A10').value = 'Total'; ws.getCell('F10').value = 99;
+    ws.getCell('C12').value = 'last';
+    const rows = (await streamWorkbook(await saveXlsx(wb))).sheets.get('Values')?.rows ?? [];
+    expect(rows).toHaveLength(12);
+    for (const [i, row] of rows.entries()) expect(Object.keys(row), `row ${i + 1}`).toEqual(['__rowIdx', 'A', 'B', 'C', 'D', 'E', 'F']);
+    expect(rows[9]).toEqual({ __rowIdx: 9, A: 'Total', B: '', C: '', D: '', E: '', F: 99 });
+  });
+
   test('a failing chunk consumer rejects the load', async () => {
     await expect(streamWorkbook(await fixture(), { onChunk: () => { throw new Error('consumer failed'); } })).rejects.toThrow('consumer failed');
   });

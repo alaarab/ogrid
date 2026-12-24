@@ -136,6 +136,7 @@ function decodeCsv(data: ArrayBuffer | Uint8Array): string {
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d{1,3})?$/i;
 const DATE = /^(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3})\d*)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
+const FIRST_DATE = Date.UTC(1900, 0, 1);
 const LOCAL_DATE = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4})$/;
 
 function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
@@ -143,7 +144,10 @@ function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
   if (NUMBER.test(trimmed)) {
     // Codes such as 00123 and numbers with more digits than Excel has would not survive as numbers.
     const digits = trimmed.replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '');
-    return /^[+-]?0\d/.test(trimmed) || digits.length > 15 ? text : Number(trimmed);
+    const number = Number(trimmed);
+    // 12e456 is more likely a code than a number, and too large or too small for one.
+    const isOutOfReach = !Number.isFinite(number) || (number === 0 && digits !== '');
+    return /^[+-]?0\d/.test(trimmed) || digits.length > 15 || isOutOfReach ? text : number;
   }
   if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
   if (ERROR_CODES.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
@@ -161,7 +165,9 @@ function dateOf(text: string, order: ReadCsvOptions['dateOrder']): Date | undefi
   if (midnight.getUTCMonth() !== month - 1 || midnight.getUTCDate() !== day || number(4) > 23 || number(5) > 59 || number(6) > 59) return undefined;
   const zone = /^([+-])(\d\d):?(\d\d)$/.exec(match?.[8] ?? '');
   const offset = zone ? (zone[1] === '-' ? 1 : -1) * (Number(zone[2]) * 60 + Number(zone[3])) : 0;
-  return new Date(midnight.getTime() + ((number(4) * 60 + number(5) + offset) * 60 + number(6)) * 1000 + Number((match?.[7] ?? '').padEnd(3, '0')));
+  const time = midnight.getTime() + ((number(4) * 60 + number(5) + offset) * 60 + number(6)) * 1000 + Number((match?.[7] ?? '').padEnd(3, '0'));
+  // Excel has no earlier dates. (`Date.UTC` takes the year 1 for 1901.)
+  return year < 1900 || time < FIRST_DATE ? undefined : new Date(time);
 }
 
 export interface WriteCsvOptions {

@@ -1,7 +1,7 @@
 // Shows a large file while it is still being read: values only, sheet by
 // sheet. The full workbook is loaded when someone asks for it.
 
-import { indexToColumnLetter } from '@alaarab/ogrid-core';
+import { indexToColumnLetter, triggerBlobDownload } from '@alaarab/ogrid-core';
 import { gridValue } from './cellValues';
 import { checkFileSize, unpackedLimit, workbookFromBlob, type WorkbookLoadOptions } from './loadWorkbook';
 import { loadedExtent, rowFactory, type SheetRow } from './sheetMapper';
@@ -11,6 +11,7 @@ import type { FormulaSource, RowHandler } from './workbook/rowParser';
 import { Turns } from './workbook/steps';
 import { openXlsxStream } from './workbook/stream';
 import type { Worksheet } from './workbook/worksheet';
+import { fittingName } from './workbook/writeWorkbook';
 import type { XmlElement } from './workbook/xml';
 import type { XlsxWorkbookDocument } from './xlsxDocument';
 
@@ -48,6 +49,8 @@ export interface StreamedXlsxWorkbook {
   loadDocument: (signal?: AbortSignal) => Promise<XlsxWorkbookDocument>;
   /** Until there is a document, this is the original file, byte for byte. */
   toBlob: () => Promise<Blob>;
+  /** Save as a downloaded file (browser only). The extension is corrected when it doesn't fit a file with macros. */
+  download: (filename?: string) => Promise<void>;
 }
 
 /** Read the values of an .xlsx file, handing over rows as they come in. */
@@ -95,6 +98,7 @@ export async function streamWorkbook(blob: Blob, { signal, onChunk, onProgress, 
       return document;
     },
     toBlob: async () => document?.toBlob() ?? blob,
+    download: async (filename = 'workbook.xlsx') => document ? document.download(filename) : triggerBlobDownload(blob, fittingName(filename, reader.type)),
   };
 }
 
@@ -104,6 +108,8 @@ class PreviewRows implements RowHandler {
   private newRow = rowFactory([]);
   /** Rows that fit the limits with the columns there are. */
   private maxRows: number;
+  /** Rows made before the sheet got as wide as it is. */
+  private narrow = 0;
 
   constructor(private readonly sheet: XlsxStreamSheet, private readonly limits: WorkbookLoadOptions, private readonly context: SheetContext) {
     this.maxRows = loadedExtent({ rowCount: MAX_ROW, columnCount: 1 }, limits).rowCount;
@@ -128,6 +134,7 @@ class PreviewRows implements RowHandler {
     const loaded = loadedExtent({ rowCount: MAX_ROW, columnCount }, limits);
     this.maxRows = loaded.rowCount;
     if (sheet.rows.length > loaded.rowCount) sheet.rows.length = loaded.rowCount;
+    if (letters.length < loaded.columnCount) this.narrow = sheet.rows.length;
     while (letters.length < loaded.columnCount) letters.push(indexToColumnLetter(letters.length));
     this.newRow = rowFactory(letters);
   }
@@ -139,7 +146,7 @@ class PreviewRows implements RowHandler {
   }
 
   async finish(signal?: AbortSignal): Promise<void> {
-    const { sheet, limits, letters } = this;
+    const { sheet, limits } = this;
     // A value in a merged block takes all of it.
     for (const { top, left, bottom, right } of sheet.worksheet.content.merges.list) {
       const value = sheet.rows[top - 1]?.[indexToColumnLetter(left - 1)];
@@ -149,11 +156,9 @@ class PreviewRows implements RowHandler {
     }
     const loaded = loadedExtent(sheet, limits);
     if (loaded.rowCount) this.fill(loaded.rowCount);
-    const last = letters[letters.length - 1];
     const turns = new Turns(signal);
-    for (let i = 0; last !== undefined && i < sheet.rows.length; i++) {
-      const row = sheet.rows[i] as SheetRow;
-      if (!(last in row)) sheet.rows[i] = Object.assign(this.newRow(i), row);
+    for (let i = 0; i < Math.min(this.narrow, sheet.rows.length); i++) {
+      sheet.rows[i] = Object.assign(this.newRow(i), sheet.rows[i]);
       if (i % 1000 === 0) await turns.next();
     }
     sheet.complete = true;
