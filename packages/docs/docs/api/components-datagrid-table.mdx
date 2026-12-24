@@ -241,10 +241,9 @@ Tested with NVDA, JAWS, VoiceOver, and Narrator.
 
 ### High Contrast Mode
 
-All colors use CSS custom properties with system color fallbacks for Windows High Contrast Mode:
-- Focus indicators use system `Highlight` color
-- Borders use system `ButtonText` color
-- Text remains visible in all contrast themes
+In Windows High Contrast Mode (`forced-colors: active`):
+- Focus indicators, the selection border, the fill handle and drop indicators use the system `Highlight` color
+- The browser draws text, borders and backgrounds in the theme's colors, so row and range tints are not shown: selected rows show their checkbox, ranges their border
 
 ### Usage Example
 

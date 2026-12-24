@@ -252,14 +252,8 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
     if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
-      // A blank box means "no change"; keep the current value.
-      if (inputText.trim() !== '') {
-        const num = Number(inputText);
-        if (!Number.isNaN(num)) {
-          const clamped = clampValue(snapToStep(num, min, step), min, max);
-          onValueChange(clamped);
-        }
-      }
+      // Typing has already reported its value. Reporting the shown one here
+      // would snap a value the user never changed (47 on a step of 5) to the track.
       onCommit();
     }
   };

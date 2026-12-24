@@ -222,4 +222,17 @@ describe('computeAutoFillEndRow', () => {
     const covered = (r: number, c: number) => c === 0 && r === 2;
     expect(computeAutoFillEndRow({ startRow: 0, startCol: 1, endRow: 0, endCol: 1 }, rows, COLS, covered)).toBe(1);
   });
+
+  it('counts dates in UTC, one day per cell across a clock change', () => {
+    const timeZone = process.env.TZ;
+    process.env.TZ = 'Europe/Berlin';
+    try {
+      // The clocks went forward on 2024-03-31.
+      const series = detectFillSeries([new Date('2024-03-30T23:30:00Z')]);
+      expect([series?.valueAt(1), series?.valueAt(2)]).toEqual([new Date('2024-03-31T23:30:00Z'), new Date('2024-04-01T23:30:00Z')]);
+    } finally {
+      if (timeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = timeZone;
+    }
+  });
 });

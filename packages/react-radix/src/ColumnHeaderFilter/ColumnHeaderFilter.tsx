@@ -89,7 +89,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
                 data-ogrid-filter-trigger
                 className={`${styles.filterIcon} ${hasActiveFilter ? styles.filterActive : ''} ${isFilterOpen ? styles.filterOpen : ''}`}
                 onClick={handlers.handleFilterIconClick}
-                aria-label={`Filter ${columnName}`}
+                aria-label={`Filter ${columnName}${hasActiveFilter ? ', active' : ''}`}
                 title={`Filter ${columnName}`}
               >
                 <FilterIcon />
@@ -100,6 +100,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
               <Popover.Content
                 ref={popoverRef as React.RefObject<HTMLDivElement>}
                 className={styles.popoverContent}
+                aria-label={`Filter ${columnName}`}
                 style={portalTheme}
                 sideOffset={4}
                 // Reserve the shared entrance animation's 4px upward travel beyond the 12px margin.

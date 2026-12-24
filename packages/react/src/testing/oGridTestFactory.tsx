@@ -89,7 +89,7 @@ export function createOGridTests(OGrid: React.ComponentType<IOGridProps<FixtureR
     expect(screen.getAllByTestId('cell-status')).toHaveLength(3);
     const columnVisibilityButton = screen.getByRole('button', { name: /column visibility/i });
     fireEvent.click(columnVisibilityButton);
-    const statusCheckbox = screen.getByLabelText('Status');
+    const statusCheckbox = screen.getByRole('checkbox', { name: 'Status' });
     fireEvent.click(statusCheckbox);
     expect(screen.queryAllByTestId('cell-status')).toHaveLength(0);
     expect(screen.getAllByTestId('cell-name')).toHaveLength(3);
@@ -126,7 +126,7 @@ export function createOGridTests(OGrid: React.ComponentType<IOGridProps<FixtureR
     fireEvent.change(rowsSelect, { target: { value: '50' } });
     expect(screen.getAllByTestId('cell-name')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
-    fireEvent.click(screen.getByLabelText('Status'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Status' }));
     expect(screen.queryByTestId('cell-status')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('cell-name')).toHaveLength(2);
   });

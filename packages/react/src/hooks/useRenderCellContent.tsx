@@ -96,7 +96,11 @@ export function useRenderCellContent<T>(
         const popoverCellStyle = resolveCellStyle(col, item, descriptor.displayValue);
         content = renderPopoverEditor({
           open: !!popoverAnchorElRef.current,
-          onClose: cancelPopoverEdit,
+          onClose: (reason) => {
+            const pending = pendingEditorValueRef.current;
+            if (reason === 'escape' || pending === undefined) cancelPopoverEdit();
+            else editCallbacks.commitCellEdit(item, col.columnId, descriptor.value, pending, descriptor.rowIndex, descriptor.globalColIndex, { skipAdvance: true });
+          },
           setAnchorEl: setPopoverAnchorEl,
           anchorEl: popoverAnchorElRef.current,
           anchorContent: popoverCellStyle ? <span style={popoverCellStyle}>{popoverDisplayContent}</span> : popoverDisplayContent,

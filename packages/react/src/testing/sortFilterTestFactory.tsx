@@ -178,7 +178,7 @@ export function createSortFilterTests(OGrid: React.ComponentType<Props>): void {
   });
 
   describe('number and condition filters', () => {
-    const openFilter = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Filter ${name}` }));
+    const openFilter = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Filter ${name}(, active)?$`) }));
     const popover = () => {
       const select = screen.getByRole('combobox', { name: /condition 1$/i });
       return within(select.closest('[data-ogrid-condition]')?.parentElement?.parentElement as HTMLElement);
@@ -197,7 +197,7 @@ export function createSortFilterTests(OGrid: React.ComponentType<Props>): void {
       expect(onFiltersChange).toHaveBeenLastCalledWith({
         score: { type: 'condition', value: { kind: 'number', conditions: [{ operator: 'greaterThanOrEqual', value: 85 }] } },
       });
-      expect(screen.getByRole('button', { name: 'Filter Score' }).className).not.toBe(inactiveClass);
+      expect(screen.getByRole('button', { name: 'Filter Score, active' }).className).not.toBe(inactiveClass);
 
       openFilter('Score');
       fireEvent.click(popover().getByRole('button', { name: 'Clear' }));
@@ -405,7 +405,7 @@ export function createSortFilterTests(OGrid: React.ComponentType<Props>): void {
       expect(titles()).toEqual(['Q2', 'Q4']);
       expect(onFiltersChange).toHaveBeenLastCalledWith({ status: { type: 'multiSelect', value: ['open'], mode: 'none' } });
       // Reopening shows the applied mode.
-      fireEvent.click(screen.getByRole('button', { name: 'Filter Status' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Filter Status, active' }));
       expect((screen.getByRole('combobox', { name: 'Status match' }) as HTMLSelectElement).value).toBe('none');
     });
 

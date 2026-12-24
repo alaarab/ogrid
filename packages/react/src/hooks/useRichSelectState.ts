@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
+import { useLatestRef } from './useLatestRef';
 
 /** Shared display text formatter for select and rich-select editors. */
 export function getSelectDisplayText(value: unknown, formatValue?: (v: unknown) => string): string {
@@ -40,12 +41,16 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
   const initialIndex = searchingRef.current ? 0 : values.findIndex((v) => String(v) === String(initialValue));
   const [highlightedIndex, setHighlightedIndex] = useState(Math.max(initialIndex, 0));
 
-  // Reset highlighted index when initialValue changes (e.g., opening editor on a different cell)
+  // Compare the choices themselves: apps often pass a new array on every render.
+  const choices = useMemo(() => values.map(String).join('\n'), [values]);
+  const valuesRef = useLatestRef(values);
+  // Reset highlighted index when initialValue or the choices change (e.g., opening editor on a different cell)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: choices stands for the contents of valuesRef
   useEffect(() => {
     if (searchingRef.current) return;
-    const idx = values.findIndex((v) => String(v) === String(initialValue));
+    const idx = valuesRef.current.findIndex((v) => String(v) === String(initialValue));
     setHighlightedIndex(Math.max(idx, 0));
-  }, [initialValue, values]);
+  }, [initialValue, choices, valuesRef]);
 
   // The highlight indexes the filtered list, so any search change restarts it at the top.
   const setSearchText = useCallback((text: string) => {

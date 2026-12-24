@@ -439,6 +439,10 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
         if (count !== undefined) setWindowedRowCount(count);
         setWindowedTick((t) => t + 1);
       },
+      onError: (error) => {
+        if (onErrorRef.current) onErrorRef.current(error);
+        else if (typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') console.error('[ogrid] windowed data source failed', error);
+      },
     });
     windowedCacheRef.current = cache;
     return () => {
@@ -446,7 +450,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       if (windowedCacheRef.current === cache) windowedCacheRef.current = null;
     };
     // Re-create the cache only when the data source identity or mode changes.
-  }, [isServerSide, isWindowed, dataSourceVersion, dataSourceRef]);
+  }, [isServerSide, isWindowed, dataSourceVersion, dataSourceRef, onErrorRef]);
 
   // Re-fetch the row count whenever sort or filters change, on refresh, and
   // for a freshly created cache (dataSource swap), then re-request the window
@@ -531,12 +535,14 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // Fire onFirstDataRendered once when the grid first has data
   const onFirstDataRenderedRef = useLatestRef(onFirstDataRendered);
   const firstDataRenderedRef = useRef(false);
+  // A windowed source is as long as its row count from the start: wait for a row.
+  const hasRows = windowed ? !!windowed.loadedRows?.some(() => true) : displayItems.length > 0;
   useEffect(() => {
-    if (!firstDataRenderedRef.current && displayItems.length > 0) {
+    if (!firstDataRenderedRef.current && hasRows) {
       firstDataRenderedRef.current = true;
       onFirstDataRenderedRef.current?.();
     }
-  }, [displayItems.length, onFirstDataRenderedRef]);
+  }, [hasRows, onFirstDataRenderedRef]);
 
   const refreshData = useCallback(() => setRefreshCounter((prev) => prev + 1), []);
 

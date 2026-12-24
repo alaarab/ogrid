@@ -37,6 +37,7 @@
   --ogrid-selection-color: #217346;
   /* Tinted from the theme background so dark Fluent themes get a dark overlay. */
   --ogrid-loading-overlay: color-mix(in srgb, var(--colorNeutralBackground1, #ffffff) 70%, transparent);
+  @include forced-colors;
 }
 
 // ---- Fluent-specific overrides ----

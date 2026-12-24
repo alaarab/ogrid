@@ -237,6 +237,8 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
                   ...columnMeta.hdrStyles[col.columnId],
                   ...(columnReorder ? { cursor: isReorderDragging ? 'grabbing' : 'grab' } : undefined),
                 }}
+                // Otherwise the name also reads out the filter, menu and resize buttons.
+                aria-label={col.name || undefined}
                 aria-sort={ariaSort as 'ascending' | 'descending' | 'none' | undefined}
                 onPointerDown={columnReorder ? (e: React.PointerEvent) => handleHeaderMouseDown(col.columnId, e) : undefined}
                 onContextMenu={(e: React.MouseEvent<HTMLElement>) => {

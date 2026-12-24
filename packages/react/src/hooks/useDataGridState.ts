@@ -453,9 +453,12 @@ export function useDataGridState<T>(
     [flatColumns]
   );
   const formulaCol = useCallback((columnId: string) => flatColIndexById.get(columnId) ?? -1, [flatColIndexById]);
+  // Reads the map when called: every data edit makes a new one, and callbacks
+  // that changed with it would repaint every row.
+  const formulaRowMapRef = useLatestRef(formulaRowMap);
   const formulaRow = useCallback(
-    (rowIndex: number) => (formulaRowMap ? formulaRowMap.toSheetRow(rowIndex) : rowIndex),
-    [formulaRowMap]
+    (rowIndex: number) => formulaRowMapRef.current?.toSheetRow(rowIndex) ?? rowIndex,
+    [formulaRowMapRef]
   );
   // Every value change goes through the undo wrapper, which uses these to clear
   // a formula the value overwrites, record formula changes, and notify the engine.
@@ -475,7 +478,7 @@ export function useDataGridState<T>(
   }, [formulasOn, getFormula, setFormula, onFormulaCellChanged, formulaCol, formulaRow]);
 
   const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
-  const validationOn = validationRules.rules.length > 0 || !!props.allowValidationEditing;
+  const validationOn = validationRules.rules.length > 0;
   // Without rules the validator reads no cell values, so a data change must not
   // replace it: the cell renderer depends on it, and a new one repaints every row.
   const validationItems = validationOn ? rowItems : NO_VALIDATION_ITEMS as T[];
@@ -485,7 +488,8 @@ export function useDataGridState<T>(
     if (validationOn) validationContext.items.forEach((item, row) => { if (item !== undefined) map.set(getRowId(item), row); });
     return map;
   }, [validationOn, validationContext.items, getRowId]);
-  const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndex.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndex, getRowId, formulaRow]);
+  const sheetIndexRef = useLatestRef(sheetIndex);
+  const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
   const validation = useDataValidation({ rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
 
   // --- 2. Row selection ---
@@ -614,6 +618,26 @@ export function useDataGridState<T>(
     rowAbove,
     stepInSelection,
   });
+
+  // Rows or columns went away under the selection (a filter, a shorter page, a
+  // delete). Keep the nearest cell while the grid has the keyboard; otherwise
+  // clear it, because selecting a cell would take focus from where the user is.
+  const lastRow = rowItems.length - 1;
+  const lastCol = visibleCols.length - 1;
+  const activeOut = activeCell != null && (activeCell.rowIndex > lastRow || activeCell.columnIndex - colOffset > lastCol);
+  const rangeOut = selectionRange != null
+    && (Math.max(selectionRange.startRow, selectionRange.endRow) > lastRow || Math.max(selectionRange.startCol, selectionRange.endCol) > lastCol);
+  useEffect(() => {
+    if (!activeOut && !rangeOut) return;
+    const focused = document.activeElement;
+    const hasKeyboard = !focused || focused === document.body || !!wrapperRef.current?.contains(focused);
+    const cell = activeCell && lastRow >= 0 && lastCol >= 0 && hasKeyboard
+      ? { rowIndex: Math.min(activeCell.rowIndex, lastRow), columnIndex: Math.min(activeCell.columnIndex, lastCol + colOffset) }
+      : null;
+    setActiveCell(cell);
+    const col = cell ? cell.columnIndex - colOffset : 0;
+    setSelectionRange(cell && col >= 0 ? { startRow: cell.rowIndex, startCol: col, endRow: cell.rowIndex, endCol: col } : null);
+  }, [activeOut, rangeOut, activeCell, lastRow, lastCol, colOffset, wrapperRef, setActiveCell, setSelectionRange]);
 
   // The edited row left the grid (deleted, or another page): close the editor
   // that went with it, so the grid takes focus and keys again.

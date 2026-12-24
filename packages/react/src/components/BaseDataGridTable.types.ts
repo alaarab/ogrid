@@ -72,7 +72,11 @@ export interface BooleanCellRenderProps {
 /** Props passed to an adapter's popover-editor renderer. */
 export interface PopoverEditorRenderProps {
   open: boolean;
-  onClose: () => void;
+  /**
+   * Close the editor. A value the editor reported is committed, as when
+   * leaving an inline editor, unless the reason is 'escape'.
+   */
+  onClose: (reason?: 'escape') => void;
   setAnchorEl: (el: HTMLElement) => void;
   anchorEl: HTMLElement | null;
   /** The display content to render inside the popover anchor. */

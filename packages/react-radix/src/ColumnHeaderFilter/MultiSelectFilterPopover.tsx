@@ -9,6 +9,8 @@ import { useCoarsePointer } from '../utils/useCoarsePointer';
 const ITEM_HEIGHT = 34;
 
 export interface MultiSelectFilterPopoverProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   searchText: string;
   onSearchChange: (value: string) => void;
   options: FilterOption[];
@@ -24,6 +26,7 @@ export interface MultiSelectFilterPopoverProps {
 let multiSelectInstanceCounter = 0;
 
 export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> = ({
+  inputLabel,
   searchText,
   onSearchChange,
   options,
@@ -48,6 +51,7 @@ export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> =
           type="text"
           className={styles.searchInput}
           placeholder="Search..."
+          aria-label={inputLabel}
           value={searchText}
           onChange={(e) => onSearchChange(e.target.value)}
           autoComplete="off"

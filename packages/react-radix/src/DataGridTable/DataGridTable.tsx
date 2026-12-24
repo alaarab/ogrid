@@ -122,10 +122,11 @@ function RadixCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }: 
 
 /** Popover cell editor; copies the grid's scoped theme tokens into the portal. */
 function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor }: PopoverEditorRenderProps) {
+  const escapedRef = React.useRef(false);
   const anchorRef = React.useRef<HTMLDivElement | null>(null);
   const portalTheme = usePortalTheme(anchorRef, open);
   return (
-    <Popover.Root open={open} onOpenChange={(o: boolean) => { if (!o) onClose(); }}>
+    <Popover.Root open={open} onOpenChange={(o: boolean) => { if (!o) onClose(escapedRef.current ? 'escape' : undefined); }}>
       <Popover.Anchor asChild>
         <div
           ref={(el: HTMLDivElement | null) => {
@@ -146,6 +147,7 @@ function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor 
           sideOffset={4}
           collisionPadding={8}
           style={{ ...portalTheme, zIndex: 'var(--ogrid-z-popover, 10001)' }}
+          onEscapeKeyDown={() => { escapedRef.current = true; }}
           onOpenAutoFocus={(e: Event) => e.preventDefault()}
         >
           {editor}

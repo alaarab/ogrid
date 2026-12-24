@@ -235,7 +235,7 @@ Register your own functions and use them alongside built-ins:
       name: 'DOUBLE',
       minArgs: 1,
       maxArgs: 1,
-      evaluate: (args) => Number(args[0]) * 2,
+      evaluate: (args, context, evaluator) => Number(evaluator.evaluate(args[0], context)) * 2,
     },
     COMMISSION: {
       name: 'COMMISSION',
@@ -244,9 +244,9 @@ Register your own functions and use them alongside built-ins:
       // Optional: shown by formula autocomplete and argument hints.
       description: 'Sales commission at a rate (default 10%).',
       signature: 'sales, [rate]',
-      evaluate: (args) => {
-        const sales = Number(args[0]);
-        const rate = args[1] !== undefined ? Number(args[1]) : 0.1;
+      evaluate: (args, context, evaluator) => {
+        const sales = Number(evaluator.evaluate(args[0], context));
+        const rate = args[1] ? Number(evaluator.evaluate(args[1], context)) : 0.1;
         return sales * rate;
       },
     },
@@ -254,7 +254,7 @@ Register your own functions and use them alongside built-ins:
 />
 ```
 
-Then use `=DOUBLE(A1)` or `=COMMISSION(B2, 0.15)` in any cell.
+Then use `=DOUBLE(A1)` or `=COMMISSION(B2, 0.15)` in any cell. Arguments arrive unevaluated, as in `IF`, so a function only computes the ones it needs: get each value with `evaluator.evaluate(args[i], context)`.
 
 ## Cross-sheet references
 

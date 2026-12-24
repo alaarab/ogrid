@@ -242,4 +242,21 @@ describe('OGrid with a windowed data source', () => {
     await waitFor(() => expect(firstColumnTexts(container)[0]).toBe('Name 000'));
     expect(screen.getByRole('status')).toHaveTextContent('');
   });
+
+  it('reports a failed fetch to onError, and the first rows to onFirstDataRendered', async () => {
+    const onError = jest.fn();
+    const onFirstDataRendered = jest.fn();
+    let fail = true;
+    const { source } = makeSource(makeRows('Item'));
+    const dataSource = { ...source, getRows: async (params: IRowWindowParams) => { if (fail) throw new Error('offline'); return source.getRows(params); } };
+    const props = { columns, getRowId, dataSource, onError, onFirstDataRendered };
+    const ref = React.createRef<IOGridApi<Row>>();
+    render(<OGrid {...props} ref={ref} />);
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0]?.[0]).toEqual(new Error('offline'));
+    expect(onFirstDataRendered).not.toHaveBeenCalled();
+    fail = false;
+    act(() => { ref.current?.refreshData(); });
+    await waitFor(() => expect(onFirstDataRendered).toHaveBeenCalledTimes(1));
+  });
 });

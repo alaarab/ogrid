@@ -224,8 +224,8 @@ export function DateTimePickerEditor<T>(props: ICellEditorProps<T>): React.React
   );
   // Value written back to the cell, in the stored shape.
   const toStored = React.useCallback(
-    (dt: DateTimeValue) => toStoredDateTime(dt, storedFormat, initial),
-    [storedFormat, initial],
+    (dt: DateTimeValue) => toStoredDateTime(dt, storedFormat, initial, value),
+    [storedFormat, initial, value],
   );
 
   const [viewYear, setViewYear] = React.useState(initial?.year ?? base.year);

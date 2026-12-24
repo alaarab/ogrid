@@ -8,6 +8,8 @@ import styles from './ColumnHeaderFilter.module.scss';
 const ITEM_HEIGHT = 40;
 
 export interface MultiSelectFilterPopoverProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   searchText: string;
   onSearchChange: (value: string) => void;
   options: FilterOption[];
@@ -26,6 +28,7 @@ export interface MultiSelectFilterPopoverProps {
 }
 
 export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> = ({
+  inputLabel,
   searchText,
   onSearchChange,
   options,
@@ -57,6 +60,7 @@ export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> =
           <input
             type="text"
             placeholder="Search..."
+            aria-label={inputLabel}
             value={searchText}
             onChange={(e) => onSearchChange(e.target.value)}
             onFocus={onInputFocus}

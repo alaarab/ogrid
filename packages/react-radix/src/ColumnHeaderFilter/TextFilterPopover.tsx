@@ -3,6 +3,8 @@ import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import styles from './ColumnHeaderFilter.module.scss';
 
 export interface TextFilterPopoverProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   value: string;
   onValueChange: (value: string) => void;
   onApply: () => void;
@@ -10,6 +12,7 @@ export interface TextFilterPopoverProps {
 }
 
 export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
+  inputLabel,
   value,
   onValueChange,
   onApply,
@@ -21,6 +24,7 @@ export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
         type="text"
         className={styles.searchInput}
         placeholder="Enter search term..."
+        aria-label={inputLabel}
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
         onKeyDown={(e) => {

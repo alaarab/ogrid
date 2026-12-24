@@ -150,7 +150,9 @@ function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor
       </div>
       <Popover
         open={open && target != null}
-        onOpenChange={(_: OpenPopoverEvents, data: OnOpenChangeData) => { if (!data.open) onClose(); }}
+        onOpenChange={(event: OpenPopoverEvents, data: OnOpenChangeData) => {
+          if (!data.open) onClose('key' in event && event.key === 'Escape' ? 'escape' : undefined);
+        }}
         positioning={{ target: target ?? undefined }}
       >
         <PopoverSurface>

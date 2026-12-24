@@ -146,4 +146,18 @@ describe('connectGridToBridge with an IOGridApi', () => {
       filterModel: { name: { type: 'text', value: 'A' } },
     });
   });
+
+  it('still reports a command that disconnected the grid while it ran', async () => {
+    let result: { signal?: AbortSignal | null } | undefined;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith('/result')) { await wait(10); result = { signal: init?.signal }; }
+      return json(u.endsWith('/commands') && !result ? [{ id: 'c1', type: 'update_cell', payload: { rowIndex: 0, columnId: 'a', value: 1 } }] : { ok: true });
+    }) as typeof fetch;
+    // An app that reconnects whenever its data changes.
+    const bridge = connectGridToBridge({ gridId: 'g', getData: () => [], getColumns: () => [], pollIntervalMs: 5, onCellUpdate: () => bridge.disconnect() });
+    await wait(60);
+    expect(result).toBeDefined();
+    expect(result?.signal?.aborted ?? false).toBe(false);
+  });
 });

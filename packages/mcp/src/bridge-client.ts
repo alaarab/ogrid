@@ -116,7 +116,7 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  // Aborts in-flight requests on disconnect, so nothing lands after unmount.
+  // Aborts polls and state pushes on disconnect, so nothing lands after unmount.
   const controller = new AbortController();
   const { signal } = controller;
 
@@ -290,8 +290,8 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          // Not aborted on disconnect: the command has run, and the caller is waiting to hear so.
           body: JSON.stringify({ result, error }),
-          signal,
         },
       );
     } catch {

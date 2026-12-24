@@ -195,6 +195,12 @@ describe('sheetToGridData', () => {
 });
 
 describe('sheetToGridData resource limits', () => {
+  test('reads the text of a link whose text is rich text', () => {
+    const text = { richText: [{ font: { bold: true }, text: 'Open ' }, { text: 'docs' }] } as unknown as string;
+    const out = sheetToGridData(buildSheet([['id', 'link'], [1, { text, hyperlink: 'https://example.com' }]]));
+    expect(out.rows[0]?.B).toBe('Open docs');
+  });
+
   test('invalid and fractional limits are sanitized and maxCells caps columns', () => {
     const sheet = buildSheet([[1, 2, 3, 4], [5, 6, 7, 8]]);
     for (const limit of [NaN, Infinity]) {

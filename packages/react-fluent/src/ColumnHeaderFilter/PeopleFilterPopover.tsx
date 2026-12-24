@@ -10,6 +10,8 @@ function getInitials(name: string): string {
 }
 
 export interface PeopleFilterPopoverProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   selectedUser: UserLike | undefined;
   searchText: string;
   onSearchChange: (value: string) => void;
@@ -22,6 +24,7 @@ export interface PeopleFilterPopoverProps {
 }
 
 export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
+  inputLabel,
   selectedUser,
   searchText,
   onSearchChange,
@@ -68,6 +71,7 @@ export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
           ref={inputRef}
           type="text"
           placeholder="Search for a person..."
+          aria-label={inputLabel}
           value={searchText}
           onChange={(e) => onSearchChange(e.target.value)}
           onFocus={(e) => e.stopPropagation()}

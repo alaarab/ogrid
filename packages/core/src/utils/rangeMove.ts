@@ -1,22 +1,17 @@
 /**
  * Pure cell-range move helpers ("drag the selection border to move", with
- * Ctrl to copy). A move routes through the same value path as cut + paste:
- * the source is serialised to TSV, parsed and applied at the target with each
- * column's `valueParser` and formula-reference shifting, then the source cells
- * that were not overwritten are cleared. This keeps move undoable and
- * formula-aware for free.
+ * Ctrl to copy). A move writes like a paste, with each target column's
+ * `valueParser` and formula-reference shifting, then clears the source cells
+ * that were not overwritten. Values move as they are stored, not as they are
+ * displayed, so rounding and currency formats don't change them.
  */
 import type { IColumnDef, ICellValueChangedEvent } from '../types/columnTypes';
 import type { ISelectionRange } from '../types/dataGridTypes';
 import { normalizeSelectionRange } from '../types';
-import {
-  applyCutClear,
-  applyPastedValues,
-  formatSelectionAsTsv,
-  parseTsvClipboard,
-} from './clipboardHelpers';
+import { applyCutClear, applyPastedValues } from './clipboardHelpers';
 import type { IPasteFormulaSource } from './clipboardHelpers';
-import { isColumnEditable } from './cellValue';
+import { getCellValue, isColumnEditable } from './cellValue';
+import { dateToEditText } from './dateFormatter';
 
 /** Formula-aware options shared by the TSV read and the paste write. */
 export interface RangeMoveFormulaOptions<T> {
@@ -54,6 +49,17 @@ export interface MoveCellRangeParams<T> {
   isCoveredCell?: (row: number, col: number) => boolean;
 }
 
+/** A cell's value for its new column: as stored, or as editable text when the column parses its input. */
+function movedValue<T>(item: T, from: IColumnDef<T>, to: IColumnDef<T> | undefined): unknown {
+  const raw = getCellValue(item, from);
+  if (raw == null) return '';
+  if (raw instanceof Date) return to?.valueParser ? dateToEditText(raw) : raw;
+  if (typeof raw !== 'object') return to?.valueParser && typeof raw !== 'boolean' ? String(raw) : raw;
+  if (from === to && !to.valueParser) return raw;
+  // An object has no text of its own: use what the column shows or copies for it.
+  return from.clipboardFormatter?.(raw, item) ?? from.valueFormatter?.(raw, item) ?? String(raw);
+}
+
 /**
  * The value events a range move/copy produces: paste events at the target,
  * plus clear events for source cells that were not overwritten (move only).
@@ -84,19 +90,18 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
     }
   }
 
-  const text = formatSelectionAsTsv(
-    items,
-    visibleCols,
-    norm,
-    formulaOptions && {
-      colOffset: formulaOptions.colOffset,
-      flatColumns: formulaOptions.flatColumns,
-      getFormula: formulaOptions.getFormula,
-      hasFormula: formulaOptions.hasFormula,
-    },
-    isCoveredCell,
-  );
-  const parsed = parseTsvClipboard(text);
+  const flatColumns = formulaOptions?.flatColumns;
+  const parsed: unknown[][] = [];
+  for (let row = norm.startRow; row <= Math.min(norm.endRow, items.length - 1); row++) {
+    const item = items[row];
+    if (item === undefined) break;
+    parsed.push(visibleCols.slice(norm.startCol, norm.endCol + 1).map((column, offset) => {
+      if (isCoveredCell?.(row, norm.startCol + offset)) return '';
+      const flatCol = flatColumns?.findIndex((col) => col.columnId === column.columnId) ?? -1;
+      const formula = flatCol >= 0 && formulaOptions?.hasFormula?.(flatCol, row) ? formulaOptions.getFormula?.(flatCol, row) : undefined;
+      return formula ?? movedValue(item, column, visibleCols[targetCol + offset]);
+    }));
+  }
   if (parsed.length === 0) return [];
 
   // Plan every destination write before touching formulas or source values.
@@ -125,6 +130,16 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
 
   const cellCount = parsed.reduce((count, row) => count + row.length, 0);
   if (pasteEvents.length + formulaWrites.length !== cellCount) return [];
+  // The built-in date parser reads typed text, and would cut the time off a stored Date.
+  for (const event of pasteEvents) {
+    const offset = visibleCols.findIndex((col) => col.columnId === event.columnId) - targetCol;
+    const from = visibleCols[norm.startCol + offset];
+    const to = visibleCols[targetCol + offset];
+    const item = items[norm.startRow + event.rowIndex - targetRow];
+    if (!from || !to || item === undefined || to.valueParser || from.type !== to.type) continue;
+    const raw = getCellValue(item, from);
+    if (raw instanceof Date) event.newValue = raw;
+  }
   for (const write of formulaWrites) {
     formulaOptions?.setFormula?.(write.col, write.row, write.formula);
   }

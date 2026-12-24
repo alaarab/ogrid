@@ -160,9 +160,11 @@ export function conditionalFormatsOf(
   const out: IConditionalFormatRule<SheetRow>[] = [];
 
   for (const cf of formattings) {
-    for (const ref of String(cf.ref ?? '').split(/\s+/).filter(Boolean)) {
+    const refs = String(cf.ref ?? '').split(/\s+/).filter(Boolean);
+    const first = parseRange(refs[0] ?? '');
+    for (const ref of refs) {
       const box = parseRange(ref);
-      if (!box) continue;
+      if (!box || !first) continue;
       // Grid rows / columns the range covers.
       const right = Math.min(box.right, layout.columnCount);
       const start = Math.max(0, box.top - 1 - offset);
@@ -172,11 +174,11 @@ export function conditionalFormatsOf(
       for (let c = box.left; c <= right; c++) columnIds.push(indexToColumnLetter(c - 1));
       const target = { columnIds, rows: { start, end } };
 
-      // Rule formulas are written for the range's top-left worksheet cell.
-      // Move them to the first grid row the range covers, then onto grid rows.
+      // Rule formulas are written for the top-left worksheet cell of the first range.
+      // Move them to this range and the first grid row it covers, then onto grid rows.
       const firstSheetRow = start + 1 + offset;
       const toGrid = (formula: string) =>
-        rebaseFormulaRows(adjustFormulaReferences(normalizeFormula(formula), 0, firstSheetRow - box.top), -offset);
+        rebaseFormulaRows(adjustFormulaReferences(normalizeFormula(formula), box.left - first.left, firstSheetRow - first.top), -offset);
       const anchor = `${indexToColumnLetter(box.left - 1)}${firstSheetRow}`;
 
       for (const raw of cf.rules ?? []) {

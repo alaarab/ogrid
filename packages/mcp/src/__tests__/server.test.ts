@@ -403,4 +403,38 @@ describe('get_docs behavior', () => {
       cleanup(mdDir);
     }
   });
+
+  test('get_docs and the page resource return the code samples too', async () => {
+    const page = '---\ntitle: Sorting\ndescription: Sort\n---\nimport Demo from "@site/Demo";\n\nTurn it on:\n\n```tsx\nimport { OGrid } from "@alaarab/ogrid-react-radix";\n<OGrid sortable />\n```\n\n<Demo />\n';
+    const pageDir = makeTmpDocs({ 'features/sorting.mdx': page });
+    try {
+      const client = await connect(createOGridMcpServer(loadDocsIndex(pageDir)));
+      const tool = text(await client.callTool({ name: 'get_docs', arguments: { path: 'features/sorting' } }));
+      const resource = String((await client.readResource({ uri: 'ogrid://docs/features/sorting' })).contents[0]?.text);
+      for (const out of [tool, resource]) {
+        expect(out).toContain('```tsx\nimport { OGrid } from "@alaarab/ogrid-react-radix";\n<OGrid sortable />\n```');
+        expect(out).not.toContain('@site/Demo');
+        expect(out).not.toContain('title: Sorting');
+      }
+      const missing = text(await client.callTool({ name: 'get_docs', arguments: { path: 'features/nope' } }));
+      expect(missing).toContain('features/sorting');
+      await client.close();
+    } finally {
+      cleanup(pageDir);
+    }
+  });
+
+  test('search_docs, list_docs and get_code_example answer through the server', async () => {
+    const pageDir = makeTmpDocs({ 'features/sorting.mdx': '---\ntitle: Sorting\ndescription: Sort rows\n---\nClick a header.\n\n```tsx\n<OGrid sortable />\n```\n' });
+    try {
+      const client = await connect(createOGridMcpServer(loadDocsIndex(pageDir)));
+      const ask = async (name: string, args: Record<string, unknown>) => text(await client.callTool({ name, arguments: args }));
+      expect(await ask('search_docs', { query: 'header' })).toContain('Sorting');
+      expect(await ask('list_docs', { category: 'features' })).toContain('features/sorting');
+      expect(await ask('get_code_example', { query: 'sorting' })).toContain('<OGrid sortable />');
+      await client.close();
+    } finally {
+      cleanup(pageDir);
+    }
+  });
 });

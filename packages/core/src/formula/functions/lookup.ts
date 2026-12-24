@@ -1,6 +1,7 @@
 import { resolveReference } from '../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../types';
 import { FormulaError } from '../types';
+import { asArray } from '../arrays';
 import { wildcard } from '../wildcard';
 import { toNumber, compareValues, evalArg, serialValue } from '../evaluator';
 
@@ -203,12 +204,12 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     minArgs: 2,
     maxArgs: 3,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // Arg 0: range
+      // Arg 0: a range, or an array computed by another formula
       const rangeArg = resolveReference(args[0], context);
-      if (rangeArg === undefined || rangeArg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'INDEX first argument must be a range');
-      }
-
+      if (rangeArg === undefined) return new FormulaError('#VALUE!', 'INDEX requires an array');
+      const computed = rangeArg.kind === 'range' ? undefined : evaluator.evaluate(rangeArg, context);
+      if (computed instanceof FormulaError) return computed;
+      const computedRows = asArray(computed);
 
       // Arg 1: row number (1-based)
       const rowArg = args[1];
@@ -231,11 +232,11 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
         colNum = c;
       }
 
-      const rows = Math.abs(rangeArg.end.row - rangeArg.start.row) + 1;
-      const cols = Math.abs(rangeArg.end.col - rangeArg.start.col) + 1;
+      const rows = rangeArg.kind === 'range' ? Math.abs(rangeArg.end.row - rangeArg.start.row) + 1 : computedRows.length;
+      const cols = rangeArg.kind === 'range' ? Math.abs(rangeArg.end.col - rangeArg.start.col) + 1 : (computedRows[0]?.length ?? 0);
       if (Math.trunc(rowNum) === 0 || Math.trunc(colNum) === 0) {
         if (rowNum < 0 || rowNum > rows || colNum < 0 || colNum > cols) return new FormulaError('#REF!', 'INDEX out of bounds');
-        const data = (context.getArrayRangeValues ?? context.getRangeValues)({ start: rangeArg.start, end: rangeArg.end });
+        const data = rangeArg.kind === 'range' ? (context.getArrayRangeValues ?? context.getRangeValues)({ start: rangeArg.start, end: rangeArg.end }) : computedRows;
         const selected = rowNum === 0 ? data : [data[Math.trunc(rowNum) - 1] ?? []];
         return colNum === 0 ? selected : selected.map(row => [row[Math.trunc(colNum) - 1]]);
       }
@@ -243,6 +244,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       const r = horizontal ? 0 : Math.trunc(rowNum) - 1;
       const c = Math.trunc(horizontal ? rowNum : colNum) - 1;
       if (r < 0 || r >= rows || c < 0 || c >= cols) return new FormulaError('#REF!', 'INDEX out of bounds');
+      if (rangeArg.kind !== 'range') return computedRows[r]?.[c] ?? null;
       return context.getCellValue({ ...rangeArg.start, row: Math.min(rangeArg.start.row, rangeArg.end.row) + r, col: Math.min(rangeArg.start.col, rangeArg.end.col) + c }) ?? null;
     },
   });
@@ -324,20 +326,16 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (lookupValue instanceof FormulaError) return lookupValue;
       // lookup_array
       const lookupArrayArg = resolveReference(args[1], context);
-      if (lookupArrayArg === undefined || lookupArrayArg.kind !== 'range' && lookupArrayArg.kind !== 'spillRef') {
-        return new FormulaError('#VALUE!', 'XLOOKUP lookup_array must be a range');
-      }
+      if (lookupArrayArg === undefined) return new FormulaError('#VALUE!', 'XLOOKUP requires a lookup_array');
       const lookupResult = evaluator.evaluate(lookupArrayArg, context);
       if (lookupResult instanceof FormulaError) return lookupResult;
-      const lookupArray = lookupResult as unknown[][];
+      const lookupArray = asArray(lookupResult);
       // return_array
       const returnArrayArg = resolveReference(args[2], context);
-      if (returnArrayArg === undefined || returnArrayArg.kind !== 'range' && returnArrayArg.kind !== 'spillRef') {
-        return new FormulaError('#VALUE!', 'XLOOKUP return_array must be a range');
-      }
+      if (returnArrayArg === undefined) return new FormulaError('#VALUE!', 'XLOOKUP requires a return_array');
       const returnResult = evaluator.evaluate(returnArrayArg, context);
       if (returnResult instanceof FormulaError) return returnResult;
-      const returnArray = returnResult as unknown[][];
+      const returnArray = asArray(returnResult);
       // if_not_found (optional)
       let ifNotFound: unknown = new FormulaError('#N/A', 'XLOOKUP no match found');
       const infArg = args[3];
@@ -431,12 +429,12 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       const lookupValue = serialValue(evaluator.evaluate(lookupArg, context));
       if (lookupValue instanceof FormulaError) return lookupValue;
 
-      // Arg 1: lookup range (must be a RangeNode, should be 1D)
+      // Arg 1: a range or a computed array, should be 1D
       const rangeArg = resolveReference(args[1], context);
-      if (rangeArg === undefined || rangeArg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'MATCH lookup_array must be a range');
-      }
-      const rangeData = context.getRangeValues({ start: rangeArg.start, end: rangeArg.end });
+      if (rangeArg === undefined) return new FormulaError('#VALUE!', 'MATCH requires a lookup_array');
+      const computed = rangeArg.kind === 'range' ? undefined : evaluator.evaluate(rangeArg, context);
+      if (computed instanceof FormulaError) return computed;
+      const rangeData = rangeArg.kind === 'range' ? context.getRangeValues({ start: rangeArg.start, end: rangeArg.end }) : asArray(computed);
 
       // Flatten to a 1D array (take first column if multi-column, or first row if single-row)
       // For column ranges, access rangeData[i][0] directly to avoid intermediate array allocation

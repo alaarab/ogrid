@@ -85,7 +85,7 @@ interface DateParts { y: number; m: number; d: number }
 
 function dateParts(v: unknown): DateParts | null {
   if (v instanceof Date) {
-    return Number.isNaN(v.getTime()) ? null : { y: v.getFullYear(), m: v.getMonth(), d: v.getDate() };
+    return Number.isNaN(v.getTime()) ? null : { y: v.getUTCFullYear(), m: v.getUTCMonth(), d: v.getUTCDate() };
   }
   if (typeof v === 'string') {
     const match = ISO_DATE_RE.exec(v);
@@ -110,7 +110,8 @@ function dateSeries(raw: unknown[], parts: DateParts[]): IFillSeries | null {
   /** A date in the same representation as the first source value (Date or 'YYYY-MM-DD'). */
   const build = (y: number, m: number, d: number): unknown => {
     if (template instanceof Date) {
-      return new Date(y, m, d, template.getHours(), template.getMinutes(), template.getSeconds(), template.getMilliseconds());
+      // UTC, like the dates the grid displays: days there are always 24 hours long.
+      return new Date(Date.UTC(y, m, d) + mod(template.getTime(), 86_400_000));
     }
     const u = new Date(Date.UTC(y, m, d));
     return `${String(u.getUTCFullYear()).padStart(4, '0')}-${pad2(u.getUTCMonth() + 1)}-${pad2(u.getUTCDate())}`;

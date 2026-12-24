@@ -123,7 +123,10 @@ export function registerMathArithmeticFunctions(registry: Map<string, IFormulaFu
         if (b <= 0 || b === 1) return new FormulaError('#NUM!', 'LOG base must be positive and not 1');
         base = b;
       }
-      return Math.log(num) / Math.log(base);
+      // The quotient can land just off a whole power: ln(1000)/ln(10) is 2.9999999999999996.
+      const power = Math.log(num) / Math.log(base);
+      const whole = Math.round(power);
+      return base ** whole === num ? whole : power;
     },
   });
 

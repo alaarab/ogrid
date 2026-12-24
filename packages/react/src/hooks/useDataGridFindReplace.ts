@@ -60,7 +60,7 @@ export interface DataGridFindReplaceState {
   /** Bumped each time the panel is (re)opened, so the panel can refocus its input. */
   focusRequest: number;
   /** Value for the wrapper's `data-ogrid-find` attribute that scopes `highlightCss`. */
-  scopeId: string;
+  scopeId: string | undefined;
   /** CSS highlighting the displayed matches, or '' when there are none. */
   highlightCss: string;
 }
@@ -80,7 +80,12 @@ export function useDataGridFindReplace<T>(params: UseDataGridFindReplaceParams<T
     onCellValueChanged, beginBatch, endBatch, afterBatch, getFormula, setFormula, getFormulaValue,
     formulaCol, formulaRow, mergeLayout, wrapperRef,
   } = params;
-  const [scopeId] = useState(() => `f${++scopeCounter}`);
+  // Set after mounting: the server counts on its own, and an id that differs
+  // from the server's markup would leave the highlight rules pointing nowhere.
+  const [scopeId, setScopeId] = useState<string>();
+  useEffect(() => {
+    if (enabled) setScopeId((current) => current ?? `f${++scopeCounter}`);
+  }, [enabled]);
   const [focusRequest, setFocusRequest] = useState(0);
 
   const rows = findRows ?? items;

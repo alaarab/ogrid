@@ -110,7 +110,7 @@ function toCellValue(v: unknown): ExcelJS.CellValue {
   if (v === null || v === undefined) return null;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   if (typeof v === 'boolean' || typeof v === 'string') return v;
-  if (v instanceof Date) return v;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
   if (typeof v === 'object' && 'type' in v && typeof v.type === 'string' && v.type.startsWith('#')) return { error: v.type } as ExcelJS.CellErrorValue;
   return String(v);
 }

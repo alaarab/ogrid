@@ -301,7 +301,7 @@ Categories: features, getting-started, guides, api.`,
       ].join('\n');
 
       return {
-        content: [{ type: 'text' as const, text: header + entry.content }],
+        content: [{ type: 'text' as const, text: header + entry.markdown }],
       };
     },
   );
@@ -550,7 +550,7 @@ Categories: features, getting-started, guides, api.`,
         index.getByPath('guides/migration-from-ag-grid');
 
       const text = entry
-        ? `# ${entry.title}\n> ${entry.description}\n\n${entry.content}`
+        ? `# ${entry.title}\n> ${entry.description}\n\n${entry.markdown}`
         : '# Migration from AG Grid\n\nMigration guide not found in docs index. Use `search_docs` with query "migration" to find available migration content.';
 
       return {
@@ -578,7 +578,7 @@ Categories: features, getting-started, guides, api.`,
         index.getByPath('guides/migration-from-ag-grid');
 
       const guideContent = entry
-        ? entry.content
+        ? entry.markdown
         : 'Migration guide not found. Please use `search_docs` with query "migration" to find available content.';
 
       return {
@@ -645,7 +645,7 @@ Categories: features, getting-started, guides, api.`,
               `# ${entry.title}`,
               `> ${entry.description}`,
               '',
-              entry.content,
+              entry.markdown,
             ].join('\n'),
           },
         ],

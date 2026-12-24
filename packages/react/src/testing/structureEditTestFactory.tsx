@@ -458,6 +458,23 @@ export function createStructureEditTests(OGrid: OGridComponent): void {
       expect((container.querySelector('tr[data-row-id="1"]') as HTMLElement).style.height).toBe('48px');
     });
 
+    it('keeps the active cell inside the grid when the data gets shorter, without taking focus from elsewhere', () => {
+      const props = (data: Row[]) => ({ data, columns, getRowId: (r: Row) => r.id, cellSelection: true, defaultSortBy: '' }) as IOGridProps<Row>;
+      const page = (data: Row[]) => <><input aria-label="Search" /><OGrid {...props(data)} /></>;
+      const { container, rerender } = render(page(rows));
+      const active = () => container.querySelector('tbody [data-active-cell="true"]')?.textContent ?? null;
+      activate(container, 3, 'name');
+      expect(active()).toBe('Cherry');
+      rerender(page(rows.slice(0, 2)));
+      expect(active()).toBe('Banana');
+
+      const search = screen.getByLabelText('Search');
+      act(() => search.focus());
+      rerender(page(rows.slice(0, 1)));
+      expect(active()).toBeNull();
+      expect(document.activeElement).toBe(search);
+    });
+
     it('controlled rowHeights set row heights', () => {
       const { container } = renderGrid({ rowResize: true, cellReferences: true, rowHeights: { 3: 50 } });
       expect((container.querySelector('tr[data-row-id="3"]') as HTMLElement).style.height).toBe('50px');

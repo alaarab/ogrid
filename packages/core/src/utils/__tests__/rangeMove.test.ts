@@ -132,4 +132,27 @@ describe('moveCellRange', () => {
     expect(setFormula).not.toHaveBeenCalled();
   });
 
+
+  it('moves values as stored, not as displayed', () => {
+    interface Priced { id: number; price: number; due: Date | null; tag: { name: string } | null }
+    const due = new Date('2024-03-01T14:30:00Z');
+    const rows: Priced[] = [{ id: 1, price: 1234.567, due, tag: { name: 'red' } }, { id: 2, price: 5, due: null, tag: null }];
+    const visibleCols: IColumnDef<Priced>[] = [
+      { columnId: 'price', name: 'Price', type: 'numeric', editable: true, valueFormatter: (v) => `$${Number(v).toFixed(2)}` },
+      { columnId: 'due', name: 'Due', type: 'date', editable: true, valueFormatter: () => 'some day' },
+      { columnId: 'tag', name: 'Tag', editable: true, valueFormatter: (v) => (v as Priced['tag'])?.name ?? '' },
+    ];
+    const events = moveCellRange({ items: rows, visibleCols, source: { startRow: 0, startCol: 0, endRow: 0, endCol: 2 }, targetRow: 1, targetCol: 0, copy: true });
+    expect(events.map((e) => e.newValue)).toEqual([1234.567, due, { name: 'red' }]);
+  });
+
+  it('gives a column that parses its input text it can parse', () => {
+    const seen: unknown[] = [];
+    const visibleCols: IColumnDef<{ a: unknown }>[] = [{ columnId: 'a', name: 'A', editable: true, valueFormatter: (v) => `~${v}~`, valueParser: ({ newValue }) => { seen.push(newValue); return newValue; } }];
+    const move = (a: unknown) => moveCellRange({ items: [{ a }, { a: '' }], visibleCols, source: { startRow: 0, startCol: 0, endRow: 0, endCol: 0 }, targetRow: 1, targetCol: 0, copy: true });
+    move(1.25);
+    move(new Date('2024-03-01T14:30:00Z'));
+    move(null);
+    expect(seen).toEqual(['1.25', '2024-03-01 14:30', '']);
+  });
 });

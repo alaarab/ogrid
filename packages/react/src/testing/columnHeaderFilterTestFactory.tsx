@@ -29,7 +29,7 @@ export function createColumnHeaderFilterTests(ColumnHeaderFilter: React.Componen
     render(<ColumnHeaderFilter columnKey="active" columnName="Active" filterType="multiSelect"
       selectedValues={['false']} onFilterChange={onFilterChange}
       options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }, 'Unknown']} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Active' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter Active, active' }));
     expect(screen.getByRole('checkbox', { name: 'Inactive' })).toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Inactive' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Active' }));
@@ -43,7 +43,7 @@ export function createColumnHeaderFilterTests(ColumnHeaderFilter: React.Componen
     render(<ColumnHeaderFilter columnKey="active" columnName="Active" filterType="multiSelect"
       selectedValues={['Unknown']} onFilterChange={onFilterChange}
       options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }, 'Unknown']} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Active' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter Active, active' }));
     fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'INACTIVE' } });
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Active' }) === null).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /select all/i }));

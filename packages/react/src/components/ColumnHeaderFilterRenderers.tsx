@@ -35,6 +35,8 @@ export interface FilterContentRenderers {
 }
 
 export interface MultiSelectRendererProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   searchText: string;
   onSearchChange: (value: string) => void;
   options: FilterOption[];
@@ -48,6 +50,8 @@ export interface MultiSelectRendererProps {
 }
 
 export interface TextRendererProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   value: string;
   onValueChange: (value: string) => void;
   onApply: () => void;
@@ -55,6 +59,8 @@ export interface TextRendererProps {
 }
 
 export interface PeopleRendererProps {
+  /** Accessible name of the text box, from the column's name. */
+  inputLabel?: string;
   selectedUser: UserLike | undefined;
   searchText: string;
   onSearchChange: (value: string) => void;
@@ -144,6 +150,7 @@ export function renderFilterContent(
   }
   if (filterType === 'multiSelect') {
     const list = renderers.renderMultiSelect({
+      inputLabel: columnName && `Search ${columnName} options`,
       searchText: state.searchText,
       onSearchChange: state.setSearchText,
       options,
@@ -169,6 +176,7 @@ export function renderFilterContent(
   }
   if (filterType === 'text') {
     return renderers.renderText({
+      inputLabel: columnName && `Filter ${columnName}`,
       value: state.tempTextValue,
       onValueChange: state.setTempTextValue,
       onApply: state.handlers.handleTextApply,
@@ -177,6 +185,7 @@ export function renderFilterContent(
   }
   if (filterType === 'people') {
     return renderers.renderPeople({
+      inputLabel: columnName && `Search ${columnName}`,
       selectedUser,
       searchText: state.peopleSearchText,
       onSearchChange: state.setPeopleSearchText,

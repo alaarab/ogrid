@@ -59,6 +59,13 @@ describe('bridge server request guards', () => {
     expect(res.status).toBe(403);
   });
 
+  it('refuses a GET another site makes without an Origin, which could take queued commands', async () => {
+    const get = (site: string) => call({ method: 'GET', path: '/grids/g1/commands', headers: { 'Sec-Fetch-Site': site, Host: `localhost:${PORT}` } });
+    expect((await get('cross-site')).status).toBe(403);
+    // The grid itself, on another localhost port.
+    expect((await get('same-site')).status).toBe(200);
+  });
+
   it('refuses a non-loopback Host header (DNS rebinding)', async () => {
     const res = await call({ method: 'GET', path: '/health', headers: { Host: `evil.example:${PORT}` } });
     expect(res.status).toBe(403);

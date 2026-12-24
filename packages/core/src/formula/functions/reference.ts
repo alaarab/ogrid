@@ -40,10 +40,10 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
 
       // Try as a cell reference
       const addr = parseCellRef(refText);
-      if (!addr) {
-        return new FormulaError('#REF!', `INDIRECT: invalid reference "${refText}"`);
-      }
-      return context.getCellValue(addr);
+      if (addr) return context.getCellValue(addr);
+      // Another sheet's cells, or a named range
+      const node = context.parseReference?.(refText);
+      return node ? evaluator.evaluate(node, context) : new FormulaError('#REF!', `INDIRECT: invalid reference "${refText}"`);
     },
   });
 
@@ -57,14 +57,19 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
       // reference must be a cell ref or range
       let baseCol: number;
       let baseRow: number;
+      // Without a height or width, the result is as large as the reference.
+      let height = 1;
+      let width = 1;
 
       const refArg = resolveReference(args[0], context);
       if (refArg !== undefined && refArg.kind === 'cellRef') {
         baseCol = refArg.address.col;
         baseRow = refArg.address.row;
       } else if (refArg !== undefined && refArg.kind === 'range') {
-        baseCol = refArg.start.col;
-        baseRow = refArg.start.row;
+        baseCol = Math.min(refArg.start.col, refArg.end.col);
+        baseRow = Math.min(refArg.start.row, refArg.end.row);
+        height = Math.abs(refArg.end.row - refArg.start.row) + 1;
+        width = Math.abs(refArg.end.col - refArg.start.col) + 1;
       } else {
         return new FormulaError('#VALUE!', 'OFFSET: first argument must be a cell reference');
       }
@@ -92,7 +97,6 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
         return new FormulaError('#REF!', 'OFFSET: reference out of bounds');
       }
 
-      let height = 1;
       const heightArg = args[3];
       if (heightArg !== undefined) {
         const rawH = evaluator.evaluate(heightArg, context);
@@ -102,7 +106,6 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
         height = Math.trunc(h);
       }
 
-      let width = 1;
       const widthArg = args[4];
       if (widthArg !== undefined) {
         const rawW = evaluator.evaluate(widthArg, context);

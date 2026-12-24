@@ -495,6 +495,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
         <div ref={wrapperRef} style={editorWrapperStyle}>
           <input
             type="date"
+            aria-label={column.name}
             value={localValue}
             onChange={(e) => setLocalValue(e.target.value)}
             onBlur={handleBlur}
@@ -510,6 +511,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
       <div ref={wrapperRef} style={editorWrapperStyle}>
         <input
           type="text"
+          aria-label={column.name}
           value={localValue}
           onChange={(e) => setLocalValue(e.target.value)}
           onBlur={handleBlur}
@@ -529,6 +531,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
       <div ref={wrapperRef} style={editorTextAreaWrapperStyle}>
         <textarea
           rows={1}
+          aria-label={column.name}
           value={localValue}
           onChange={(e) => setLocalValue(e.target.value)}
           onBlur={handleBlur}
@@ -546,6 +549,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
     <div ref={wrapperRef} style={editorWrapperStyle}>
       <input
         type="text"
+        aria-label={column.name}
         value={localValue}
         onChange={(e) => setLocalValue(e.target.value)}
         onBlur={handleBlur}

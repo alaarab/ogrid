@@ -615,7 +615,8 @@ export function normalizeCellValue(v: ExcelJS.CellValue | undefined): unknown {
     return (v as ExcelJS.CellRichTextValue).richText.map((p) => p.text).join('');
   }
   if ('hyperlink' in v && 'text' in v) {
-    return (v as ExcelJS.CellHyperlinkValue).text;
+    // A link's text can be rich text, which ExcelJS types as a plain string.
+    return normalizeCellValue((v as ExcelJS.CellHyperlinkValue).text);
   }
   if ('error' in v) {
     return (v as ExcelJS.CellErrorValue).error;

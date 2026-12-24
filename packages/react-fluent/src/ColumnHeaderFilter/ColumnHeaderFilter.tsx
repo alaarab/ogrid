@@ -55,6 +55,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
   const fluentRenderers: FilterContentRenderers = React.useMemo(() => ({
     renderMultiSelect: (p) => (
       <MultiSelectFilterPopover
+        inputLabel={p.inputLabel}
         searchText={p.searchText}
         onSearchChange={p.onSearchChange}
         options={p.options}
@@ -74,6 +75,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
     ),
     renderText: (p) => (
       <TextFilterPopover
+        inputLabel={p.inputLabel}
         value={p.value}
         onValueChange={p.onValueChange}
         onApply={p.onApply}
@@ -87,6 +89,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
     ),
     renderPeople: (p) => (
       <PeopleFilterPopover
+        inputLabel={p.inputLabel}
         selectedUser={p.selectedUser}
         searchText={p.searchText}
         onSearchChange={p.onSearchChange}
@@ -169,7 +172,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
               type="button"
               className={`${styles.filterIcon} ${hasActiveFilter ? styles.filterActive : ''} ${isFilterOpen ? styles.filterOpen : ''}`}
               onClick={handlers.handleFilterIconClick}
-              aria-label={`Filter ${columnName}`}
+              aria-label={`Filter ${columnName}${hasActiveFilter ? ', active' : ''}`}
               aria-expanded={isFilterOpen}
               aria-haspopup="dialog"
               title={`Filter ${columnName}`}
@@ -188,6 +191,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
               <PopoverSurface
                 ref={popoverRef as React.RefObject<HTMLDivElement>}
                 className={styles.filterPopover}
+                aria-label={`Filter ${columnName}`}
                 onClick={handlers.handlePopoverClick}
                 style={{ padding: 0 }}
               >

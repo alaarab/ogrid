@@ -93,7 +93,7 @@ export function formatSelectionAsTsv<T>(
           }
           const formulaStr = formulaOptions.getFormula(flatColIndex, r);
           if (formulaStr) {
-            cells.push(formulaStr);
+            cells.push(formatCellValueForTsv('', formulaStr));
             continue;
           }
         }
@@ -192,7 +192,7 @@ export function parseTsvClipboard(text: string): string[][] {
  * relative references shift by the distance from the copied cell to the target
  * cell, as in Excel. Without it (external text) formulas paste unchanged.
  *
- * @param parsedRows   2D array of string values (from parseTsvClipboard).
+ * @param parsedRows   2D array of strings (from parseTsvClipboard), or of raw values.
  * @param anchorRow    Target starting row index.
  * @param anchorCol    Target starting column index (data column, not absolute).
  * @param items        Array of all row data objects.
@@ -203,7 +203,7 @@ export function parseTsvClipboard(text: string): string[][] {
  * @returns Array of cell value changed events to apply.
  */
 export function applyPastedValues<T>(
-  parsedRows: string[][],
+  parsedRows: unknown[][],
   anchorRow: number,
   anchorCol: number,
   items: T[],
@@ -238,7 +238,7 @@ export function applyPastedValues<T>(
       if (!isColumnEditable(col, item)) continue;
       const cellText = cells[c] ?? '';
       // Detect formula paste  -  route through setFormula instead of normal value path
-      if (cellText.startsWith('=') && formulaOptions?.setFormula) {
+      if (typeof cellText === 'string' && cellText.startsWith('=') && formulaOptions?.setFormula) {
         const flatColIndex = flatColIndexById?.get(col.columnId) ?? -1;
         if (flatColIndex >= 0) {
           const source = formulaOptions.source;

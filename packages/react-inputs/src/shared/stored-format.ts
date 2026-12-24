@@ -114,10 +114,13 @@ function zoneOffsetMinutes(zone: string): number {
  * Convert an edited date-time (local wall time) back into the stored shape:
  * a Date for Date cells, epoch milliseconds for number cells, and otherwise a
  * string with the original separator, seconds, fraction and time zone. The
- * original seconds/fraction are kept only while the minute is unchanged.
+ * original seconds/fraction are kept only while the minute is unchanged, and
+ * a Date or epoch cell then gives back `original` itself.
  */
-export function toStoredDateTime(dt: DateTimeValue, format: StoredDateTimeFormat, initial: DateTimeValue | null): unknown {
+export function toStoredDateTime(dt: DateTimeValue, format: StoredDateTimeFormat, initial: DateTimeValue | null, original?: unknown): unknown {
   const unchanged = sameMinute(dt, initial);
+  // An instant can't be rebuilt from its wall time in the hour that repeats when the clocks go back.
+  if (unchanged && original !== undefined && (format.kind === 'date' || format.kind === 'epoch')) return original;
   const secText = format.seconds == null ? null : unchanged ? format.seconds : '00';
   const fracText = format.fraction == null ? null : unchanged ? format.fraction : '0'.repeat(format.fraction.length);
   const secs = secText == null ? 0 : parseInt(secText, 10);
