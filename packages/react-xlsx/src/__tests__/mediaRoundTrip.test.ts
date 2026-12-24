@@ -229,6 +229,8 @@ describe('XLSX images, charts and pivots', () => {
     expect(nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$B$3:$B$5', 'Sales!$C$3:$C$5']);
     expect(nodes(await part(zip, 'xl/pivotTables/pivotTable1.xml'), 'location')[0]!.getAttribute('ref')).toBe('E9:F12');
     expect(nodes(await part(zip, 'xl/pivotCache/pivotCacheDefinition1.xml'), 'worksheetSource')[0]!.getAttribute('ref')).toBe('B1:C5');
+    // Its totals are from before.
+    expect((await part(zip, 'xl/pivotCache/pivotCacheDefinition1.xml')).documentElement.getAttribute('refreshOnLoad')).toBe('1');
     doc.undo('Sales');
     doc.undo('Sales');
     const restoredBlob = await doc.toBlob();

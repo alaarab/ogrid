@@ -1,9 +1,10 @@
 /** What an edited document saves: merges, results on other sheets, names in any case, and the kind of file. */
 import { describe, expect, spyOn, test } from 'bun:test';
+import { FormulaError } from '@alaarab/ogrid-core/formula';
 import { readDataValidations, validationSourceResolver, writeDataValidations } from '../dataValidation';
 import { workbookFromGridData } from '../exportToXlsx';
 import { streamWorkbook } from '../streamWorkbook';
-import { readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';
+import { readCsv, readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';
 import { partsOf, patch } from '../workbook/__tests__/helpers';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { shownSheets } from '../XlsxWorkbookGrid';
@@ -166,6 +167,86 @@ test('a formula that comes to empty text keeps that result', () => {
   expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('B1').value).toEqual({ formula: 'IF(A1=1,"","x")', result: '' });
   const exported = workbookFromGridData([{ a: 1, b: '' }], [{ columnId: 'a', name: 'A' }, { columnId: 'b', name: 'B' }], (row, column) => row[column as 'a'], { formulas: [{ col: 1, row: 0, formula: '=IF(A1=1,"","x")' }] });
   expect(exported.worksheets[0]?.getCell('B2').value).toEqual({ formula: 'IF(A2=1,"","x")', result: '' });
+});
+
+describe('formulas the grid cannot work out are left to Excel', () => {
+  const calculatesOnLoad = (workbook: Workbook) => /<calcPr[^>]* fullCalcOnLoad="1"/.test(partsOf(workbook)['xl/workbook.xml'] ?? '');
+  const record = (document: XlsxWorkbookDocument, results: Array<[col: number, row: number, value: unknown]>) =>
+    document.recordFormulaResults('Data', { updatedCells: results.map(([col, row, newValue]) => ({ col, row, oldValue: undefined, newValue })) } as never);
+
+  test('when the file has no result for them', () => {
+    const document = documentOf([['x', { formula: 'CUBEVALUE("x",A1)' }, { formula: 'IFERROR(CUBEVALUE("x",A1),0)' }, { formula: 'B1&"!"' }, { formula: '1+1' }]], undefined, { headerRow: 'none' });
+    document.sheet('Data');
+    record(document, [[1, 0, '#NAME?'], [2, 0, 0], [3, 0, '#NAME?'], [4, 0, 2]]);
+    const saved = document.toWorkbook();
+    expect(saved.getWorksheet('Data')?.getRow(1).values.slice(2)).toEqual([
+      { formula: 'CUBEVALUE("x",A1)' }, { formula: 'IFERROR(CUBEVALUE("x",A1),0)' }, { formula: 'B1&"!"' }, { formula: '1+1', result: 2 },
+    ]);
+    expect(calculatesOnLoad(saved)).toBe(true);
+  });
+
+  test('when they read the row that became the column names', () => {
+    const document = documentOf([[2020, 'Total'], [5, { formula: 'A1+A2' }], [6, { formula: 'A2+A3' }]], undefined, { headerRow: 'header' });
+    document.sheet('Data');
+    record(document, [[1, 0, '#REF!'], [1, 1, 11]]);
+    expect(document.toWorkbook().getWorksheet('Data')?.getColumn(2).values.slice(2)).toEqual([{ formula: 'A1+A2' }, { formula: 'A2+A3', result: 11 }]);
+  });
+
+  test('when they come to an error Excel does not have', () => {
+    const document = documentOf([[{ formula: 'A1', result: 0 }, { formula: 'B2+1', result: 1 }, 0]], undefined, { headerRow: 'none' });
+    document.setCellValues('Data', [{ rowId: 0, columnId: 'C', value: 1 }]);
+    record(document, [[0, 0, new FormulaError('#CIRC!')], [1, 0, new FormulaError('#ERROR!')]]);
+    expect(document.toWorkbook().getWorksheet('Data')?.getRow(1).values.slice(1, 3)).toEqual([{ formula: 'A1' }, { formula: 'B2+1' }]);
+  });
+
+  test('in an export of grid data too, but not when the app has the function', () => {
+    const exported = (...values: unknown[]) => workbookFromGridData(values.map((a) => ({ a })), [{ columnId: 'a', name: 'A' }], (row) => row.a, {
+      formulas: ['=RATING("x")', '=1+2'].map((formula, row) => ({ col: 0, row, formula })),
+    });
+    const [unknown, known] = [exported('#NAME?', 3), exported(5, 3)];
+    expect(unknown.worksheets[0]?.getColumn(1).values.slice(2)).toEqual([{ formula: 'RATING("x")' }, { formula: '1+2', result: 3 }]);
+    expect(known.worksheets[0]?.getColumn(1).values.slice(2)).toEqual([{ formula: 'RATING("x")', result: 5 }, { formula: '1+2', result: 3 }]);
+    expect([calculatesOnLoad(unknown), calculatesOnLoad(known)]).toEqual([true, false]);
+  });
+});
+
+describe('an array formula entered for several cells that has one value', () => {
+  const arrays = () => documentOf([[1, { formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 6 }], [2, 6], [3, 6]], undefined, { headerRow: 'none' });
+  const total = (document: XlsxWorkbookDocument, value: number) =>
+    document.recordFormulaResults('Data', { updatedCells: [{ col: 1, row: 0, oldValue: 6, newValue: value }], spillRanges: [] } as never);
+  const columnB = (document: XlsxWorkbookDocument) => readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getColumn(2).values.slice(1);
+
+  test('has it in each of them', () => {
+    const document = arrays();
+    document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 5 }]);
+    total(document, 10);
+    expect(columnB(document)).toEqual([{ formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 10 }, 10, 10]);
+    document.insertRows('Data', 0, 1);
+    total(document, 10);
+    expect(document.toWorkbook().getWorksheet('Data')?.getCell('B2').value).toMatchObject({ ref: 'B2:B4' });
+  });
+
+  test('makes way when somebody fills in one of them', () => {
+    const document = arrays();
+    document.setCellValues('Data', [{ rowId: 1, columnId: 'B', value: 'mine' }]);
+    total(document, 6);
+    expect(columnB(document)?.slice(0, 2)).toEqual([expect.objectContaining({ ref: 'B1', result: 6 }), 'mine']);
+  });
+});
+
+test('a formula somebody did not finish is saved as text, as Excel cannot open it', () => {
+  const document = documentOf([[1, 2]], undefined, { headerRow: 'none' });
+  document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: '=SUM(B1' }, { rowId: 0, columnId: 'B', value: '=> see below' }]);
+  expect(document.toWorkbook().getWorksheet('Data')?.getRow(1).values.slice(1)).toEqual(['=SUM(B1', '=> see below']);
+  const exported = workbookFromGridData([{ a: '#ERROR!' }], [{ columnId: 'a', name: 'A' }], (row) => row.a, { formulas: [{ col: 0, row: 0, formula: '=1+' }] });
+  expect(exported.worksheets[0]?.getCell('A2').value).toBe('=1+');
+});
+
+test('formulas of a CSV file are formulas in the workbook, also below column names', () => {
+  const document = new XlsxWorkbookDocument(readCsv('name,n,total\nx,3,=B2*2\ny,4,=B3*2'), { headerRow: 'header' });
+  expect(document.sheet('Sheet1')?.rows.map((row) => row.C)).toEqual(['=B1*2', '=B2*2']);
+  document.recordFormulaResults('Sheet1', { updatedCells: [{ col: 2, row: 0, oldValue: undefined, newValue: 6 }, { col: 2, row: 1, oldValue: undefined, newValue: 8 }] } as never);
+  expect(document.toWorkbook().getWorksheet('Sheet1')?.getColumn(3).values.slice(1)).toEqual(['total', { formula: 'B2*2', result: 6 }, { formula: 'B3*2', result: 8 }]);
 });
 
 test('new text in a cell with a link does not lead to the old address', () => {

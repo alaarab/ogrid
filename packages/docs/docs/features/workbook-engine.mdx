@@ -30,7 +30,7 @@ const blob = await saveXlsx(workbook);
 const again = readXlsx(await blob.arrayBuffer());
 ```
 
-By itself the engine is 60 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
+By itself the engine is 61 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
 
 ## Reading
 
@@ -113,7 +113,7 @@ export async function copyLargeOrders(file: Blob, target: WritableStream<Uint8Ar
 
 ## CSV
 
-`readCsv(textOrBytes)` finds out the delimiter and encoding, and turns numbers, dates, `TRUE`/`FALSE` and errors into values. What only looks like a number stays text, for example `007`. `writeCsv(sheet)` writes a sheet. `parseCsv(text)` only splits text into fields.
+`readCsv(textOrBytes)` finds out the delimiter and encoding, and turns numbers, dates, `TRUE`/`FALSE`, errors and formulas into values, as Excel does. What only looks like one stays text, for example `007` or `=> see below`. `writeCsv(sheet)` writes a sheet. `parseCsv(text)` only splits text into fields.
 
 ## Coming from ExcelJS
 
@@ -146,7 +146,7 @@ Measured with 50,000 rows × 10 columns of text, numbers, dates and formulas on 
 | Read all cells | 0.45 s | 1.8 s |
 | Write | 0.85 s | 2.2 s |
 | Memory in use after reading | 305 MB | 800 MB |
-| Size in a browser bundle (compressed) | 60 kB | 218 kB |
+| Size in a browser bundle (compressed) | 61 kB | 218 kB |
 
 ## Related
 

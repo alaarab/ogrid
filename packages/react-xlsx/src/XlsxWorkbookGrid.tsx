@@ -121,17 +121,16 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
   }, [sheetNames, startSheet]);
 
   // A sheet is read when it is first shown, in pieces, so that a large one doesn't hold up the page.
-  const [read, setRead] = useState<{ doc: XlsxWorkbookDocument; sheet: string; error?: string } | null>(null);
-  const result = read?.doc === doc && read?.sheet === active ? read : undefined;
+  const [read, setRead] = useState<{ doc: XlsxWorkbookDocument; sheet: string } | null>(null);
+  const isRead = read?.doc === doc && read?.sheet === active;
   // Before the browser paints, so that a small sheet appears at once.
   useLayoutEffect(() => {
     if (!doc || !active) return;
     const controller = new AbortController();
     const { signal } = controller;
-    doc.loadSheet(active, signal)
-      .then(() => { if (!signal.aborted) setRead({ doc, sheet: active }); })
-      // The other sheets, and what was changed on them, are still there.
-      .catch((reason) => { if (!signal.aborted) setRead({ doc, sheet: active, error: String(reason?.message ?? reason) }); });
+    // The grid says so when the sheet is damaged. The other sheets, and what was changed on them, are still there.
+    const show = () => { if (!signal.aborted) setRead({ doc, sheet: active }); };
+    doc.loadSheet(active, signal).then(show, show);
     return () => controller.abort();
   }, [doc, active]);
 
@@ -155,8 +154,7 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
           ? { role: 'tabpanel', 'aria-labelledby': `${idBase}-tab-${sheetNames.indexOf(active)}` }
           : {})}
       >
-        {result?.error !== undefined ? <div role="alert" style={errorStyle}>Could not read this sheet: {result.error}</div>
-          : !result && !doc.isLoaded(active) ? <div style={loadingStyle}>Loading sheet…</div> : <XlsxGrid
+        {!isRead && !doc.isLoaded(active) ? <div style={loadingStyle}>Loading sheet…</div> : <XlsxGrid
           key={active}
           workbook={workbook}
           document={doc}

@@ -7,17 +7,18 @@
 // sheets the user never opened, header rows) stays as the file has it.
 
 import { UndoRedoStack, triggerBlobDownload, columnLetterToIndex, indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId, type ISpillRange } from '@alaarab/ogrid-core';
-import { createBuiltInFunctions, tokenize, parseRange, type IGridDataAccessor, type IRecalcResult, type StructureAxis } from '@alaarab/ogrid-core/formula';
+import { createBuiltInFunctions, FormulaError, parseRange, tokenize, type IGridDataAccessor, type IRecalcResult, type StructureAxis } from '@alaarab/ogrid-core/formula';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { readSheetNotes, writeSheetNotes } from './cellNotes';
 import { cellInput, formulaResult, gridValue, isFormulaText } from './cellValues';
 import { writeDataValidations } from './dataValidation';
 import { rebaseFormulaRows } from './formulaReferences';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
-import { cellKey, mapSheet, sheetToGridData, type SheetFormula, type SheetGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import { cellKey, mapSheet, sheetToGridData, type SheetGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
-import { contains, encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
+import { contains, encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, parseRanges, type Range } from './workbook/address';
 import { FormulaValue } from './workbook/cells';
+import { isFormula } from './workbook/formulaSyntax';
 import { RangeIndex } from './workbook/rangeIndex';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
@@ -106,12 +107,11 @@ interface MutableSheetState {
 let builtInFunctions: ReadonlyMap<string, unknown> | undefined;
 
 /**
- * Formula text the grid's engine can evaluate. Others (unknown functions,
- * missing sheets, references into a promoted header row) keep the file's
- * cached result in the grid and are exported unchanged.
+ * Formulas of a file that the grid's engine can evaluate. For the others
+ * (unknown functions or names, missing sheets) the grid shows the result the
+ * file has, and export leaves the result to Excel.
  */
-function engineCanEvaluate({ formula, readsHeader }: SheetFormula, sheetNames: ReadonlySet<string>): boolean {
-  if (readsHeader) return false;
+function engineCanEvaluate(formula: string, sheetNames: ReadonlySet<string>): boolean {
   builtInFunctions ??= createBuiltInFunctions();
   try {
     return tokenize(formula.slice(1)).every(({ type, value }) =>
@@ -155,6 +155,13 @@ function spillFrom(ranges: readonly ISpillRange[] | undefined, col: number, row:
 type Box = Range;
 const overlaps = (a: Box, b: Box) => a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
 
+/** The places in a range, row by row. */
+function cellsOf(range: Range | undefined): Array<{ row: number; col: number }> {
+  const places: Array<{ row: number; col: number }> = [];
+  if (range) for (let row = range.top; row <= range.bottom; row++) for (let col = range.left; col <= range.right; col++) places.push({ row, col });
+  return places;
+}
+
 function setOrDelete(map: Map<string, unknown>, key: string, value: unknown): void {
   if (value === undefined) map.delete(key);
   else map.set(key, value);
@@ -178,6 +185,8 @@ export class XlsxWorkbookDocument {
   /** The workbook with rows and columns inserted and deleted. Other edits are in the sheet states until export. */
   private current: Workbook;
   private readonly sheets = new SheetMap<MutableSheetState>();
+  /** What is wrong with sheets that can't be read. */
+  private readonly unreadable = new SheetMap<unknown>();
   private readonly listeners = new Set<() => void>();
   private versionValue = 0;
   private accessors: Record<string, IGridDataAccessor> | null = null;
@@ -228,7 +237,10 @@ export class XlsxWorkbookDocument {
     const worksheet = this.worksheet(name);
     if (!worksheet) return undefined;
     if (!this.sheets.has(name)) {
-      await worksheet.load(signal);
+      await worksheet.load(signal).catch((error) => {
+        if (!signal?.aborted) this.unreadable.set(name, error);
+        throw error;
+      });
       const state = await runInTurns(this.opening(worksheet), signal);
       // Something may have opened it, or changed the workbook, in the meantime.
       if (!this.sheets.has(name) && this.worksheet(name) === worksheet) this.sheets.set(name, state);
@@ -243,8 +255,24 @@ export class XlsxWorkbookDocument {
 
   private state(name: string): MutableSheetState | undefined {
     const worksheet = this.sheets.has(name) ? undefined : this.worksheet(name);
-    if (worksheet) this.sheets.set(name, runThrough(this.opening(worksheet)));
+    if (worksheet) {
+      this.read(worksheet);
+      this.sheets.set(name, runThrough(this.opening(worksheet)));
+    }
     return this.sheets.get(name);
+  }
+
+  /** Read a sheet. When it is damaged, that takes time only once. */
+  private read(worksheet: Worksheet): void {
+    if (worksheet.opened) return;
+    const { name } = worksheet;
+    if (this.unreadable.has(name)) throw this.unreadable.get(name);
+    try {
+      void worksheet.content;
+    } catch (error) {
+      this.unreadable.set(name, error);
+      throw error;
+    }
   }
 
   private *opening(worksheet: Worksheet, mapped?: SheetGridData): Steps<MutableSheetState> {
@@ -264,7 +292,7 @@ export class XlsxWorkbookDocument {
       const columnId = columns[formula.col]?.columnId;
       if (columnId === undefined || !rows[formula.row]) continue;
       const cached = rows[formula.row]?.[columnId];
-      if (cached !== undefined && !engineCanEvaluate(formula, sheetNames)) continue;
+      if (cached !== undefined && (formula.readsHeader || !engineCanEvaluate(formula.formula, sheetNames))) continue;
       if (cached !== undefined) formulaResults.set(cellKey(formula.row, columnId), cached);
       own(formula.row)[columnId] = formula.formula;
     }
@@ -775,7 +803,16 @@ export class XlsxWorkbookDocument {
   }
 
   private sheetAccessor(name: string): IGridDataAccessor {
-    const stored = (col: number, row: number) => this.worksheet(name)?.findCell(row + 1, col + 1)?.stored;
+    const worksheet = () => {
+      const sheet = this.worksheet(name);
+      try {
+        if (sheet) this.read(sheet);
+      } catch {
+        throw new FormulaError('#REF!', `The sheet ${name} is damaged`);
+      }
+      return sheet;
+    };
+    const stored = (col: number, row: number) => worksheet()?.findCell(row + 1, col + 1)?.stored;
     const spillEnd = (end: 'endRow' | 'endCol') => this.sheets.get(name)?.spillRanges.reduce((last, range) => Math.max(last, range[end] + 1), 0) ?? 0;
     return {
       getCellValue: (col, sheetRow) => {
@@ -802,8 +839,8 @@ export class XlsxWorkbookDocument {
         const range = value instanceof FormulaValue && value.array ? parseRange(value.array) : undefined;
         return range ? { anchorCol: range.start.col, anchorRow: range.start.row, endCol: range.end.col, endRow: range.end.row } : undefined;
       },
-      getRowCount: () => Math.max(this.worksheet(name)?.rowCount ?? 0, spillEnd('endRow') + (this.sheets.get(name)?.offset ?? 0)),
-      getColumnCount: () => Math.max(this.worksheet(name)?.columnCount ?? 0, spillEnd('endCol')),
+      getRowCount: () => Math.max(worksheet()?.rowCount ?? 0, spillEnd('endRow') + (this.sheets.get(name)?.offset ?? 0)),
+      getColumnCount: () => Math.max(worksheet()?.columnCount ?? 0, spillEnd('endCol')),
     };
   }
 
@@ -868,7 +905,8 @@ export class XlsxWorkbookDocument {
         }
         // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
         cell.hyperlink = undefined;
-        cell.value = isFormulaText(value) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
+        // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
+        cell.value = isFormulaText(value) && isFormula(value.slice(1)) ? { formula: rebaseFormulaRows(value, offset) } : cellInput(value);
       });
     });
     for (const range of changedMerges(mergesNow, mergesBefore)) {
@@ -884,23 +922,41 @@ export class XlsxWorkbookDocument {
 
   /** Write what formulas came to: everywhere after a change, otherwise only where the file doesn't say. */
   private writeResults(state: MutableSheetState, sheet: Worksheet, changed: boolean): void {
-    const { offset, rows, columns, spillRanges } = state;
+    const { offset, rows, initialRows, columns, spillRanges, source: { initialFormulas } } = state;
     const local = this.formulaDataAccessor(state.name);
+    const sheetNames = new Set(this.sheetNames.filter((name) => !this.unreadable.has(name)));
+    const readHeader = new Set(initialFormulas.filter(({ readsHeader }) => readsHeader).map(({ col, row }) => keyAt(col, row)));
+    const repeated: Cell[] = [];
     for (const [key, result] of state.formulaResults) {
       const { row, col } = placeOf(key);
-      const value = columns[col] ? rows[row]?.[columns[col]?.columnId ?? ''] : undefined;
+      const columnId = columns[col]?.columnId ?? '';
+      const value = rows[row]?.[columnId];
       if (isFormulaText(value)) {
         const cell = sheet.findCell(row + 1 + offset, col + 1);
         if (!(cell?.stored instanceof FormulaValue) || (!changed && cell.stored.result !== null)) continue;
+        // Excel can work out what the grid's engine can't, but it wouldn't if the file said what that came to.
+        // After an edit it always does, and a formula somebody typed can use a function the app added.
+        const isUnsure = value === initialRows[row]?.[columnId] && (cell.stored.result === null || this.unreadable.size > 0);
+        if (isUnsure && (readHeader.has(key) || !engineCanEvaluate(value, sheetNames))) continue;
         cell.result = formulaResult(result);
         const spill = spillFrom(spillRanges, col, row);
         if (spill) this.writeSpill(state, cell, spill);
-        // An array formula that came to one value stays one, but has no claim on other cells any more.
-        else if (cell.stored.array !== undefined) cell.stored = cell.stored.with({ array: cell.address });
+        else if (cell.stored.array !== undefined) {
+          // {=SUM(A1:A9)}, entered for several cells the way it was before arrays spilled, has the same value in each.
+          const others = cell.stored.dynamic ? [] : cellsOf(parseRanges(cell.stored.array)[0]).slice(1);
+          const isKept = others.length > 0 && value === initialRows[row]?.[columnId] && others.every((at) => local.isCellOccupied?.(at.col - 1, at.row - 1 - offset) === false);
+          if (isKept) repeated.push(cell);
+          // Otherwise it stays an array formula, but has no claim on other cells any more.
+          else cell.stored = cell.stored.with({ array: cell.address });
+        }
       } else if (changed && isBlank(value) && (local.isCellOccupied?.(col, row) === false)) {
         const cell = sheet.getCell(row + 1 + offset, col + 1);
         if (!cell.isMerged) cell.value = cellInput(result);
       }
+    }
+    for (const { stored } of repeated) {
+      if (!(stored instanceof FormulaValue) || stored.array === undefined) continue;
+      for (const { row, col } of cellsOf(parseRanges(stored.array)[0]).slice(1)) sheet.getCell(row, col).stored = stored.result;
     }
   }
 

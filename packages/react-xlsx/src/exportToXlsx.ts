@@ -7,6 +7,7 @@ import { cellInput, formulaResult } from './cellValues';
 import { rebaseFormulaRows } from './formulaReferences';
 import { saveXlsx, Workbook } from './workbook';
 import { encodeRange } from './workbook/address';
+import { isFormula } from './workbook/formulaSyntax';
 
 export interface XlsxExportOptions {
   /** Worksheet name. Defaults to 'Sheet1'. */
@@ -42,6 +43,8 @@ export function workbookFromGridData<T>(
     const column = columns[col];
     const item = items[row];
     if (column === undefined || item === undefined) continue;
+    // Excel can't open a file with a formula it can't parse.
+    if (!isFormula(formula.replace(/^=/, ''))) { sheet.getCell(row + 2, col + 1).value = formula; continue; }
     const spill = spillRanges?.find((range) => range.anchorCol === col && range.anchorRow === row);
     // One row down for the header, and one because sheets count from 1.
     const [top, left] = [row + 2, col + 1];

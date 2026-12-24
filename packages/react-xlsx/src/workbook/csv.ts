@@ -2,6 +2,7 @@
 // breaks, and in whatever encoding their Excel saved it.
 
 import { displayText } from './cells';
+import { isFormula } from './formulaSyntax';
 import { runThrough, type Steps } from './steps';
 import { ERROR_CODES, type CellErrorValue, type CellInput, type CellValue } from './types';
 import { Workbook } from './workbook';
@@ -149,6 +150,7 @@ function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
     const isOutOfReach = !Number.isFinite(number) || (number === 0 && digits !== '');
     return /^[+-]?0\d/.test(trimmed) || digits.length > 15 || isOutOfReach ? text : number;
   }
+  if (trimmed.startsWith('=') && isFormula(trimmed.slice(1))) return { formula: trimmed.slice(1) };
   if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
   if (ERROR_CODES.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
   return dateOf(trimmed, order) ?? text;
@@ -208,7 +210,7 @@ export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = 
     const fields: string[] = [];
     row.eachCell((cell, column) => {
       while (fields.length < column - 1) fields.push('');
-      fields.push(write(map ? map(cell.value, column, number) : formatted ? cell.text : plainValue(cell.value)));
+      fields.push(write(map ? map(cell.value, column, number) : (formatted && cell.text) || plainValue(cell.value)));
     });
     lines.push(fields.join(delimiter));
   });
@@ -220,6 +222,8 @@ function plainValue(value: CellValue): unknown {
   if (value instanceof Date) return isoDate(value);
   if ('error' in value) return value.error;
   if ('richText' in value) return displayText(value, undefined);
+  // Better the formula than nothing where the result isn't known.
+  if ('formula' in value && (value.result ?? null) === null) return `=${value.formula}`;
   return 'result' in value ? plainValue(value.result as CellValue) : null;
 }
 

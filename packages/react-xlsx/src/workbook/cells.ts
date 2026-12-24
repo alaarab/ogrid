@@ -213,7 +213,10 @@ export class Cell {
     return this.worksheet.content.notes.get(this);
   }
   set note(note: string | Partial<CellNote> | undefined) {
-    this.worksheet.content.notes.set(this, note);
+    const { notes, threads } = this.worksheet.content;
+    // Excel would go on showing the conversation, to which the old note was only a stand-in.
+    if (threads.delete(this)) notes.set(this, undefined);
+    notes.set(this, note);
   }
 
   /** Names given to exactly this cell or a range that covers it. */

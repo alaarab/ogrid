@@ -20,14 +20,18 @@ export function cellInput(value: unknown): CellInput {
   if (typeof value === 'boolean' || value instanceof Date) return value;
   // The formula engine's errors.
   const { type } = value as { type?: unknown };
-  return typeof type === 'string' && type.startsWith('#') ? { error: type } as CellErrorValue : String(value);
+  return typeof type === 'string' && ERROR_CODES.has(type) ? { error: type } as CellErrorValue : String(value);
 }
 
-/** The same for what a formula came to, which can be empty text; undefined when it isn't known. */
+/** What the grid's engine says when it can't work something out. Excel may know the name, and doesn't have the other two. */
+const NO_RESULT = new Set(['#NAME?', '#CIRC!', '#ERROR!']);
+
+/** The same for what a formula came to, which can be empty text. Undefined when it isn't known; then Excel works it out. */
 export function formulaResult(value: unknown): FormulaResult | undefined {
   if (value === '') return '';
-  const input = cellInput(value);
+  const input = NO_RESULT.has(String(value)) ? null : cellInput(value);
   return input === null ? undefined : input as FormulaResult;
 }
 
+/** Text the grid takes for a formula, which can turn out not to be one. */
 export const isFormulaText = (value: unknown): value is string => typeof value === 'string' && value.length > 1 && value.startsWith('=');

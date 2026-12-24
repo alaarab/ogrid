@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';
 import { patch } from '../workbook/__tests__/helpers';
-import type { XlsxWorkbookDocument } from '../xlsxDocument';
+import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { XlsxGrid } from '../XlsxGrid';
 import { mount } from '../index';
@@ -243,6 +243,25 @@ describe('a workbook with a damaged sheet', () => {
     const saved = readXlsx(await (await doc!.toBlob()).arrayBuffer());
     expect(saved.getWorksheet('Orders')!.getCell('B2').value).toBe(77);
     expect(() => saved.getWorksheet('Summary')!.getCell('A1')).toThrow();
+  });
+
+  test('says so in a grid of its own too', () => {
+    render(<XlsxGrid workbook={readXlsx(damaged())} sheetName="Summary" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read this sheet');
+  });
+
+  test('formulas that read it keep their results, and rows can still go', () => {
+    const doc = new XlsxWorkbookDocument(readXlsx(damaged()));
+    const read = spyOn(doc.workbook.source!, 'read');
+    const { Summary } = doc.sheetAccessors();
+    for (let i = 0; i < 3; i++) expect(() => Summary!.getRowCount()).toThrow(expect.objectContaining({ type: '#REF!' }));
+    expect(read).toHaveBeenCalledTimes(1);
+    doc.setCellValues('Orders', [{ rowId: 0, columnId: 'B', value: 77 }]);
+    doc.recordFormulaResults('Orders', { updatedCells: [{ col: 1, row: 2, oldValue: 6, newValue: '#REF!' }] } as never);
+    expect(doc.toWorkbook().getWorksheet('Orders')!.getCell('B4').value).toEqual({ formula: 'Summary!B2*3', result: 6 });
+    doc.deleteRows('Orders', 0);
+    const saved = readXlsx(writeXlsx(doc.toWorkbook()));
+    expect(saved.getWorksheet('Orders')!.getCell('B3').formula).toBe('Summary!B2*3');
   });
 });
 

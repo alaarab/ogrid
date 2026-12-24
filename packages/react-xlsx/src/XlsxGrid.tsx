@@ -105,8 +105,8 @@ const DATE_TEXT_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2
 
 /** `2024-01-10`, `2024-01-10 14:30` or `14:30` as a UTC Date; undefined for anything else, or a day that doesn't exist. */
 function parseDateText(text: string): Date | undefined {
-  // A time of day is stored on day 0, as Excel does.
-  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-30 ${text}` : text);
+  // A time of day goes on day 0, which is where times in a file are too.
+  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-31 ${text}` : text);
   if (!match) return undefined;
   const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, Number((match[7] ?? '').padEnd(3, '0'))));
@@ -125,6 +125,15 @@ function coerceTyped(v: unknown, cell: { numFmt?: string; holdsDates: boolean })
     if (date) return date;
   }
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) ? Number(t) : v;
+}
+
+/** What the document has on a sheet, or what is wrong with a damaged one. */
+function openSheet(doc: XlsxWorkbookDocument, name: string): { state?: XlsxSheetState | undefined; error?: string } {
+  try {
+    return { state: doc.sheet(name) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** Display-layer columns: numFmt formatting + cell styles, read live from the sheet state. */
@@ -219,7 +228,7 @@ export function XlsxGrid({
   );
   const doc = (documentProp ?? ownDocument) as XlsxWorkbookDocument;
   useSyncExternalStore(doc.subscribe, doc.getVersion, doc.getVersion);
-  const state = doc.sheet(sheetName);
+  const { state, error } = openSheet(doc, sheetName);
   const onTruncatedRef = useRef(onTruncated);
   onTruncatedRef.current = onTruncated;
   const sourceForNotice = state?.source;
@@ -240,7 +249,7 @@ export function XlsxGrid({
     }, palette),
     [doc, sheetName, sheetSource, palette],
   );
-  const worksheet = doc.worksheet(sheetName);
+  const worksheet = state && doc.worksheet(sheetName);
   const sheets = useMemo(() => doc.sheetAccessors(), [doc]);
   const validationResolver = useMemo(() => {
     const sheet = worksheet;
@@ -307,6 +316,9 @@ export function XlsxGrid({
     [],
   );
 
+  if (error !== undefined) {
+    return <div role="alert" style={{ margin: 'auto', padding: 40, textAlign: 'center', color: 'var(--red, #dc2626)' }}>Could not read this sheet: {error}</div>;
+  }
   if (!state) {
     return <div style={{ padding: 16, opacity: 0.7 }}>Sheet not found: {sheetName}</div>;
   }

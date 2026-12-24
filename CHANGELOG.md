@@ -12,7 +12,7 @@ These come from the new Excel engine in `@alaarab/ogrid-react-xlsx`. `XlsxWorkbo
 - `xlsxBlobFromWorkbook` is now `saveXlsx`. `XlsxWorkbookDocument.toWorkbook()` is no longer async.
 - `streamOptions` with `workerFactory`, `chunkSize` and `maxSharedStringsBytes` is gone, and so is `xlsxWorker.js` in the browser bundle: reading a file needs no worker. `streamWorkbook` calls `onChunk({ sheet, rows })`.
 - `sheetToGridData` gives validation rules as `dataValidations` only. `formatting.listValidations` and the dropdown editors it put on columns are gone. `parseTruncated` is gone too, because the full size is always known.
-- Numbers, dates, `TRUE`/`FALSE` and errors in CSV and TSV files become values instead of text.
+- Numbers, dates, `TRUE`/`FALSE` and errors in CSV and TSV files become values instead of text, and text such as `=> see below` is no longer taken for a formula when it is saved.
 - Hidden sheets have no tab.
 
 ### Added
@@ -26,7 +26,7 @@ These come from the new Excel engine in `@alaarab/ogrid-react-xlsx`. `XlsxWorkbo
 
 ### Changed
 
-- **Excel files open and save faster, with less memory** (`@alaarab/ogrid-react-xlsx`): ExcelJS is replaced by our own engine. A workbook of 100,000 × 50 numbers opens in 2.8 s instead of 12.8 s, the longest freeze while loading goes from 5 s to 0.3 s, and memory from 1.9 GB to 0.9 GB. The package is 324 kB instead of 516 kB with all dependencies (minified and compressed), and installs `fflate` instead of ExcelJS, JSZip and saxes with everything they need.
+- **Excel files open and save faster, with less memory** (`@alaarab/ogrid-react-xlsx`): ExcelJS is replaced by our own engine. A workbook of 100,000 × 50 numbers opens in 2.8 s instead of 12.8 s, the longest freeze while loading goes from 5 s to 0.3 s, and memory from 1.9 GB to 0.9 GB. The package is 327 kB instead of 516 kB with all dependencies (minified and compressed), and installs `fflate` instead of ExcelJS, JSZip and saxes with everything they need.
 - **Inserting and deleting rows and columns moves everything** (`@alaarab/ogrid-react-xlsx`): images, charts and their data ranges, pivot tables and their sources, tables, filters, print areas and sparklines now follow, as in Excel. They used to stay where they were. A name whose cells are all deleted becomes `#REF!` instead of disappearing.
 - **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 73 kB in Radix and from 229 kB to 125 kB in Fluent (minified and compressed, with all dependencies).
 - **Running totals recalculate faster**: 4,000 rows of `=SUM($A$1:A2)`-style formulas take about 1.1 s instead of 5.7 s.

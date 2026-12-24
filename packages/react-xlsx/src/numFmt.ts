@@ -18,6 +18,7 @@ export interface FormattedValue {
 
 const DAY_MS = 86_400_000;
 const EXCEL_EPOCH = Date.UTC(1899, 11, 30);
+const FIRST_DAY = Date.UTC(1900, 0, 1);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const NAMED_COLORS: Record<string, string> = {
@@ -38,6 +39,8 @@ const DATE_1904 = 1462;
 /** Date → Excel serial day number (UTC calendar), in the 1900 date system unless told otherwise. */
 export function dateToSerial(date: Date, date1904 = false): number {
   const serial = (date.getTime() - EXCEL_EPOCH) / DAY_MS;
+  // A time without a day. Programs put it on one of the last two days of 1899, which Excel doesn't have.
+  if (serial >= 0 && date.getTime() < FIRST_DAY) return serial % 1;
   if (date1904) return serial - DATE_1904;
   // Excel's fictional 1900-02-29 sits at serial 60; earlier dates shift by one.
   return serial < 61 ? serial - 1 : serial;

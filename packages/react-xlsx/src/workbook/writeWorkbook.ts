@@ -96,7 +96,7 @@ export class WorkbookOutput {
     this.source = source;
     if (source) openStaleSheets(workbook, source);
 
-    const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited);
+    const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited) || workbook.moves.some((move) => move.kind === 'shift');
     const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
     this.builder = new PackageBuilder(source, (part, type, owner) => {
       const refresh = edited && /pivotCacheDefinition\+xml$/i.test(type);
@@ -208,7 +208,12 @@ function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
   for (const sheet of workbook.worksheets) {
     if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
     const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => move.sheet));
-    if (mentionsSheet(source.text(sheet.part as string) ?? '', names)) void sheet.content;
+    if (!mentionsSheet(source.text(sheet.part as string) ?? '', names)) continue;
+    try {
+      void sheet.content;
+    } catch {
+      // A damaged sheet is copied as it is, so that work on the others can be saved.
+    }
   }
 }
 
