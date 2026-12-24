@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import styles from './ColumnHeaderFilter.module.scss';
 
 export interface TextFilterPopoverProps {
@@ -23,7 +24,7 @@ export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !isImeKeyEvent(e)) {
             e.preventDefault();
             onApply();
           }

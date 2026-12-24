@@ -17,7 +17,7 @@ import styles from './ColumnHeaderFilter.module.scss';
 
 export type { IColumnHeaderFilterProps };
 
-export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = React.memo((props) => {
+export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ React.memo((props) => {
   const {
     columnName,
     filterType,

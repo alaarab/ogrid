@@ -9,6 +9,7 @@
  */
 
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ISheetDef } from '@alaarab/ogrid-core';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
@@ -316,6 +317,7 @@ export function SheetTabs({
                 onBlur={() => finishRename(true)}
                 onKeyDown={(e) => {
                   e.stopPropagation();
+                  if (isImeKeyEvent(e)) return;
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     finishRename(true);

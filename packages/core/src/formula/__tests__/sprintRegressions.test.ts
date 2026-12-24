@@ -336,3 +336,25 @@ describe('T4 resource bounds', () => {
     error(calc('=SUBSTITUTE(A1,"a",REPT("b",32767))'), '#VALUE!');
   });
 });
+
+describe('"<>" criteria', () => {
+  const { calc } = grid([['apple', 1], [null, 2], ['pear', 3], [5, 4], ['', 5], [true, 6]]);
+  it('match blanks and cells of another type, as in Excel', () => {
+    expect(calc('=COUNTIF(A1:A6,"<>apple")')).toBe(5);
+    expect(calc('=COUNTIF(A1:A6,"<>5")')).toBe(5);
+    expect(calc('=COUNTIF(A1:A6,"<>TRUE")')).toBe(5);
+    expect(calc('=SUMIF(A1:A6,"<>apple",B1:B6)')).toBe(20);
+    expect(calc('=SUMIFS(B1:B6,A1:A6,"<>5")')).toBe(17);
+    expect(calc('=AVERAGEIF(A1:A6,"<>apple",B1:B6)')).toBe(4);
+    expect(calc('=MAXIFS(B1:B6,A1:A6,"<>TRUE")')).toBe(5);
+  });
+  it('count the blank cells of a range that runs past the data', () => {
+    expect(calc('=COUNTIF(A1:A10,"<>apple")')).toBe(9);
+    expect(calc('=COUNTIFS(A1:A10,"<>5",A1:A10,"<>apple")')).toBe(8);
+  });
+  it('leave the other operators alone', () => {
+    expect(calc('=COUNTIF(A1:A6,"<>")')).toBe(4);
+    expect(calc('=COUNTIF(A1:A6,"=5")')).toBe(1);
+    expect(calc('=COUNTIF(A1:A6,"<10")')).toBe(1);
+  });
+});

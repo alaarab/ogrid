@@ -227,6 +227,20 @@ describe('export after edits', () => {
     expect(out.getCell('C3').formula).toBe('A3+B3');
   });
 
+  test('detached shared formulas keep text and sheet names that look like references', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Calc');
+    wb.addWorksheet('FY2024 Budget');
+    ws.addRows([[1], [2], [3]]);
+    ws.getCell('C1').value = { formula: 'IF(A1>0,"Q1 2024",\'FY2024 Budget\'!A1)', result: 'Q1 2024', shareType: 'shared', ref: 'C1:C3' };
+    for (const row of [2, 3]) ws.getCell(`C${row}`).value = { sharedFormula: 'C1', result: 'Q1 2024' };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    doc.setCellValues('Calc', [{ rowId: 0, columnId: 'C', value: 100 }]);
+    const out = (await exported(doc)).getWorksheet('Calc') as ExcelJS.Worksheet;
+    expect(out.getCell('C2').formula).toBe('IF(A2>0,"Q1 2024",\'FY2024 Budget\'!A2)');
+    expect(out.getCell('C3').formula).toBe('IF(A3>0,"Q1 2024",\'FY2024 Budget\'!A3)');
+  });
+
   test('a header-row merge and partial list validation round-trip without being mapped', async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('S');

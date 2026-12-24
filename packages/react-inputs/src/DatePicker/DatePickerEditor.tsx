@@ -13,6 +13,7 @@
  * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import { getCalendarGrid, formatDate, parseDate, DAY_NAMES, MONTH_NAMES } from './calendar-utils';
 import { useCalendarKeyboard } from '../shared/useCalendarKeyboard';
@@ -126,7 +127,8 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
   const initial = React.useMemo(() => {
     if (value == null || value === '') return null;
     if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      return { year: value.getFullYear(), month: value.getMonth(), date: value.getDate() };
+      // A Date cell holds a UTC calendar day, the same day the grid displays.
+      return { year: value.getUTCFullYear(), month: value.getUTCMonth(), date: value.getUTCDate() };
     }
     return parseDate(String(value));
   }, [value]);
@@ -184,7 +186,7 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
       // Only commit parseable text; refuse raw garbage such as "2024-02-30".

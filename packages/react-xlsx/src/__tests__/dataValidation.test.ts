@@ -262,3 +262,45 @@ describe('validation review regressions', () => {
     expect(data.dataValidations).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'list', columnIds: ['F'], rows: { start: 0, end: 2 }, values: ['Open', 'Closed'] })]));
   });
 });
+
+describe('files written by Excel', () => {
+  /** A one-rule sheet whose XML is rewritten the way Excel saves it. */
+  async function excelFile(edit: (xml: string) => string): Promise<ExcelJS.Workbook> {
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
+    ws.addRows([['Status'], ['Open']]);
+    ws.getCell('A2').dataValidation = { type: 'list', formulae: ['"Open,Closed"'] };
+    const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer()), part = zip.file('xl/worksheets/sheet1.xml')!;
+    const before = await part.async('string'), after = edit(before);
+    expect(after).not.toBe(before);
+    zip.file('xl/worksheets/sheet1.xml', after);
+    return workbookFromBlob(new Blob([new Uint8Array(await zip.generateAsync({ type: 'uint8array' }))]));
+  }
+  const REVISION = 'xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"';
+
+  it('rules carrying xr:uid export as a file that opens again', async () => {
+    const input = await excelFile((xml) => xml
+      .replace('<worksheet ', `<worksheet ${REVISION} `)
+      .replace('<dataValidation type="list"', '<dataValidation xr:uid="{7B1C5C0E-0000-4000-8000-000000000001}" type="list"'));
+    const out = await saved(new XlsxWorkbookDocument(input));
+    expect(out.xml).not.toContain('xr:uid');
+    expect(out.workbook.getWorksheet('Data')!.getCell('A2').dataValidation).toMatchObject({ type: 'list', formulae: ['"Open,Closed"'] });
+  });
+
+  it('opens a sheet that declares the same namespace prefix twice', async () => {
+    const input = await excelFile((xml) => xml
+      .replace('<worksheet ', `<worksheet ${REVISION} `)
+      .replace('<dataValidation type="list"', `<dataValidation ${REVISION} type="list"`));
+    expect(new XlsxWorkbookDocument(input).sheet('Data')!.dataValidations[0]).toMatchObject({ type: 'list', values: ['Open', 'Closed'] });
+  });
+
+  it('one rule over many rows stays one rule', async () => {
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
+    ws.addRows(Array.from({ length: 25 }, (_, i) => [i, i]));
+    for (let row = 2; row <= 25; row++) {
+      for (const column of ['A', 'B']) ws.getCell(`${column}${row}`).dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0], allowBlank: true };
+    }
+    const out = await saved(new XlsxWorkbookDocument(await reload(wb)));
+    expect(out.xml.match(/sqref="[^"]*"/g)?.filter((ref) => /A2|B2/.test(ref))).toEqual(['sqref="A2:B25"']);
+    expect(out.workbook.getWorksheet('Data')!.getCell('B25').dataValidation).toMatchObject({ type: 'whole', operator: 'greaterThan' });
+  });
+});

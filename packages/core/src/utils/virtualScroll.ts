@@ -50,6 +50,9 @@ export function computeVisibleColumnRange(
     }
   }
 
+  // Scrolled past these columns (pinned ones cover the rest of the viewport, or a
+  // width is an estimate): keep the last one, since an empty range renders them all.
+  rawStart = Math.min(rawStart, columnWidths.length - 1);
   if (rawStart > rawEnd) {
     return { startIndex: 0, endIndex: -1, leftOffset: 0, rightOffset: 0 };
   }

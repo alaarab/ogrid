@@ -176,19 +176,18 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
     };
   }, [visibleCols, columnRange, pinnedColumns]);
 
-  // Build global column index map: maps local index in partitioned array to global index in visibleCols
-  const { rowCols, globalColIndexMap, leftSpacerWidth, rightSpacerWidth } = React.useMemo(() => {
-    if (!partition) {
-      return { rowCols: visibleCols, globalColIndexMap: undefined, leftSpacerWidth: undefined, rightSpacerWidth: undefined };
-    }
-    const combined: IColumnDef<T>[] = [...partition.pinnedLeft, ...partition.virtualizedUnpinned, ...partition.pinnedRight];
-    const idxMap = combined.map(col => visibleCols.indexOf(col));
-    return {
-      rowCols: combined,
-      globalColIndexMap: idxMap,
-      leftSpacerWidth: partition.leftSpacerWidth,
-      rightSpacerWidth: partition.rightSpacerWidth,
-    };
+  // The columns a row renders, in header order, and each one's index in visibleCols.
+  // GridRow fills the skipped columns with spanning cells, so the rest stay under their headers.
+  const { rowCols, globalColIndexMap } = React.useMemo(() => {
+    if (!partition) return { rowCols: visibleCols, globalColIndexMap: undefined };
+    const rendered = new Set<IColumnDef<T>>([...partition.pinnedLeft, ...partition.virtualizedUnpinned, ...partition.pinnedRight]);
+    const idxMap: number[] = [];
+    const cols = visibleCols.filter((col, i) => {
+      if (!rendered.has(col)) return false;
+      idxMap.push(i);
+      return true;
+    });
+    return { rowCols: cols, globalColIndexMap: idxMap };
   }, [partition, visibleCols]);
 
   const mergePlans = React.useMemo(
@@ -251,9 +250,8 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
         mergeStateKey={mergePlan ? mergeStateKey : undefined}
         frozen={rowIndex < frozenCount ? (rowIndex === frozenCount - 1 ? 'last' : 'inner') : undefined}
         registerTabStop={registerTabStop}
-        leftSpacerWidth={leftSpacerWidth}
-        rightSpacerWidth={rightSpacerWidth}
         globalColIndexMap={globalColIndexMap}
+        columnCount={visibleCols.length}
         rowNumWidth={rowNumWidth}
         customRowHeight={getRowHeight?.(rowIdStr)}
         measureRowRef={virtualScrollEnabled ? measureRowRef : undefined}
@@ -276,9 +274,7 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
   const placeholderColSpan =
     (hasCheckboxCol ? 1 : 0) +
     (hasRowNumbersCol ? 1 : 0) +
-    rowCols.length +
-    (leftSpacerWidth ? 1 : 0) +
-    (rightSpacerWidth ? 1 : 0);
+    visibleCols.length;
 
   // Windowed (lazy) data source: render the visible index range, reading each
   // row from the cache. Not-yet-loaded rows render a placeholder of identical

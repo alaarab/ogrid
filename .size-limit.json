@@ -12,7 +12,7 @@
   {
     "name": "react",
     "path": "packages/react/dist/esm/index.js",
-    "limit": "155.5 kB",
+    "limit": "155.7 kB",
     "ignore": [
       "@alaarab/ogrid-core/formula/assist"
     ]
@@ -27,6 +27,12 @@
     ]
   },
   {
+    "name": "react-radix (PaginationControls only)",
+    "path": "packages/react-radix/dist/esm/index.js",
+    "import": "{ PaginationControls }",
+    "limit": "66.5 kB"
+  },
+  {
     "name": "react-fluent",
     "path": "packages/react-fluent/dist/esm/index.js",
     "limit": "233.1 kB",
@@ -36,9 +42,15 @@
     ]
   },
   {
+    "name": "react-fluent (PaginationControls only)",
+    "path": "packages/react-fluent/dist/esm/index.js",
+    "import": "{ PaginationControls }",
+    "limit": "119.5 kB"
+  },
+  {
     "name": "react-xlsx",
     "path": "packages/react-xlsx/dist/esm/index.js",
-    "limit": "515.5 kB",
+    "limit": "515.7 kB",
     "ignore": [
       "@alaarab/ogrid-core/formula/assist",
       "./streamingReader.js",

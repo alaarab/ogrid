@@ -436,15 +436,42 @@ describe('DatePickerEditor', () => {
 
   describe('I20 - accepts Date instances', () => {
     it('renders the month of a Date value instead of falling back to today', () => {
-      renderEditor({ value: new Date(2023, 8, 25) });
+      renderEditor({ value: new Date(Date.UTC(2023, 8, 25)) });
       expect(screen.getByText('September 2023')).toBeInTheDocument();
     });
 
     it('shows the Date value in the input', () => {
-      renderEditor({ value: new Date(2024, 0, 5) });
+      renderEditor({ value: new Date(Date.UTC(2024, 0, 5)) });
       const input = screen.getByPlaceholderText('YYYY-MM-DD') as HTMLInputElement;
       expect(input.value).toBe('2024-01-05');
     });
+  });
+
+  describe('Date values are UTC calendar days', () => {
+    const originalTimeZone = process.env.TZ;
+    afterEach(() => {
+      if (originalTimeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTimeZone;
+    });
+
+    for (const timeZone of ['America/New_York', 'Pacific/Auckland']) {
+      it(`shows and commits the day the grid displays in ${timeZone}`, () => {
+        process.env.TZ = timeZone;
+        expect(new Date(2024, 0, 15).getTimezoneOffset()).not.toBe(0);
+        const { props } = renderEditor({ value: new Date('2024-01-15T00:00:00Z') });
+        const input = screen.getByPlaceholderText('YYYY-MM-DD') as HTMLInputElement;
+        expect(input.value).toBe('2024-01-15');
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(props.onValueChange).toHaveBeenLastCalledWith('2024-01-15');
+        expect(props.onCommit).toHaveBeenCalledTimes(1);
+      });
+    }
+  });
+
+  it('leaves the Enter that accepts an IME candidate to the input', () => {
+    const { props } = renderEditor({ value: '2024-03-15' });
+    fireEvent.keyDown(screen.getByPlaceholderText('YYYY-MM-DD'), { key: 'Enter', keyCode: 229, isComposing: true });
+    expect(props.onCommit).not.toHaveBeenCalled();
   });
 
   describe('I04 - calendar days are keyboard operable', () => {

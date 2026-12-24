@@ -14,6 +14,7 @@
  * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { nextGridIndex } from '../shared/keyboard-nav';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import {
@@ -166,7 +167,7 @@ export function ColorPickerEditor<T>(props: ICellEditorProps<T>): React.ReactEle
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
       // Commit only a complete 3-, 6- or 8-digit hex; refuse anything else.

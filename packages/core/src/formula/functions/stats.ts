@@ -33,9 +33,10 @@ function matchesCriteria(cellValue: unknown, criteria: ParsedCriteria, context: 
   if (cellValue instanceof Date) cellValue = toNumber(cellValue);
   const blank = cellValue === null || cellValue === undefined || cellValue === '';
   if (value === '') return op === '=' ? blank : op === '<>' ? !blank : false;
-  if (blank) return false;
-  if (typeof value === 'number' && typeof cellValue !== 'number') return false;
-  if (typeof value === 'boolean' && typeof cellValue !== 'boolean') return false;
+  // A blank, or a cell of another type, is not equal to the value, so "<>" matches it.
+  if (blank) return op === '<>';
+  if (typeof value === 'number' && typeof cellValue !== 'number') return op === '<>';
+  if (typeof value === 'boolean' && typeof cellValue !== 'boolean') return op === '<>';
   if (criteria.match) {
     const match = typeof cellValue === 'string' && criteria.match(cellValue, false, context.consumeWork) >= 0;
     return op === '=' ? match : !match;

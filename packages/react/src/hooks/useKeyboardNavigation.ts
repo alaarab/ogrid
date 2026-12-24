@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import {
   getSelectAllRange, isColumnEditable, expandRangeToMerges, isCoveredCell, rangesEqual, isSingleMergeRange,
   computeRangeCycleStep, formatDateForDisplay, DEFAULT_DATE_FORMAT,
+  isImeKeyEvent,
 } from '@alaarab/ogrid-core';
 import type { IMergeLayout, RangeCycleDirection } from '@alaarab/ogrid-core';
 import { getCellValue, computeTabNavigation, computeArrowNavigation, applyCellDeletion, getScrollTopForRow, getOppositeCorner, booleanParser, parseValue } from '../utils';
@@ -139,8 +140,7 @@ function getKeyTargetKind(e: Pick<React.SyntheticEvent, 'target' | 'currentTarge
  * Space is left to its own bindings (row toggle, boolean toggle).
  */
 function getTypedKey(e: React.KeyboardEvent): { text: string } | 'ime' | null {
-  const native = e.nativeEvent as KeyboardEvent | undefined;
-  if (native?.isComposing || e.key === 'Process' || e.keyCode === 229) return 'ime';
+  if (isImeKeyEvent(e)) return 'ime';
   const altGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
   if ((e.ctrlKey || e.metaKey || e.altKey) && !altGraph) return null;
   if (e.key === ' ' || e.key === 'Dead') return null;

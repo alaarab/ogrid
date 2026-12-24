@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { createPortal } from 'react-dom';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import type { UseCellNotesResult } from '../hooks/useCellNotes';
@@ -77,6 +78,7 @@ function NoteEditor({
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          if (isImeKeyEvent(e)) return;
           if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();

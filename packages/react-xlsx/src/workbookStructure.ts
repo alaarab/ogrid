@@ -116,12 +116,18 @@ export function validationRanges(model: SheetModel['dataValidations']): Array<[s
     if (!origin || (origin.col === col && origin.row === row)) return rule;
     return { ...rule, _ogridOrigin: { col, row }, formulae: rule.formulae?.map((f: unknown) => typeof f === 'string' && !f.startsWith('"') ? adjustFormulaReferences(f, col - origin.col, row - origin.row, true) : f) } as AnchoredValidation;
   };
-  for (const address of Object.keys(model).sort()) {
+  // Column by column, top to bottom: as text, A10 sorts before A2 and splits A2:A20 into two rules.
+  const cells = Object.keys(model).map((address) => ({ address, at: parseCellRef(address) }));
+  cells.sort((a, b) => (a.at && b.at ? a.at.col - b.at.col || a.at.row - b.at.row : a.address < b.address ? -1 : 1));
+  for (const { address } of cells) {
     if (marked.has(address)) continue;
     const rule = model[address] as ExcelJS.DataValidation;
     const start = parseCellRef(address);
     if (!start) { ranges.push([address, rule]); continue; }
-    const same = (col: number, row: number) => signatures.get(`${indexToColumnLetter(col)}${row + 1}`) === signatures.get(address);
+    const same = (col: number, row: number) => {
+      const other = `${indexToColumnLetter(col)}${row + 1}`;
+      return !marked.has(other) && signatures.get(other) === rule;
+    };
     let bottom = start.row;
     while (same(start.col, bottom + 1)) bottom++;
     let right = start.col;

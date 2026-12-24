@@ -97,6 +97,19 @@ export function createRowMemoTests(DataGridTable: React.ComponentType<IOGridData
       expect(Object.keys(renders).sort()).toEqual(['1', '4']);
     });
 
+    it('toggling a row checkbox repaints only that row, with the selection held by the host', () => {
+      function Host() {
+        const [selected, setSelected] = React.useState<Set<string | number>>(new Set());
+        return element({ rowSelection: 'multiple', selectedRows: selected, onSelectionChange: (e) => setSelected(new Set(e.selectedRowIds)) });
+      }
+      const { container } = render(<Host />);
+      const boxes = container.querySelectorAll('tbody [role="checkbox"], tbody input[type="checkbox"]');
+      expect(boxes.length).toBe(rows.length);
+      resetRenders();
+      fireEvent.click(boxes[2] as HTMLElement);
+      expect(Object.keys(renders)).toEqual(['3']);
+    });
+
     it('moving focus with the keyboard repaints only the rows the roving tab stop leaves and enters', () => {
       const { container } = render(element());
       const td = (r: number) => getCell(container, r, 0).closest('td') as HTMLElement;
