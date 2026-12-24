@@ -34,8 +34,8 @@ test('the column chooser works from the keyboard', async ({ page }) => {
 test('the column chooser opens at its button and closes on a click outside', async ({ page }) => {
   await page.goto('/');
   await waitForGrid(page);
-  // Not by role: while the Fluent dialog is open, the page behind it is hidden from assistive tech.
-  const button = page.locator('button', { hasText: /column visibility/i });
+  // While the Fluent dialog is open, the page behind it is hidden from assistive tech.
+  const button = page.getByRole('button', { name: /column visibility/i, includeHidden: true });
   await button.click();
   const dialog = page.getByRole('dialog').filter({ hasText: /select all/i });
   await expect(dialog).toBeVisible();
