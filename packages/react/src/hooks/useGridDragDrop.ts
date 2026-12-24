@@ -50,6 +50,9 @@ export interface UseGridDragDropParams<T> {
   selectedRowIds: Set<RowId>;
   /** Active cell row, the fallback target for the keyboard reorder when no rows are selected. */
   activeCell?: { rowIndex: number; columnIndex: number } | null;
+  /** Moves the active cell with its row when the keyboard reorders it. */
+  setActiveCell?: (cell: { rowIndex: number; columnIndex: number } | null) => void;
+  setSelectionRange?: (range: ISelectionRange | null) => void;
   /** Apply a range move through the grid's edit path. */
   moveRangeTo?: (targetRow: number, targetCol: number, copy: boolean) => void;
   /** Opt-in: accept external drops on cells. */
@@ -134,6 +137,31 @@ function cellFromEvent(
   return dataCellAt(wrapper, e.clientX, e.clientY, colOffset);
 }
 
+/**
+ * Reads whether the host itself moved rows since the last read: rows present
+ * before and after are now in another order. Edits, inserts and removals don't
+ * count. A dropped order is kept until then, so it works both for hosts that
+ * apply `onRowOrderChange` and for hosts that only record it.
+ */
+export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => RowId, enabled = true): () => boolean {
+  const previousRef = useRef<Map<RowId, number> | null>(null);
+  return useCallback(() => {
+    if (!enabled) return false;
+    const previous = previousRef.current;
+    const next = new Map(rows.map((row, i) => [getRowId(row), i]));
+    previousRef.current = next;
+    if (!previous) return false;
+    let last = -1;
+    for (const id of next.keys()) {
+      const position = previous.get(id);
+      if (position === undefined) continue;
+      if (position < last) return true;
+      last = position;
+    }
+    return false;
+  }, [rows, getRowId, enabled]);
+}
+
 const DROP_TARGET_ATTR = 'data-ogrid-drop-target';
 
 /**
@@ -146,7 +174,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   const {
     items, getRowId, visibleCols, colOffset, wrapperRef, containerRef,
     rowDragging, onRowOrderChange, sorted,
-    rangeMove, selectionRange, selectedRowIds, activeCell, moveRangeTo,
+    rangeMove, selectionRange, selectedRowIds, activeCell, setActiveCell, setSelectionRange, moveRangeTo,
     cellDrop, onCellDrop, dropTextAt, recordAction,
   } = params;
 
@@ -163,13 +191,15 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   const orderedItemsRef = useLatestRef(orderedItems);
   const itemsRef = useLatestRef(items);
   const onRowOrderChangeRef = useLatestRef(onRowOrderChange);
+  const hostReordered = useHostReordered(items, getRowId);
   useEffect(() => {
+    const dropOrder = hostReordered();
     setOrderOverride((previous) => {
-      if (!previous) return previous;
+      if (!previous || dropOrder) return null;
       const ids = applyRowOrder(items, previous, getRowId).map(getRowId);
       return ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
     });
-  }, [items, getRowId]);
+  }, [items, getRowId, hostReordered]);
 
   // ── Drag state ──────────────────────────────────────────────────────────
   const [isDraggingRow, setIsDraggingRow] = useState(false);
@@ -420,10 +450,22 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
       const gap = e.key === 'ArrowUp' ? Math.max(0, first - 1) : Math.min(rows.length, last + 2);
       const event = computeRowOrderChange(rows, block, gap, getRowIdRef.current);
       e.preventDefault();
-      if (event) applyRowOrderChange(event);
+      if (event) {
+        applyRowOrderChange(event);
+        // The active cell stays on its row, so pressing the keys again moves the same row on.
+        const activeRow = activeCell ? rows[activeCell.rowIndex] : undefined;
+        const rowIndex = activeRow === undefined ? -1 : event.rowIds.indexOf(getRowIdRef.current(activeRow));
+        if (activeCell && rowIndex >= 0 && rowIndex !== activeCell.rowIndex) {
+          setActiveCell?.({ ...activeCell, rowIndex });
+          if (selectionRange) {
+            const col = activeCell.columnIndex - colOffsetRef.current;
+            setSelectionRange?.({ startRow: rowIndex, endRow: rowIndex, startCol: col, endCol: col });
+          }
+        }
+      }
       return true;
     },
-    [rowDragging, sorted, selectedRowIds, activeCell, applyRowOrderChange, getRowIdRef, orderedItemsRef],
+    [rowDragging, sorted, selectedRowIds, activeCell, setActiveCell, setSelectionRange, selectionRange, applyRowOrderChange, getRowIdRef, orderedItemsRef, colOffsetRef],
   );
 
   // ── Range-move handle position ──────────────────────────────────────────

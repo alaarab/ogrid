@@ -2,7 +2,7 @@ import { resolveReference } from '../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
 import { FormulaError } from '../types';
 import { wildcard } from '../wildcard';
-import { toNumber, compareValues } from '../evaluator';
+import { toNumber, compareValues, serialValue } from '../evaluator';
 
 interface ParsedCriteria {
   op: '=' | '<>' | '>' | '<' | '>=' | '<=';
@@ -12,7 +12,7 @@ interface ParsedCriteria {
 
 function parseCriteria(criteria: unknown): ParsedCriteria {
   let op: ParsedCriteria['op'] = '=';
-  let value = criteria;
+  let value = serialValue(criteria);
   if (typeof criteria === 'string') {
     const match = /^(>=|<=|<>|>|<|=)?(.*)$/s.exec(criteria);
     op = (match?.[1] ?? '=') as ParsedCriteria['op'];
@@ -30,7 +30,7 @@ function matchesCriteria(cellValue: unknown, criteria: ParsedCriteria, context: 
   context.consumeWork?.(1);
   const { op, value } = criteria;
   if (cellValue instanceof FormulaError) return false;
-  if (cellValue instanceof Date) cellValue = toNumber(cellValue);
+  cellValue = serialValue(cellValue);
   const blank = cellValue === null || cellValue === undefined || cellValue === '';
   if (value === '') return op === '=' ? blank : op === '<>' ? !blank : false;
   // A blank, or a cell of another type, is not equal to the value, so "<>" matches it.
@@ -93,7 +93,7 @@ function extremeIfs(name: string, pick: (a: number, b: number) => number): IForm
         const row = target[r];
         if (row === undefined) continue;
         for (let c = 0; c < row.length; c++) {
-          const value = row[c];
+          const value = serialValue(row[c]);
           if (!pairs.every(pair => matchesCriteria(pair.range[r]?.[c], pair.criteria, context))) continue;
           if (value instanceof FormulaError) return value;
           if (typeof value === 'number') result = result === undefined ? value : pick(result, value);
@@ -241,7 +241,7 @@ export function registerStatsFunctions(registry: Map<string, IFormulaFunction>):
           if (matchesCriteria(critRow[c], criteria, context)) {
             const rawAvgVal = avgRow === undefined ? undefined : avgRow[c];
             const avgVal = rawAvgVal !== undefined ? rawAvgVal : null;
-            const n = avgVal;
+            const n = serialValue(avgVal);
             if (typeof n === 'number') {
               sum += n;
               count++;
@@ -411,7 +411,7 @@ export function registerStatsFunctions(registry: Map<string, IFormulaFunction>):
             }
           }
           if (allMatch) {
-            const n = avgRow[c];
+            const n = serialValue(avgRow[c]);
             if (typeof n === 'number') {
               sum += n;
               count++;

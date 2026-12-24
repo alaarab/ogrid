@@ -47,6 +47,9 @@ Apply `event.data` to your data to make the reorder **controlled**
 (`setData(e.data)`). Without `onRowOrderChange` the grid keeps the reordered
 display itself (**uncontrolled**), so the feature works with no host state.
 
+Either way your data has the last word: when you move rows in `data` yourself,
+the grid drops the order it was keeping and shows yours.
+
 Row dragging is **disabled while a sort is active** (like AG Grid's managed row
 dragging), because a sort defines the order. OGrid sorts by its first column by
 default, so pass `defaultSortBy=""` (or mark columns `sortable: false`) to start

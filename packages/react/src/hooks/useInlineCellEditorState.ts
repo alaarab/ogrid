@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useRef } from 'react';
-import { formatDateForDisplay, parseUserInputDate, DEFAULT_DATE_FORMAT, cycleReferenceAtCaret, isImeKeyEvent } from '@alaarab/ogrid-core';
+import { dateToEditText, formatDateForDisplay, parseUserInputDate, DEFAULT_DATE_FORMAT, cycleReferenceAtCaret, isImeKeyEvent } from '@alaarab/ogrid-core';
 
 export type InlineCellEditorType = 'text' | 'select' | 'checkbox' | 'richSelect' | 'date';
 
@@ -79,7 +79,7 @@ export function useInlineCellEditorState(
       const formatted = formatDateForDisplay(value, dateEditorType === 'native' ? DEFAULT_DATE_FORMAT : effectiveDateFormat);
       return formatted ?? str;
     }
-    return String(value);
+    return value instanceof Date ? dateToEditText(value) : String(value);
   });
 
   // Set once Escape/Enter has cancelled or committed, so a blur that follows

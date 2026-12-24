@@ -197,6 +197,8 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // Single-level sorts keep passing field/direction (identical to the pre-multi-sort calls).
   const sortArg: string | readonly ISortModelItem[] = sortLevels.length > 1 ? sortLevels : (sortLevels[0]?.field ?? '');
   const sortDirArg = sortLevels.length > 1 ? undefined : sortLevels[0]?.direction ?? sort.direction;
+  // Without a sort, rows follow the host's data order through every change.
+  const unsorted = sortArg === '';
   const editVersion = editVersionRef?.current ?? 0;
   const structureVersion = structureVersionRef?.current ?? 0;
   const structureSeenRef = useRef(structureVersion);
@@ -256,7 +258,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // replaced dataset) and a full re-sort is due.
     const snapshot = snapshotRef.current;
     const applied = snapshot
-      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, placeAddedInSourceOrderRef.current)
+      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep')
       : null;
     let orderedRows: T[];
     if (applied) {
@@ -324,7 +326,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // O(n) by id or position - no worker round trip needed). `null` means a
     // full re-sort is due (invalidated above, duplicate ids, replaced dataset).
     const snapshot = asyncSnapshotRef.current;
-    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows) : null;
+    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : 'keep') : null;
     if (applied) {
       asyncSnapshotRef.current = applied.snapshot;
       commitRows(applied.rows);
@@ -379,7 +381,8 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     const id = ++fetchIdRef.current;
     const controller = new AbortController();
     setServerLoading(true);
-    fetchPage({
+    // Inside a promise, a `fetchPage` that throws before returning one is reported like a rejection.
+    new Promise<Awaited<ReturnType<typeof fetchPage>>>((resolve) => resolve(fetchPage({
         // IFetchParams is numeric; 'all' asks the source for everything.
         page, pageSize: pageSize === 'all' ? Number.MAX_SAFE_INTEGER : pageSize,
         sort: { field: sort.field, direction: sort.direction },
@@ -387,7 +390,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
         filters: stableFilters,
         ...(quickFilter ? { quickFilter } : {}),
         signal: controller.signal,
-      })
+      })))
       .then((res) => {
         if (id !== fetchIdRef.current || controller.signal.aborted) return;
         setServerItems(res.items);

@@ -7,7 +7,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type ExcelJS from 'exceljs';
 import { OGrid, type IOGridProps, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
-import type { ICellNote, IColumnDef, IOGridApi, IRowsChangeEvent } from '@alaarab/ogrid-core';
+import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent } from '@alaarab/ogrid-core';
 import type { IRecalcResult } from '@alaarab/ogrid-core/formula';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
 import { validationSourceResolver } from './dataValidation';
@@ -15,7 +15,7 @@ import type { IDataValidationRule } from '@alaarab/ogrid-core';
 import { conditionalFormatsOf } from './conditionalFormats';
 import { FormatToolbar } from './FormatToolbar';
 import { gridLayoutProps, readSelection } from './gridAdapter';
-import { formatWithNumFmt } from './numFmt';
+import { formatWithNumFmt, isDateFormat } from './numFmt';
 import { cellKey, type SheetRow, type SheetToGridDataOptions, type WorkbookLoadOptions } from './sheetMapper';
 import { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
 import { sourceArchiveOf } from './sourceArchive';
@@ -101,10 +101,29 @@ function valueKind(v: unknown): 'number' | 'text' | 'boolean' | 'empty' {
   return 'text';
 }
 
-/** Typed text that looks like a number becomes one, as in Excel. */
-function coerceTyped(v: unknown): unknown {
-  if (typeof v !== 'string') return v;
+const DATE_TEXT_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?Z?)?$/;
+
+/** `2024-01-10`, `2024-01-10 14:30` or `14:30` as a UTC Date; undefined for anything else, or a day that doesn't exist. */
+function parseDateText(text: string): Date | undefined {
+  // A time of day is stored on day 0, as Excel does.
+  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-30 ${text}` : text);
+  if (!match) return undefined;
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, Number((match[7] ?? '').padEnd(3, '0'))));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day && hour < 24 && minute < 60 && second < 60 ? date : undefined;
+}
+
+/**
+ * Typed text that looks like a number becomes one, as in Excel, and a date
+ * typed into a date cell becomes a Date. Cells formatted as text (`@`) keep it.
+ */
+function coerceTyped(v: unknown, cell: { numFmt?: string; holdsDates: boolean }): unknown {
+  if (typeof v !== 'string' || cell.numFmt === '@') return v;
   const t = v.trim();
+  if (cell.holdsDates) {
+    const date = parseDateText(t);
+    if (date) return date;
+  }
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) ? Number(t) : v;
 }
 
@@ -132,6 +151,9 @@ function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalet
       return {
         ...col,
         editable,
+        // The grid's own date editor and parser hold a day only. As text a date
+        // keeps its time, and `onCellValueChanged` turns it back into a Date.
+        ...(col.type === 'date' ? { cellEditor: 'text' as const, valueParser: ({ newValue }: { newValue: unknown }) => newValue } : {}),
         valueFormatter: (value: unknown, item: SheetRow) => {
           const style = state.styles.get(cellKey(item.__rowIdx, columnId));
           const formatted = formatWithNumFmt(value, displayFormat(style?.numFmt));
@@ -140,7 +162,7 @@ function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalet
         // Copy/paste carries the stored value, not the display text, so pasting
         // "$1,234.00" back is never needed; formula cells copy their formula.
         clipboardFormatter: (value: unknown) =>
-          value instanceof Date ? value.toISOString().slice(0, 10) : value == null ? '' : String(value),
+          value instanceof Date ? dateToEditText(value) : value == null ? '' : String(value),
         cellStyle: (item: SheetRow) => {
           const style = state.styles.get(cellKey(item.__rowIdx, columnId));
           const value = cellValueOf(item);
@@ -240,7 +262,11 @@ export function XlsxGrid({
 
   const onCellValueChanged = useCallback((e: ICellValueChangedEvent<SheetRow>) => {
     const rowId = e.item.__rowIdx;
-    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: coerceTyped(e.newValue) }]);
+    const sheet = doc.sheet(sheetName);
+    const numFmt = sheet?.styles.get(cellKey(rowId, e.columnId))?.numFmt;
+    const holdsDates = e.item[e.columnId] instanceof Date || isDateFormat(numFmt)
+      || sheet?.columns.find((col) => col.columnId === e.columnId)?.type === 'date';
+    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: coerceTyped(e.newValue, { numFmt, holdsDates }) }]);
     // A line break typed into a cell (Alt+Enter) turns on Wrap Text, as in Excel.
     // Same task as the value change, so one undo step reverts both.
     if (typeof e.newValue === 'string' && e.newValue.includes('\n')

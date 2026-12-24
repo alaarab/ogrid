@@ -597,6 +597,28 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
 
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /**
+   * Texts read out by screen readers after sorting, editing, paging and
+   * selecting rows, for example to translate them. Any left out keep their
+   * English default. `false` turns the announcements off.
+   */
+  announcements?: IGridAnnouncements | false;
+}
+
+/** Texts for the grid's screen reader announcements. Return an empty string to skip one. */
+export interface IGridAnnouncements {
+  /** The sort changed; `columns` lists its levels, and is empty when sorting was removed. */
+  sorted?: (columns: Array<{ name: string; direction: 'asc' | 'desc' }>) => string;
+  /** A cell editor opened. `rowNumber` counts from 1 across pages. */
+  editing?: (cell: { columnName: string; rowNumber: number }) => string;
+  /** One cell changed. Values are as displayed; a blank cell gives an empty string. */
+  valueChanged?: (change: { columnName: string; oldValue: string; newValue: string }) => string;
+  /** Several cells changed at once (paste, fill). */
+  cellsChanged?: (count: number) => string;
+  /** The page or the page size changed. */
+  pageChanged?: (rows: { from: number; to: number; total: number; page: number; pageCount: number }) => string;
+  /** The selected rows changed. */
+  rowsSelected?: (count: number) => string;
 }
 
 /** Client-side mode: pass a data array. */
@@ -825,6 +847,12 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   onClipboardError?: (error: unknown) => void;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /**
+   * Texts read out by screen readers after sorting, editing, paging and
+   * selecting rows, for example to translate them. Any left out keep their
+   * English default. `false` turns the announcements off.
+   */
+  announcements?: IGridAnnouncements | false;
   /** Custom keydown handler. Called before grid's built-in handling. Call event.preventDefault() to suppress grid default. */
   onKeyDown?: (event: React.KeyboardEvent) => void;
 

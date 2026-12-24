@@ -199,6 +199,26 @@ export function createDragDropTests(OGrid: React.ComponentType<IOGridProps<Row>>
       expect(event.rowIds).toEqual([2, 1, 3, 4]);
     });
 
+    it('keeps moving the same row when the shortcut is pressed again', async () => {
+      const { container, grid } = await renderGrid({ rowDragging: true });
+      fireEvent.pointerDown(bodyCell(container, 0, 0));
+      grid.focus();
+      for (const expected of [['2', '1', '3', '4'], ['2', '3', '1', '4'], ['2', '3', '4', '1']]) {
+        fireEvent.keyDown(grid, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+        await waitFor(() => expect(rowOrder(container)).toEqual(expected));
+      }
+    });
+
+    for (const emitOrder of [true, false]) {
+      it(`follows the host when it reorders its data after a drop (${emitOrder ? 'controlled' : 'uncontrolled'})`, async () => {
+        const { container, refresh } = await renderGrid({ rowDragging: true }, { emitOrder });
+        await dragRow(container, 0, 1);
+        await waitFor(() => expect(rowOrder(container)).toEqual(['2', '1', '3', '4']));
+        refresh([...rows].reverse());
+        await waitFor(() => expect(rowOrder(container)).toEqual(['4', '3', '2', '1']));
+      });
+    }
+
     it('preserves every client row when the callback replaces a paginated dataset', async () => {
       const data = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, a: `a${i + 1}`, b: `b${i + 1}` }));
       const { container, onOrder } = await renderGrid({ data, rowDragging: true, page: 2 });

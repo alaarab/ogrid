@@ -56,6 +56,7 @@ export type {
   RowSelectionMode,
   RowId,
   IRowSelectionChangeEvent,
+  IGridAnnouncements,
   StatusBarPanel,
   IStatusBarProps,
   IActiveCell,

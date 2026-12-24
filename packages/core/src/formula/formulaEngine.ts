@@ -30,6 +30,7 @@ export { MAX_RANGE_CELLS } from './limits';
 import { toCellKey, fromCellKey } from './cellAddressUtils';
 
 /** Shared empty cycle set, so recalcCells can default without allocating. */
+const NOT_COMPUTED = Symbol('not computed');
 const EMPTY_CYCLIC: ReadonlySet<CellKey> = Object.freeze(new Set<CellKey>());
 
 /**
@@ -159,7 +160,8 @@ export class FormulaEngine {
   private maxFormulaRow = -1;
   private maxFormulaCol = -1;
   /** column -> rows holding formula cells (main sheet), for range overlays. */
-  private readonly formulaRowsByCol = new Map<number, Set<number>>();
+  /** Formula cells by column and row, with their value (`NOT_COMPUTED` until the first recalc), for reading ranges quickly. */
+  private readonly formulaRowsByCol = new Map<number, Map<number, unknown>>();
 
   constructor(config?: IFormulaEngineConfig) {
     const builtIns = createBuiltInFunctions();
@@ -789,9 +791,15 @@ export class FormulaEngine {
         const size = (maxRow - minRow + 1) * (maxCol - minCol + 1);
         if (size > this.maxRangeCells) throw new FormulaError('#VALUE!', 'Range too large');
         const formulaRows = Array.from({ length: maxCol - minCol + 1 }, (_, offset) => sheet ? undefined : this.formulaRowsByCol.get(minCol + offset));
+        // Without spills or OFFSET/INDIRECT, a computed value can be read as it is.
+        const direct = !fresh && this.spills.owners.size === 0 && this.dynamicReferenceCells.size === 0;
         for (let r = minRow; r <= maxRow; r++) {
           const row: unknown[] = new Array(maxCol - minCol + 1);
           for (let c = minCol; c <= maxCol; c++) {
+            if (direct) {
+              const value = formulaRows[c - minCol]?.get(r);
+              if (value !== undefined && value !== NOT_COMPUTED) { row[c - minCol] = value; continue; }
+            }
             row[c - minCol] = formulaRows[c - minCol]?.has(r) || (this.spills.owners.size > 0 && this.spills.owners.has(toCellKey(c, r, sheet)))
               ? readCell({ col: c, row: r, absCol: false, absRow: false, sheet }, fresh)
               : rangeAccessor?.getCellValue(c, r);
@@ -889,6 +897,11 @@ export class FormulaEngine {
     for (const child of old.keys()) if (!this.formulas.has(child)) this.depGraph.removeDependencies(child);
     const value = this.spills.put(key, result, accessor, child => this.formulas.has(child));
     this.values.set(key, value);
+    const cell = fromCellKey(key);
+    if (!cell.sheet) {
+      const rows = this.formulaRowsByCol.get(cell.col);
+      if (rows?.has(cell.row)) rows.set(cell.row, value);
+    }
     const children = this.spills.children(key);
     for (const child of children) this.depGraph.setDependencies(child, new Set([key]));
     for (const child of new Set([...old.keys(), ...children])) {
@@ -956,10 +969,10 @@ export class FormulaEngine {
     else this.volatileCells.delete(key);
     let rows = this.formulaRowsByCol.get(col);
     if (!rows) {
-      rows = new Set();
+      rows = new Map();
       this.formulaRowsByCol.set(col, rows);
     }
-    rows.add(row);
+    if (!rows.has(row)) rows.set(row, NOT_COMPUTED);
   }
 
   private forgetFormula(key: CellKey, col: number, row: number): void {

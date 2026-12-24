@@ -818,3 +818,33 @@ describe('useOGridDataFetching  -  inserts and deletes keep the sort snapshot by
     });
   });
 });
+
+describe('useOGridDataFetching  -  row order without a sort', () => {
+  for (const workerSort of [false, true]) {
+    it(`shows rows where the host puts them (workerSort: ${workerSort})`, async () => {
+      const getRowId = (row: TestRow) => row.id;
+      const names = () => result.current.displayItems.map((row) => row.name);
+      const { result, rerender } = renderHook(
+        (displayData: TestRow[]) => useOGridDataFetching(makeParams({ displayData, getRowId, workerSort })),
+        { initialProps: testData },
+      );
+      await waitFor(() => expect(names()).toHaveLength(5));
+      rerender([{ id: 6, name: 'Zed', age: 40 }, ...testData]);
+      await waitFor(() => expect(names()).toEqual(['Zed', 'Alice', 'Bob', 'Charlie', 'Diana', 'Eve']));
+      rerender([...testData].reverse());
+      await waitFor(() => expect(names()).toEqual(['Eve', 'Diana', 'Charlie', 'Bob', 'Alice']));
+    });
+  }
+});
+
+describe('useOGridDataFetching  -  a fetchPage that throws', () => {
+  it('reports the error through onError and leaves an empty grid', async () => {
+    const onError = mock(() => {});
+    const dataSource = { fetchPage: () => { throw new Error('no token'); } } as unknown as UseOGridDataFetchingParams<TestRow>['dataSource'];
+    const params = makeParams({ isServerSide: true, dataSource, onError });
+    const { result } = renderHook(() => useOGridDataFetching(params));
+    await waitFor(() => expect(result.current.serverLoading).toBe(false));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(result.current.displayItems).toEqual([]);
+  });
+});

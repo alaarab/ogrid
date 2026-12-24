@@ -40,6 +40,9 @@ export interface IdSnapshot<T> {
 
 export type RowOrderSnapshot<T> = IndexSnapshot<T> | IdSnapshot<T>;
 
+/** Where `applySnapshot` puts rows. */
+export type SnapshotOrder = 'keep' | 'insert' | 'source';
+
 /**
  * True when `next` looks like `prev` after in-place cell edits (same rows at
  * the same positions) rather than a different dataset. Used for index
@@ -176,9 +179,13 @@ export function createSnapshot<T>(
  *   before stay hidden until the user re-filters, like edited rows that no
  *   longer match.
  *
- * With `placeAddedInSourceOrder` (rows inserted through the grid's structure
- * edits), new rows go right after the row that precedes them in `data`
- * instead of at the end, so "Insert row above/below" shows the row there.
+ * `order` says where rows go:
+ * - `keep`: the snapshot's order, new rows at the end.
+ * - `insert` (rows inserted through the grid's structure edits): the snapshot's
+ *   order, each new row right after the row that precedes it in `data`, so
+ *   "Insert row above/below" shows the row there.
+ * - `source` (no sort is active): the order of `data`, so a host that prepends,
+ *   reverses or moves rows sees them where it put them.
  *
  * Returns `null` when the snapshot can't be applied and the caller must run a
  * full re-sort: duplicate ids in `data`, `getRowId` no longer provided, or no
@@ -189,7 +196,7 @@ export function applySnapshot<T>(
   data: readonly T[],
   getRowId: ((row: T) => unknown) | undefined,
   filterRows: (rows: T[]) => T[],
-  placeAddedInSourceOrder = false,
+  order: SnapshotOrder = 'keep',
 ): { rows: T[]; snapshot: RowOrderSnapshot<T> } | null {
   if (snapshot.data === data) return { rows: snapshot.rows, snapshot };
 
@@ -225,7 +232,14 @@ export function applySnapshot<T>(
   // first load), not an edit.
   if (!overlap && byId.size > 0) return null;
 
-  if (added.length > 0 && placeAddedInSourceOrder) {
+  if (order === 'source') {
+    const shown = new Set(ids);
+    for (const row of filterRows(added)) shown.add(getRowId(row));
+    const inOrder = [...byId].filter(([id]) => shown.has(id));
+    const sourceRows = inOrder.map(([, row]) => row);
+    return { rows: sourceRows, snapshot: { kind: 'ids', data, ids: inOrder.map(([id]) => id), knownIds: new Set(byId.keys()), rows: sourceRows } };
+  }
+  if (added.length > 0 && order === 'insert') {
     return placeAdded(data, ids, rows, filterRows(added), getRowId, byId);
   }
   if (added.length > 0) {

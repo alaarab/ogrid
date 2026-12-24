@@ -137,7 +137,7 @@ Key attributes and what they do:
 | `aria-expanded` | Open/closed state of filter dropdowns |
 | `aria-current="page"` | Current page in pagination |
 
-The status bar uses `role="status"` with `aria-live="polite"` — it announces changes without interrupting what the user is doing.
+The status bar uses `role="status"` with `aria-live="off"`, so its running counts and totals can be read on demand without talking over the grid. Changes are announced from a separate polite live region, described below.
 
 ## Screen reader support
 
@@ -147,8 +147,23 @@ OGrid announces meaningful state changes:
 - **Sort:** "Sorted by Product Name, ascending"
 - **Edit:** "Editing Salary, row 3"
 - **Value change:** "Salary changed from $68,000 to $72,000"
+- **Paste or fill:** "12 cells changed"
 - **Pagination:** "Showing 21 to 40 of 250 rows, page 2 of 13"
 - **Selection:** "5 rows selected"
+
+Use the `announcements` prop to translate or reword them. Any text you leave out keeps its English default, an empty string skips that announcement, and `announcements={false}` turns them all off:
+
+```tsx
+<OGrid
+  columns={columns}
+  data={products}
+  getRowId={(row) => row.id}
+  announcements={{
+    rowsSelected: (count) => `${count} Zeilen ausgewählt`,
+    pageChanged: ({ from, to, total }) => `Zeilen ${from} bis ${to} von ${total}`,
+  }}
+/>
+```
 
 Designed for NVDA and JAWS (Windows), VoiceOver (macOS) and Narrator (Windows). The roving focus model is covered by automated browser tests; manual screen reader testing of it is pending, so please report anything that reads incorrectly.
 

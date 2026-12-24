@@ -184,3 +184,22 @@ describe('rowsToIndices', () => {
     expect(rowsToIndices([a, b], [c])).toEqual([]);
   });
 });
+
+describe("applySnapshot with order 'source' (no sort)", () => {
+  const snap = createSnapshot(data, [a, b, d], getRowId); // c is filtered out
+
+  it('follows rows the host prepended, reversed or moved', () => {
+    const e: Row = { id: 5, name: 'Eve', age: 22 };
+    const out = applySnapshot(snap, [e, ...data], getRowId, keepAll, 'source');
+    expect(ids(out?.rows ?? [])).toEqual([5, 1, 2, 4]);
+    expect(ids(applySnapshot(snap, [...data].reverse(), getRowId, keepAll, 'source')?.rows ?? [])).toEqual([4, 2, 1]);
+    // The new order is what the next change starts from.
+    const again = applySnapshot(out!.snapshot, [b, e, d, c, a], getRowId, keepAll, 'source');
+    expect(ids(again?.rows ?? [])).toEqual([2, 5, 4, 1]);
+  });
+
+  it('still hides new rows that do not match the filters', () => {
+    const e: Row = { id: 5, name: 'Eve', age: 22 };
+    expect(ids(applySnapshot(snap, [e, ...data], getRowId, () => [], 'source')?.rows ?? [])).toEqual([1, 2, 4]);
+  });
+});

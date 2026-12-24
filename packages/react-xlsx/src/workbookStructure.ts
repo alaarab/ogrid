@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { validationOrigin, type AnchoredValidation } from './dataValidation';
+import { copyDefinedNames } from './definedNames';
 import { copyDynamicArrays } from './sourceArchive';
 import { indexToColumnLetter } from '@alaarab/ogrid-core';
 import { adjustFormulaReferences, parseCellRef, shiftFormulaReferences, type StructureAxis } from '@alaarab/ogrid-core/formula';
@@ -9,6 +10,7 @@ export function cloneWorkbook(workbook: ExcelJS.Workbook): ExcelJS.Workbook {
   const model = structuredClone(workbook.model) as unknown as WorkbookModel;
   const out = workbookFromModel(model);
   copyDynamicArrays(workbook, out);
+  copyDefinedNames(workbook, out);
   return out;
 }
 
@@ -265,6 +267,7 @@ export function editWorkbookStructure(workbook: ExcelJS.Workbook, target: string
   })).filter((name) => name.ranges.length > 0);
   const result = workbookFromModel(model);
   copyDynamicArrays(workbook, result, (name, address) => shiftWorkbookReferences(address, name, target, axis, at, count));
+  copyDefinedNames(workbook, result, (text) => shiftWorkbookReferences(text, '', target, axis, at, count));
   result.calcProperties = { ...result.calcProperties, fullCalcOnLoad: true };
   return result;
 }

@@ -34,6 +34,11 @@ export function toNumber(val: unknown): number | FormulaError {
   return Number.isFinite(number) ? number : new FormulaError('#NUM!', 'Non-finite number');
 }
 
+/** A date as its serial number, which is what a date cell holds in Excel. Any other value is unchanged. */
+export function serialValue(val: unknown): unknown {
+  return val instanceof Date ? dateToSerial(val) : val;
+}
+
 const NUMERIC_TEXT_RE = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
 /** Coerce a value to string. */

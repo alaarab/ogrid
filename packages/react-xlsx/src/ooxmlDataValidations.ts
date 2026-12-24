@@ -1,11 +1,13 @@
-// Loaded on XLSX read/write only. ExcelJS loses sqref origins and coerces
-// numeric/date formula bounds; retain their actual OOXML representations.
+// Loaded on XLSX read/write only. ExcelJS loses sqref origins, coerces
+// numeric/date formula bounds and drops many defined names; retain their
+// actual OOXML representations.
 import type ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { parseRange } from '@alaarab/ogrid-core/formula';
 import { indexToColumnLetter } from '@alaarab/ogrid-core';
 import { validationRanges } from './workbookStructure';
 import type { AnchoredValidation } from './dataValidation';
+import { readDefinedNames, writeDefinedNames } from './ooxmlDefinedNames';
 import { children, descendants, element, parseXml, resolvePart, textOf, xmlOf } from './xmlParts';
 
 const VALIDATIONS = /<(?:\w+:)?dataValidations\b[^>]*>[\s\S]*?<\/(?:\w+:)?dataValidations>/;
@@ -28,6 +30,7 @@ async function sheetParts(zip: JSZip): Promise<Map<string, string>> {
 
 export async function readValidationXml(workbook: ExcelJS.Workbook, bytes: ArrayBuffer): Promise<void> {
   const zip = await JSZip.loadAsync(bytes), parts = await sheetParts(zip);
+  await readDefinedNames(workbook, zip);
   for (const sheet of workbook.worksheets) {
     const path = parts.get(sheet.name), file = path ? zip.file(path) : null;
     if (!file) continue;
@@ -67,6 +70,7 @@ export async function readValidationXml(workbook: ExcelJS.Workbook, bytes: Array
 
 export async function writeValidationXml(workbook: ExcelJS.Workbook, bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   const zip = await JSZip.loadAsync(bytes), parts = await sheetParts(zip);
+  await writeDefinedNames(workbook, zip);
   for (const sheet of workbook.worksheets) {
     const model = (sheet as ValidationSheet).dataValidations.model;
     if (!Object.keys(model).length) continue;

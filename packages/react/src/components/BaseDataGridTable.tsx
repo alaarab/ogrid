@@ -7,6 +7,7 @@ import { useRenderCellContent } from '../hooks/useRenderCellContent';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { useGridCellFocus } from '../hooks/useGridCellFocus';
 import { useFrozenRowOffsets } from '../hooks/useFrozenRowOffsets';
+import { useGridAnnouncer, useGridStateAnnouncements } from '../hooks/useGridAnnouncements';
 import { useStructureContextMenu } from '../hooks/useStructureContextMenu';
 import { useHidingContextMenu } from '../hooks/useHidingContextMenu';
 import { useFreezeContextMenu } from '../hooks/useFreezeContextMenu';
@@ -124,7 +125,8 @@ export function BaseDataGridTableContent<T>(
   const { styles, primitives, useDragDrop = useDisabledDragDrop, ...gridProps } = props;
   const dragKeyDownRef = React.useRef<(e: React.KeyboardEvent) => boolean>(IGNORE_DRAG_KEY);
   const onRowReorderKeyDown = React.useCallback((e: React.KeyboardEvent) => dragKeyDownRef.current(e), []);
-  const o = useDataGridTableOrchestration({ props: gridProps as IOGridDataGridProps<T>, onRowReorderKeyDown });
+  const announcer = useGridAnnouncer<T>(gridProps as IOGridDataGridProps<T>);
+  const o = useDataGridTableOrchestration({ props: { ...(gridProps as IOGridDataGridProps<T>), onCellValueChanged: announcer.onCellValueChanged }, onRowReorderKeyDown });
 
   const {
     wrapperRef, tableContainerRef, lastMouseShiftRef,
@@ -238,6 +240,8 @@ export function BaseDataGridTableContent<T>(
     selectionRange,
     selectedRowIds,
     activeCell: interaction.activeCell,
+    setActiveCell: interaction.setActiveCell,
+    setSelectionRange: interaction.setSelectionRange,
     moveRangeTo: interaction.moveRangeTo,
     cellDrop: gridProps.cellDrop,
     onCellDrop: gridProps.onCellDrop,
@@ -323,6 +327,22 @@ export function BaseDataGridTableContent<T>(
         ? items.length
         : -1;
   const ariaRowCount = knownTotalRows >= 0 ? headerRowCount + knownTotalRows : -1;
+
+  useGridStateAnnouncements(announcer, gridProps as IOGridDataGridProps<T>, {
+    selectedRowIds,
+    editingCell,
+    rowNumberOf: (rowId) => {
+      if (!windowed) {
+        const index = items.findIndex((item) => getRowId(item) === rowId);
+        return index < 0 ? undefined : pageOffset + index + 1;
+      }
+      for (let i = visibleRange.startIndex; i <= visibleRange.endIndex && i < windowed.rowCount; i++) {
+        const row = windowed.getRow(i);
+        if (row.status === 'loaded' && getRowId(row.row) === rowId) return i + 1;
+      }
+      return undefined;
+    },
+  });
 
   // Insert/delete rows and columns (allowStructureEdits), acting on the selected cells.
   const structureMenu = useStructureContextMenu({
@@ -461,6 +481,7 @@ export function BaseDataGridTableContent<T>(
             ? { ['--ogrid-row-height' as string]: `${virtualScrollEnabled ? virtualRowHeight : rowHeight}px` } : {}),
         } as React.CSSProperties}
       >
+        {announcer.enabled && <div ref={announcer.liveRegionRef} aria-live="polite" data-ogrid-announcer="" style={VISUALLY_HIDDEN_STYLE} />}
         {windowed && (
           <div role="status" aria-live="polite" style={VISUALLY_HIDDEN_STYLE}>
             {windowedLoading ? 'Loading rows\u2026' : ''}

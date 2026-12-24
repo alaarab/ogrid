@@ -2,7 +2,7 @@ import * as React from 'react';
 import { applyRowOrder } from '@alaarab/ogrid-core';
 import type { IRowOrderChange } from '@alaarab/ogrid-core';
 import type { RowId } from '../types';
-import { useGridDragDrop } from '../hooks/useGridDragDrop';
+import { useGridDragDrop, useHostReordered } from '../hooks/useGridDragDrop';
 import type { BaseDataGridTableContent } from './BaseDataGridTable';
 import type { BaseDataGridTableProps } from './BaseDataGridTable';
 
@@ -24,14 +24,16 @@ export default function DragDataGridTable<T>(props: DragDataGridTableProps<T>): 
   const { items, rowOrderRows = items, getRowId, onRowOrderChange } = props;
   const [order, setOrder] = React.useState<RowId[] | null>(null);
   // Reconcile removed/added IDs while retaining order across immutable value updates.
+  const sorted = !!props.sortBy || (props.sortModel?.length ?? 0) > 0;
+  const hostReordered = useHostReordered(rowOrderRows, getRowId, !sorted);
   React.useEffect(() => {
+    const dropOrder = hostReordered();
     setOrder((previous) => {
-      if (!previous) return previous;
+      if (!previous || dropOrder) return null;
       const ids = applyRowOrder(rowOrderRows, previous, getRowId).map(getRowId);
       return ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
     });
-  }, [rowOrderRows, getRowId]);
-  const sorted = !!props.sortBy || (props.sortModel?.length ?? 0) > 0;
+  }, [rowOrderRows, getRowId, hostReordered]);
   const orderedItems = React.useMemo(
     () => order && !sorted && !props.windowed ? applyRowOrder(items, order, getRowId) : items,
     [items, order, getRowId, sorted, props.windowed],

@@ -64,6 +64,18 @@ export function formatDateForDisplay(
 }
 
 /**
+ * A Date as text to edit or copy: `2024-01-10`, with the time when it has one
+ * (`2024-01-10 14:30`, `2024-01-10 14:30:05`). UTC, like the rest of the grid.
+ * An invalid Date gives an empty string.
+ */
+export function dateToEditText(date: Date): string {
+  if (Number.isNaN(date.getTime())) return '';
+  const [day = '', time = ''] = date.toISOString().split('T');
+  if (time === '00:00:00.000Z') return day;
+  return `${day} ${time.replace(/\.000Z$|Z$/, '').replace(/^(\d\d:\d\d):00$/, '$1')}`;
+}
+
+/**
  * Parse a user-typed date string into a UTC Date object.
  *
  * The parser is deliberately forgiving:

@@ -2,7 +2,7 @@ import { resolveReference } from '../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../types';
 import { FormulaError } from '../types';
 import { wildcard } from '../wildcard';
-import { toNumber, compareValues, evalArg } from '../evaluator';
+import { toNumber, compareValues, evalArg, serialValue } from '../evaluator';
 
 /** A reference argument's bounds, or undefined when the argument isn't a reference. */
 function referenceBounds(node: ASTNode | undefined, context: IFormulaContext): { start: ICellAddress; end: ICellAddress; rows: number; cols: number } | undefined {
@@ -12,12 +12,6 @@ function referenceBounds(node: ASTNode | undefined, context: IFormulaContext): {
   const start = { ...arg.start, row: Math.min(arg.start.row, arg.end.row), col: Math.min(arg.start.col, arg.end.col) };
   const end = { ...arg.end, row: Math.max(arg.start.row, arg.end.row), col: Math.max(arg.start.col, arg.end.col) };
   return { start, end, rows: end.row - start.row + 1, cols: end.col - start.col + 1 };
-}
-
-/** Lookup comparisons: dates as serials, blanks as unmatched, and type-ranked like Excel. */
-function lookupKey(value: unknown): unknown {
-  if (value instanceof Date) return toNumber(value);
-  return value;
 }
 
 function sameKind(a: unknown, b: unknown): boolean {
@@ -37,7 +31,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
       const rawLookup = evalArg(evaluator, args[0], context);
       if (rawLookup instanceof FormulaError) return rawLookup;
-      const lookupValue = lookupKey(rawLookup ?? 0);
+      const lookupValue = serialValue(rawLookup ?? 0);
       if (lookupValue instanceof FormulaError) return lookupValue;
       const source = referenceBounds(args[1], context);
       if (!source) return new FormulaError('#VALUE!', 'LOOKUP lookup_vector must be a reference');
@@ -50,7 +44,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       const data = context.getRangeValues({ start: source.start, end: source.end });
       let found = -1;
       for (let i = 0; i < length; i++) {
-        const cell = lookupKey(horizontal ? data[0]?.[i] : data[i]?.[0]);
+        const cell = serialValue(horizontal ? data[0]?.[i] : data[i]?.[0]);
         if (!sameKind(cell, lookupValue)) continue;
         if (compareValues(cell, lookupValue) <= 0) found = i;
       }
@@ -77,7 +71,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
       const rawLookup = evalArg(evaluator, args[0], context);
       if (rawLookup instanceof FormulaError) return rawLookup;
-      const lookupValue = lookupKey(rawLookup ?? 0);
+      const lookupValue = serialValue(rawLookup ?? 0);
       if (lookupValue instanceof FormulaError) return lookupValue;
       const source = referenceBounds(args[1], context);
       if (!source) return new FormulaError('#VALUE!', 'XMATCH lookup_array must be a reference');
@@ -98,7 +92,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       const horizontal = source.rows === 1;
       const length = horizontal ? source.cols : source.rows;
       const data = context.getRangeValues({ start: source.start, end: source.end });
-      const valueAt = (i: number) => lookupKey(horizontal ? data[0]?.[i] : data[i]?.[0]);
+      const valueAt = (i: number) => serialValue(horizontal ? data[0]?.[i] : data[i]?.[0]);
       const pattern = matchMode === 2 && typeof lookupValue === 'string' ? wildcard(lookupValue) : undefined;
       const equals = (cell: unknown): boolean => {
         if (!sameKind(cell, lookupValue)) return false;
@@ -135,7 +129,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       }
 
       // Arg 0: lookup value
-      const lookupValue = evaluator.evaluate(lookupArg, context);
+      const lookupValue = serialValue(evaluator.evaluate(lookupArg, context));
       if (lookupValue instanceof FormulaError) return lookupValue;
 
       // Arg 1: table range (must be a RangeNode)
@@ -176,7 +170,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
         // Find largest value <= lookupValue
         let bestRow = -1;
         for (let r = 0; r < tableData.length; r++) {
-          const cellVal = tableData[r]?.[0];
+          const cellVal = serialValue(tableData[r]?.[0]);
           if (cellVal === null || cellVal === undefined) continue;
           if (typeof lookupValue === 'number' && typeof cellVal === 'number') {
             if (cellVal <= lookupValue) bestRow = r;
@@ -191,7 +185,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       } else {
         // Exact match
         for (let r = 0; r < tableData.length; r++) {
-          const cellVal = tableData[r]?.[0];
+          const cellVal = serialValue(tableData[r]?.[0]);
           if (lookupLower !== null && typeof cellVal === 'string') {
             if ((match?.(cellVal, false, context.consumeWork) ?? -1) >= 0) {
               return tableData[r]?.[col] ?? null;
@@ -263,7 +257,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (lookupArg === undefined || rowIdxArg === undefined) {
         return new FormulaError('#VALUE!', 'HLOOKUP requires lookup_value, table_array, and row_index');
       }
-      const lookupValue = evaluator.evaluate(lookupArg, context);
+      const lookupValue = serialValue(evaluator.evaluate(lookupArg, context));
       if (lookupValue instanceof FormulaError) return lookupValue;
       if (tableArg === undefined || tableArg.kind !== 'range') {
         return new FormulaError('#VALUE!', 'HLOOKUP table_array must be a range');
@@ -292,7 +286,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (rangeLookup) {
         let bestCol = -1;
         for (let c = 0; c < firstRow.length; c++) {
-          const cellVal = firstRow[c];
+          const cellVal = serialValue(firstRow[c]);
           if (cellVal === null || cellVal === undefined) continue;
           if (typeof lookupValue === 'number' && typeof cellVal === 'number') {
             if (cellVal <= lookupValue) bestCol = c;
@@ -306,7 +300,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
         return tableData[row]?.[bestCol] ?? null;
       } else {
         for (let c = 0; c < firstRow.length; c++) {
-          const cellVal = firstRow[c];
+          const cellVal = serialValue(firstRow[c]);
           if (lookupLower !== null && typeof cellVal === 'string') {
             if ((match?.(cellVal, false, context.consumeWork) ?? -1) >= 0) return tableData[row]?.[c] ?? null;
           } else if (cellVal === lookupValue) {
@@ -326,7 +320,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (lookupArg === undefined) {
         return new FormulaError('#VALUE!', 'XLOOKUP requires lookup_value, lookup_array, and return_array');
       }
-      const lookupValue = evaluator.evaluate(lookupArg, context);
+      const lookupValue = serialValue(evaluator.evaluate(lookupArg, context));
       if (lookupValue instanceof FormulaError) return lookupValue;
       // lookup_array
       const lookupArrayArg = resolveReference(args[1], context);
@@ -373,7 +367,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       // Flatten lookup array to 1D
       const isRow = lookupArray.length === 1;
       const len = isRow ? (lookupArray[0]?.length ?? 0) : lookupArray.length;
-      const getVal = isRow ? (i: number) => lookupArray[0]?.[i] : (i: number) => lookupArray[i]?.[0];
+      const getVal = isRow ? (i: number) => serialValue(lookupArray[0]?.[i]) : (i: number) => serialValue(lookupArray[i]?.[0]);
       const lookupLower = typeof lookupValue === 'string' ? lookupValue.toLowerCase() : null;
       const match = lookupLower === null ? undefined : wildcard(lookupLower);
 
@@ -434,7 +428,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (lookupArg === undefined) {
         return new FormulaError('#VALUE!', 'MATCH requires lookup_value and lookup_array');
       }
-      const lookupValue = evaluator.evaluate(lookupArg, context);
+      const lookupValue = serialValue(evaluator.evaluate(lookupArg, context));
       if (lookupValue instanceof FormulaError) return lookupValue;
 
       // Arg 1: lookup range (must be a RangeNode, should be 1D)
@@ -471,7 +465,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
       if (matchType === 0) {
         // Exact match
         for (let i = 0; i < valuesLength; i++) {
-          const cellVal = getValue(i);
+          const cellVal = serialValue(getValue(i));
           if (lookupLower !== null && typeof cellVal === 'string') {
             if ((match?.(cellVal, false, context.consumeWork) ?? -1) >= 0) return i + 1;
           } else if (cellVal === lookupValue) {
@@ -483,7 +477,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
         // Less than: data assumed sorted ascending, find largest value <= lookupValue
         let bestIndex = -1;
         for (let i = 0; i < valuesLength; i++) {
-          const cellVal = getValue(i);
+          const cellVal = serialValue(getValue(i));
           if (cellVal === null || cellVal === undefined) continue;
           if (typeof lookupValue === 'number' && typeof cellVal === 'number') {
             if (cellVal <= lookupValue) bestIndex = i;
@@ -499,7 +493,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
         // matchType === -1: Greater than: data assumed sorted descending, find smallest value >= lookupValue
         let bestIndex = -1;
         for (let i = 0; i < valuesLength; i++) {
-          const cellVal = getValue(i);
+          const cellVal = serialValue(getValue(i));
           if (cellVal === null || cellVal === undefined) continue;
           if (typeof lookupValue === 'number' && typeof cellVal === 'number') {
             if (cellVal >= lookupValue) bestIndex = i;

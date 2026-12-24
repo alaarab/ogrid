@@ -46,6 +46,7 @@ export type {
   WindowedDataState,
   RowSelectionMode,
   IRowSelectionChangeEvent,
+  IGridAnnouncements,
   StatusBarPanel,
   IStatusBarProps,
   IActiveCell,
