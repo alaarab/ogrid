@@ -474,6 +474,66 @@ export function createDataGridTableTests(DataGridTable: React.ComponentType<IOGr
     });
   });
 
+  describe('column virtualization', () => {
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 });
+    });
+    afterEach(() => {
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    });
+
+    const ids = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    const columns = ids.map((columnId) => ({ columnId, name: columnId, defaultWidth: 100, minWidth: 100 }));
+    /** Column index each data cell of the first row starts at, counting spans the way a table does. */
+    const cellStarts = (container: HTMLElement) => {
+      const starts: Record<string, number> = {};
+      let at = 0;
+      for (const td of Array.from(container.querySelectorAll('tbody tr:first-child > td')) as HTMLTableCellElement[]) {
+        if (td.dataset.columnId) starts[td.dataset.columnId] = at;
+        at += Number(td.getAttribute('colspan') ?? 1);
+      }
+      return { starts, total: at };
+    };
+
+    for (const pinnedColumns of [undefined, { c0: 'left', c5: 'left', c19: 'right' } as const]) {
+      it(`keeps every cell under its header after a horizontal scroll${pinnedColumns ? ' (pinned columns)' : ''}`, async () => {
+        const { container } = renderTable({
+          columns, visibleColumns: new Set(ids), pinnedColumns,
+          virtualScroll: { enabled: false, columns: true } as IOGridDataGridProps<FixtureRow>['virtualScroll'],
+        });
+        const scroller = container.querySelector('[role="region"]') as HTMLElement;
+        await waitFor(() => expect(Object.keys(cellStarts(container).starts).length).toBeLessThan(ids.length));
+        scroller.scrollLeft = 1000;
+        fireEvent.scroll(scroller);
+        await waitFor(() => expect(cellStarts(container).starts.c10).toBe(10));
+        const { starts, total } = cellStarts(container);
+        expect(total).toBe(ids.length);
+        for (const [id, start] of Object.entries(starts)) expect(`${id}@${start}`).toBe(`${id}@${ids.indexOf(id)}`);
+        if (pinnedColumns) expect(Object.keys(starts)).toEqual(expect.arrayContaining(['c0', 'c5', 'c19']));
+        else expect(starts.c0).toBeUndefined();
+      });
+    }
+
+    it('a merged cell cut by the edge of the rendered columns keeps the row aligned', async () => {
+      const { container } = renderTable({
+        columns, visibleColumns: new Set(ids),
+        mergedCells: [{ rowId: '1', columnId: 'c1', colSpan: 10 }],
+        virtualScroll: { enabled: false, columns: true } as IOGridDataGridProps<FixtureRow>['virtualScroll'],
+      });
+      const scroller = container.querySelector('[role="region"]') as HTMLElement;
+      await waitFor(() => expect(Object.keys(cellStarts(container).starts).length).toBeLessThan(ids.length));
+      scroller.scrollLeft = 1000;
+      fireEvent.scroll(scroller);
+      // The merge (c1 to c10) draws its visible part, and c11 follows it in place.
+      await waitFor(() => expect(cellStarts(container).starts.c11).toBe(11));
+      const merged = container.querySelector('tbody td[data-merged]') as HTMLTableCellElement;
+      expect((cellStarts(container).starts.c1 ?? 0) + Number(merged.getAttribute('colspan'))).toBe(11);
+      expect(cellStarts(container).total).toBe(ids.length);
+    });
+  });
+
   describe('virtualScroll threshold', () => {
     const manyRows = Array.from({ length: 60 }, (_, i) => ({
       id: String(i + 1),

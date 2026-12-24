@@ -4,6 +4,7 @@
  * Enter applies at once and Escape clears.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 
 export interface QuickFilterBoxProps {
   /** Current quick filter text. */
@@ -85,6 +86,7 @@ export function QuickFilterBox({
         timerRef.current = setTimeout(() => apply(text), debounceMs);
       }}
       onKeyDown={(e) => {
+        if (isImeKeyEvent(e)) return;
         if (e.key === 'Enter') {
           apply(draft);
         } else if (e.key === 'Escape' && draft !== '') {

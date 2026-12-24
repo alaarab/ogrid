@@ -155,4 +155,4 @@ function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor 
   );
 }
 
-export const DataGridTable = createDataGridTable(styles as DataGridStyles, primitives);
+export const DataGridTable = /* @__PURE__ */ createDataGridTable(styles as DataGridStyles, primitives);

@@ -118,6 +118,10 @@ describe('computeVisibleColumnRange', () => {
     expect(result.rightOffset).toBe(0);
   });
 
+  it('keeps only the last columns when scrolled past the end', () => {
+    expect(computeVisibleColumnRange(1200, Array(10).fill(100), 300, 2)).toEqual({ startIndex: 7, endIndex: 9, leftOffset: 700, rightOffset: 0 });
+  });
+
   it('computes correct range for scrolled position', () => {
     // 10 columns x 100px = 1000px total, container 300px, scrollLeft 250
     const widths = Array(10).fill(100);

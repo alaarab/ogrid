@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useRef } from 'react';
-import { formatDateForDisplay, parseUserInputDate, DEFAULT_DATE_FORMAT, cycleReferenceAtCaret } from '@alaarab/ogrid-core';
+import { formatDateForDisplay, parseUserInputDate, DEFAULT_DATE_FORMAT, cycleReferenceAtCaret, isImeKeyEvent } from '@alaarab/ogrid-core';
 
 export type InlineCellEditorType = 'text' | 'select' | 'checkbox' | 'richSelect' | 'date';
 
@@ -90,6 +90,11 @@ export function useInlineCellEditorState(
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // Keys that drive an IME candidate list (Enter accepts, Escape dismisses) stay with the input.
+      if (isImeKeyEvent(e)) {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation(); // Don't let the grid handler clear selection on Escape

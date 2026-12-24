@@ -31,7 +31,7 @@ export interface ProjectExampleScenario {
   responsiveColumns: boolean;
   density: 'compact' | 'normal' | 'comfortable';
   /** Set by `?virtual`: virtual-scroll every row in one viewport. */
-  virtualScroll?: { enabled: boolean; rowHeight: number; paginate: boolean };
+  virtualScroll?: { enabled: boolean; columns?: boolean; rowHeight: number; paginate: boolean };
 }
 
 /** Rows in the `?virtual` example. */
@@ -162,8 +162,10 @@ export function createProjectExampleScenario(
     serverSide: flags.serverSide,
     sideBar: { position: 'right', defaultPanel: 'filters' },
     fullScreen: true,
-    responsiveColumns: true,
+    responsiveColumns: !flags.virtualColumns,
     density: 'normal',
-    virtualScroll: flags.virtualScroll ? { enabled: true, rowHeight: 36, paginate: false } : undefined,
+    virtualScroll: flags.virtualScroll || flags.virtualColumns
+      ? { enabled: flags.virtualScroll, columns: flags.virtualColumns, rowHeight: 36, paginate: !flags.virtualScroll }
+      : undefined,
   };
 }

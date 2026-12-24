@@ -3,7 +3,7 @@
  * Each UI package calls createColumnChooserTests(ColumnChooser) to run these.
  */
 import * as React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 interface ColumnChooserProps {
   columns: Array<{ columnId: string; name: string; required?: boolean }>;
@@ -23,6 +23,28 @@ export function createColumnChooserTests(ColumnChooser: React.ComponentType<Colu
     fireEvent.click(screen.getByRole('button', { name: /column visibility/i }));
     fireEvent.click(screen.getByLabelText('Col B'));
     expect(onVisibilityChange).toHaveBeenCalledWith('b', true);
+  });
+
+  it('closes on Escape and returns focus to the button', async () => {
+    render(<ColumnChooser columns={columns} visibleColumns={new Set(['a'])} onVisibilityChange={jest.fn()} />);
+    const trigger = screen.getByRole('button', { name: /column visibility/i });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Column visibility' });
+    const box = dialog.querySelector('[data-column-id="b"]') as HTMLElement;
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('the button closes the dialog it opened', async () => {
+    render(<ColumnChooser columns={columns} visibleColumns={new Set(['a'])} onVisibilityChange={jest.fn()} />);
+    const trigger = screen.getByRole('button', { name: /column visibility/i });
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('select all shows all columns visible', () => {

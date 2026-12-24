@@ -11,7 +11,7 @@ import type { ColumnFilterType, IDateFilterValue } from '../types/columnTypes';
 import type { UserLike } from '../types/dataGridTypes';
 import type { UseColumnHeaderFilterStateResult } from '../hooks/useColumnHeaderFilterState';
 import type { ConditionDraft } from '../hooks/useConditionFilterState';
-import { CONDITION_OPERATORS, getConditionOperatorArity, getConditionOperatorLabel } from '@alaarab/ogrid-core';
+import { CONDITION_OPERATORS, getConditionOperatorArity, getConditionOperatorLabel, isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ConditionFilterKind, ConditionOperator, IConditionFilterValue } from '@alaarab/ogrid-core';
 
 // ---- Shared Props ----
@@ -108,7 +108,7 @@ export const ConditionFilterContent: React.FC<ConditionFilterContentProps> = ({
   const operators = CONDITION_OPERATORS[kind];
   const prefix = columnName ? `${columnName} condition` : 'Condition';
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       onApply();
     }

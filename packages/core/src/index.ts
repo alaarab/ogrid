@@ -175,6 +175,7 @@ export {
 
 // Utils  -  gridRowComparator
 export { areGridRowPropsEqual, isRowInRange } from './utils';
+export { isImeKeyEvent, type ImeKeyEventLike } from './utils';
 export type { GridRowComparatorProps } from './utils';
 
 // Utils  -  checkboxUtils

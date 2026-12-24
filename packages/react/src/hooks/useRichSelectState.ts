@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 
 /** Shared display text formatter for select and rich-select editors. */
 export function getSelectDisplayText(value: unknown, formatValue?: (v: unknown) => string): string {
@@ -72,6 +73,7 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (isImeKeyEvent(e)) return;
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();

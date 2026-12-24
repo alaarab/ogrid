@@ -9,6 +9,12 @@ import type { AnchoredValidation } from './dataValidation';
 import { children, descendants, element, parseXml, resolvePart, textOf, xmlOf } from './xmlParts';
 
 const VALIDATIONS = /<(?:\w+:)?dataValidations\b[^>]*>[\s\S]*?<\/(?:\w+:)?dataValidations>/;
+/** The attributes the file format defines for a rule. Excel also writes extension
+ * attributes (`xr:uid`) whose namespace the exported sheet doesn't declare. */
+const RULE_ATTRIBUTES = new Set([
+  'type', 'errorStyle', 'imeMode', 'operator', 'allowBlank', 'showDropDown', 'showInputMessage',
+  'showErrorMessage', 'errorTitle', 'error', 'promptTitle', 'prompt',
+]);
 type ValidationSheet = ExcelJS.Worksheet & { dataValidations: { model: Record<string, ExcelJS.DataValidation> } };
 
 async function sheetParts(zip: JSZip): Promise<Map<string, string>> {
@@ -27,7 +33,12 @@ export async function readValidationXml(workbook: ExcelJS.Workbook, bytes: Array
     if (!file) continue;
     const xml = await file.async('string'), fragment = VALIDATIONS.exec(xml)?.[0];
     if (!fragment) continue;
-    const namespaces = xml.match(/xmlns(?::[\w.-]+)?="[^"]*"/g)?.join(' ') ?? '';
+    // Nested elements can declare a prefix again, which one tag can't repeat.
+    const declarations = new Map<string, string>();
+    for (const [declaration, name = ''] of xml.matchAll(/(xmlns(?::[\w.-]+)?)="[^"]*"/g)) {
+      if (!declarations.has(name)) declarations.set(name, declaration);
+    }
+    const namespaces = [...declarations.values()].join(' ');
     const root = parseXml(`<root ${namespaces}>${fragment}</root>`);
     const model: Record<string, ExcelJS.DataValidation> = {};
     for (const node of descendants(root, 'dataValidation')) {
@@ -65,7 +76,7 @@ export async function writeValidationXml(workbook: ExcelJS.Workbook, bytes: Uint
       const attrs: Record<string, string> = { sqref };
       if (rule.type && String(rule.type) !== 'any') attrs.type = rule.type;
       for (const [key, value] of Object.entries(rule)) {
-        if (key === 'formulae' || key === 'type' || key === '_ogridOrigin' || value === undefined) continue;
+        if (key === 'type' || !RULE_ATTRIBUTES.has(key) || value === undefined) continue;
         attrs[key] = typeof value === 'boolean' ? (value ? '1' : '0') : String(value);
       }
       const node = element('dataValidation', attrs);

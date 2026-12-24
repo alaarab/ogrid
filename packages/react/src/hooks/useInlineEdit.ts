@@ -32,6 +32,7 @@ import {
   parseValue,
   isColumnEditable,
   getCellValue as coreGetCellValue,
+  isImeKeyEvent,
 } from '@alaarab/ogrid-core';
 import type { IColumnDef } from '../types';
 
@@ -232,6 +233,7 @@ export function useInlineEdit<T>(
         onCommit: commitEdit,
         onCancel: cancelEdit,
         onKeyDown: (e) => {
+          if (isImeKeyEvent(e)) return;
           if (e.key === 'Enter') {
             e.preventDefault?.();
             commitEdit();

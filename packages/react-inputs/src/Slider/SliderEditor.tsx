@@ -14,6 +14,7 @@
  * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import {
   clampValue,
@@ -248,7 +249,7 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
       // A blank box means "no change"; keep the current value.

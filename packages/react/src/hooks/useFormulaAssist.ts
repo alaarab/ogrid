@@ -11,6 +11,7 @@
  */
 
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { IFormulaCompletion } from '@alaarab/ogrid-core';
 import { useFormulaAssistModule } from './formulaAssistModule';
@@ -172,7 +173,7 @@ export function useFormulaAssist(params: UseFormulaAssistParams): UseFormulaAssi
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent): boolean => {
-      if (!open || e.nativeEvent.isComposing) return false;
+      if (!open || isImeKeyEvent(e)) return false;
       const consume = () => {
         e.preventDefault();
         e.stopPropagation();

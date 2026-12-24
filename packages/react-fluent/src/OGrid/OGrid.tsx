@@ -6,7 +6,7 @@ import { FormulaAssistPopup } from '../FormulaAssistPopup/FormulaAssistPopup';
 
 export type { IOGridProps } from '@alaarab/ogrid-react';
 
-export const OGrid = createOGrid({
+export const OGrid = /* @__PURE__ */ createOGrid({
   DataGridTable,
   ColumnChooser,
   PaginationControls,

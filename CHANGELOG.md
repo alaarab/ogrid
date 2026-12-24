@@ -4,6 +4,26 @@ All notable changes to OGrid will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `isImeKeyEvent` (`@alaarab/ogrid-core`): tells whether a key press belongs to an input method (Japanese, Chinese, Korean, ...). Use it in custom cell editors so the Enter that accepts a suggestion doesn't commit the cell.
+
+### Changed
+
+- **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 193 kB to 66 kB in Radix and from 233 kB to 119 kB in Fluent (minified and compressed, with all dependencies).
+
+### Fixed
+
+- **Cells stay under their headers with column virtualization** (`virtualScroll.columns`): after a horizontal scroll, body cells were shown under the wrong column headers. Skipped columns now keep their place in the table, including between pinned columns. Scrolled past the last unpinned column, the grid renders the last few columns instead of all of them.
+- **Typing with an input method** (`@alaarab/ogrid-react`, `-react-inputs`): the Enter that accepts a suggestion no longer commits or closes the cell editor, formula bar, name box, sheet name, filter, note, find box, date, time, color, slider or tags editor. Escape and the arrow keys stay with the suggestion list too.
+- **Date picker showed the previous day west of UTC** (`@alaarab/ogrid-react-inputs`): a `Date` value now opens on the day the grid displays, in every time zone.
+- **`<>` criteria match blanks and other types**: `COUNTIF`, `COUNTIFS`, `SUMIF`, `SUMIFS`, `AVERAGEIF`, `MAXIFS` and the like skipped blank cells and cells of another type, so `=COUNTIF(A1:A9,"<>apple")` counted too few. Results now match Excel.
+- **Exported workbooks open again** (`@alaarab/ogrid-react-xlsx`): files whose validation rules carry Excel's revision ids (`xr:uid`) exported as files that could not be opened. Sheets that declare an XML namespace twice now open too.
+- A validation rule over ten or more rows exports as one rule instead of several.
+- Editing a cell of a shared formula no longer changes text or sheet names in the neighboring formulas that look like references (`"Q1 2024"` became `"Q2 2024"`).
+- Ticking a row checkbox repaints only that row when the app holds the selection (`selectedRows`).
+- **The Fluent column chooser works from the keyboard** (`@alaarab/ogrid-react-fluent`): opening it moves focus into the dialog, Tab stays inside, and Escape returns focus to the button.
+
 ## [2.21.4] - 2026-12-22
 
 ### Fixed

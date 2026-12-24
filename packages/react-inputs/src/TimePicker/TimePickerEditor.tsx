@@ -14,6 +14,7 @@
  * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { formatStoredTime, parseStoredTime } from '../shared/stored-format';
 import type { StoredTimeFormat } from '../shared/stored-format';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
@@ -198,7 +199,7 @@ export function TimePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
       // Only commit parseable text (in the detected format); otherwise refuse

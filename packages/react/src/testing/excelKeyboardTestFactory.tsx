@@ -88,6 +88,21 @@ export function createExcelKeyboardTests(OGrid: React.ComponentType<IOGridProps<
       expect(onCellValueChanged.mock.calls[0]?.[0]).toMatchObject({ columnId: 'b', oldValue: 'b1', newValue: 'xy' });
     });
 
+    it('the Enter that accepts an IME candidate stays in the editor; the next Enter commits', async () => {
+      const { grid, click, onCellValueChanged } = renderGrid();
+      click('r1', 'b');
+      fireEvent.keyDown(grid, { key: 'F2' });
+      const input = await editorInput(grid);
+      fireEvent.change(input, { target: { value: 'にほん' } });
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: true });
+      expect(onCellValueChanged).not.toHaveBeenCalled();
+      expect((await editorInput(grid)).value).toBe('にほん');
+      fireEvent.change(input, { target: { value: '日本' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(onCellValueChanged).toHaveBeenCalledTimes(1));
+      expect(onCellValueChanged.mock.calls[0]?.[0]).toMatchObject({ columnId: 'b', newValue: '日本' });
+    });
+
     it('Ctrl+letter does not start editing; F2 opens with the current value', async () => {
       const { grid, click } = renderGrid();
       click('r1', 'b');

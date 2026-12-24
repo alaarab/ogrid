@@ -55,9 +55,12 @@ export function useRowSelection<T>(params: UseRowSelectionParams<T>): UseRowSele
   const itemsRef = useLatestRef(items);
   const onSelectionChangeRef = useLatestRef(onSelectionChange);
 
+  // Only whether selection is controlled: depending on the set itself would
+  // recreate the row handlers on every toggle and repaint every row.
+  const isControlled = controlledSelectedRows !== undefined;
   const updateSelection = useCallback(
     (newSelectedIds: Set<RowId>) => {
-      if (controlledSelectedRows === undefined) {
+      if (!isControlled) {
         setInternalSelectedRows(newSelectedIds);
       }
       onSelectionChangeRef.current?.({
@@ -65,7 +68,7 @@ export function useRowSelection<T>(params: UseRowSelectionParams<T>): UseRowSele
         selectedItems: itemsRef.current.filter((item) => newSelectedIds.has(getRowId(item))),
       });
     },
-    [controlledSelectedRows, onSelectionChangeRef, itemsRef, getRowId]
+    [isControlled, onSelectionChangeRef, itemsRef, getRowId]
   );
 
   // Read selectedRowIds via ref to avoid recreating this callback on every selection change

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { SearchRegular } from '@fluentui/react-icons';
 import styles from './ColumnHeaderFilter.module.scss';
 
@@ -39,7 +40,7 @@ export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
           onChange={(e) => onValueChange(e.target.value)}
           onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
             onInputKeyDown(e);
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeKeyEvent(e)) {
               e.preventDefault();
               onApply();
             }

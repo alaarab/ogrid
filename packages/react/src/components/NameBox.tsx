@@ -4,6 +4,7 @@
  * or a defined name and pressing Enter selects it; Escape reverts.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 
 export interface NameBoxProps {
   /** Active cell reference (e.g. "B3"), or null when no cell is active. */
@@ -58,7 +59,7 @@ export function NameBox({ cellRef, onNavigate, onCancel, style }: NameBoxProps):
       }}
       onBlur={reset}
       onKeyDown={(e) => {
-        if (readOnly) return;
+        if (readOnly || isImeKeyEvent(e)) return;
         if (e.key === 'Enter') {
           e.preventDefault();
           const text = (draft ?? shown).trim();

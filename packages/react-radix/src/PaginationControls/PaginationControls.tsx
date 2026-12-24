@@ -58,7 +58,7 @@ const CLASS_NAMES: PaginationControlsBaseClassNames = {
   pageSizeSelect: styles.pageSizeSelect,
 };
 
-export const PaginationControls: React.FC<IPaginationControlsProps> = React.memo((props) => (
+export const PaginationControls: React.FC<IPaginationControlsProps> = /* @__PURE__ */ React.memo((props) => (
   <PaginationControlsBase {...props} slots={SLOTS} classNames={CLASS_NAMES} />
 ));
 

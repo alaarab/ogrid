@@ -43,12 +43,18 @@ const FROZEN_PINNED_CELL_STYLE: React.CSSProperties = {
   zIndex: 'var(--ogrid-z-frozen-pinned, 9)' as unknown as number,
 };
 
-/** Extended props for column virtualization spacers. */
+/** Stands in for columns that column virtualization skips: one cell spanning them all. */
+const COLUMN_GAP_STYLE: React.CSSProperties = { padding: 0, border: 'none' };
+function renderColumnGap(key: string, span: number): React.ReactElement | null {
+  return span > 0 ? <td key={key} colSpan={span} style={COLUMN_GAP_STYLE} aria-hidden /> : null;
+}
+
+/** Extended props for column virtualization. */
 export interface BaseGridRowProps extends GridRowProps {
-  leftSpacerWidth?: number;
-  rightSpacerWidth?: number;
-  /** Maps local column index to global index in full visibleCols. */
+  /** Column virtualization: each rendered column's index among all visible columns, ascending. */
   globalColIndexMap?: number[];
+  /** Number of visible columns, rendered or not. */
+  columnCount?: number;
   /** Dynamic width for the row number column (from resize overrides). */
   rowNumWidth?: number;
   // Comparator-only: cell content reads these through refs, so they are props
@@ -137,7 +143,7 @@ function GridRowInner(props: BaseGridRowProps) {
     item, rowIndex, rowId, isSelected, visibleCols, columnMeta,
     renderCellContent, handleSingleRowClick, handleRowCheckboxChange,
     lastMouseShiftRef, hasCheckboxCol, hasRowNumbersCol, rowNumberOffset, rowNumber, ariaRowIndexBase,
-    leftSpacerWidth, rightSpacerWidth, globalColIndexMap, rowNumWidth,
+    globalColIndexMap, columnCount, rowNumWidth,
     selectionRange, activeCell, cutRange, tabStopColumn = -1, registerTabStop, mergePlan, frozen,
     customRowHeight, measureRowRef, onRowResizeStart, hiddenRowsBefore, hiddenRowsAfter, onUnhideRows, getCellNote, noteIdPrefix, conditionalFormat, styles, primitives,
     onRowHeaderPointerDown,
@@ -267,14 +273,13 @@ function GridRowInner(props: BaseGridRowProps) {
           )}
         </Td>
       )}
-      {leftSpacerWidth != null && leftSpacerWidth > 0 && (
-        <td style={{ padding: 0, border: 'none', width: leftSpacerWidth, minWidth: leftSpacerWidth }} aria-hidden />
-      )}
-      {visibleCols.map((col, colIdx) => {
+      {visibleCols.flatMap((col, colIdx) => {
         const globalIdx = globalColIndexMap ? (globalColIndexMap[colIdx] ?? colIdx) : colIdx;
+        const skipped = globalColIndexMap ? globalIdx - (globalColIndexMap[colIdx - 1] ?? -1) - 1 : 0;
+        const gap = renderColumnGap(`gap:${col.columnId}`, skipped);
         const merged = mergePlan?.[globalIdx];
         // Covered by a merged cell drawn from another cell.
-        if (merged === null) return null;
+        if (merged === null) return gap;
         // A merged cell draws its anchor's content and state.
         const cellRow = merged ? merged.anchorRow : rowIndex;
         const cellCol = merged ? merged.anchorCol : globalIdx;
@@ -318,7 +323,8 @@ function GridRowInner(props: BaseGridRowProps) {
           tint: bg && !surfaceState.isActiveRangeCell ? bg : undefined,
           opaque: isPinnedCell || !!frozen,
         });
-        return (
+        return [
+          gap,
           <Td
             key={col.columnId}
             ref={isTabStop ? registerTabStop : undefined}
@@ -346,12 +352,11 @@ function GridRowInner(props: BaseGridRowProps) {
                 <span id={noteDescId} hidden>{`Note: ${note.text}`}</span>
               </>
             )}
-          </Td>
-        );
+          </Td>,
+        ];
       })}
-      {rightSpacerWidth != null && rightSpacerWidth > 0 && (
-        <td style={{ padding: 0, border: 'none', width: rightSpacerWidth, minWidth: rightSpacerWidth }} aria-hidden />
-      )}
+      {globalColIndexMap && columnCount != null &&
+        renderColumnGap('gap:end', columnCount - 1 - (globalColIndexMap[globalColIndexMap.length - 1] ?? -1))}
     </Tr>
   );
 }

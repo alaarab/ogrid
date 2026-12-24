@@ -26,6 +26,7 @@ import {
   headerReferencingFormulas,
   indexToColumnLetter,
   normalizeCellValue,
+  ownFormula,
   pxToColumnWidth,
   sheetToGridData,
   type SheetGridData,
@@ -1057,7 +1058,7 @@ function detachSharedFormula(ws: ExcelJS.Worksheet, cell: ExcelJS.Cell): void {
   const v = cell.value as (ExcelJS.CellFormulaValue & { shareType?: string; ref?: string }) | null;
   if (!v || typeof v !== 'object') return;
   if ('sharedFormula' in v) {
-    const own = cell.formula;
+    const own = ownFormula(cell);
     if (own) cell.value = { formula: own, result: (v as ExcelJS.CellSharedFormulaValue).result } as ExcelJS.CellFormulaValue;
     return;
   }
@@ -1070,7 +1071,7 @@ function detachSharedFormula(ws: ExcelJS.Worksheet, cell: ExcelJS.Cell): void {
       const dep = ws.findRow(r)?.findCell(c);
       const dv = dep?.value as ExcelJS.CellSharedFormulaValue | undefined;
       if (dep && dep !== cell && dv && typeof dv === 'object' && dv.sharedFormula === cell.address) {
-        dep.value = { formula: dep.formula, result: dv.result } as ExcelJS.CellFormulaValue;
+        dep.value = { formula: ownFormula(dep), result: dv.result } as ExcelJS.CellFormulaValue;
       }
     }
   }

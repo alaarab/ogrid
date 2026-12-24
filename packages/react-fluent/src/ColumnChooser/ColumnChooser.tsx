@@ -1,8 +1,6 @@
 import * as React from 'react';
-import { useRef, useEffect, useLayoutEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, Checkbox } from '@fluentui/react-components';
-import type { CheckboxOnChangeData } from '@fluentui/react-components';
+import { Button, Checkbox, Popover, PopoverSurface } from '@fluentui/react-components';
+import type { CheckboxOnChangeData, OnOpenChangeData, OpenPopoverEvents } from '@fluentui/react-components';
 import { TableSettingsRegular, ChevronDownRegular, ChevronUpRegular } from '@fluentui/react-icons';
 import type { IColumnChooserProps } from '@alaarab/ogrid-react';
 import {
@@ -44,60 +42,38 @@ const CLASS_NAMES: ColumnChooserContentClassNames = {
 
 export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
   const { columns, visibleColumns, onVisibilityChange, onSetVisibleColumns, className } = props;
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
 
   const {
-    open, handleToggle, handleClose,
+    open, setOpen, handleToggle,
     handleCheckboxChange: setColumnVisible,
     handleSelectAll, handleClearAll,
     visibleCount, totalCount,
   } = useColumnChooserState({ columns, visibleColumns, onVisibilityChange, onSetVisibleColumns });
-  const portalTheme = usePortalTheme(buttonRef, open);
-
-  // The dropdown is portaled (into the FluentProvider for Fluent tokens; portalTheme carries the
-  // grid's --ogrid-* tokens) and fixed-positioned under the button: the grid container's
-  // overflow:hidden would otherwise clip it.
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
-  useLayoutEffect(() => {
-    const button = buttonRef.current;
-    if (!open || !button) { setPosition(null); return; }
-    const place = () => {
-      const rect = button.getBoundingClientRect();
-      setPosition({ top: rect.bottom + 4, right: Math.max(0, window.innerWidth - rect.right) });
-    };
-    place();
-    const handleScroll = (e: Event) => {
-      if (e.target instanceof Node && dropdownRef.current?.contains(e.target)) return;
-      place();
-    };
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleClickOutside = (event: MouseEvent): void => {
-      const target = event.target as Node;
-      if (
-        dropdownRef.current && !dropdownRef.current.contains(target) &&
-        buttonRef.current && !buttonRef.current.contains(target)
-      ) {
-        handleClose();
-      }
-    };
-    const timeoutId = setTimeout(() => { document.addEventListener('mousedown', handleClickOutside); }, 0);
-    return () => { clearTimeout(timeoutId); document.removeEventListener('mousedown', handleClickOutside); };
-  }, [open, handleClose]);
+  // The surface is portaled out of the grid (whose overflow:hidden would clip it), so it
+  // carries the grid's --ogrid-* tokens itself.
+  const portalTheme = usePortalTheme(containerRef, open);
 
   const handleCheckboxChange = (columnKey: string) => (checked: boolean) => setColumnVisible(columnKey)(checked);
 
+  const handleOpenChange = (event: OpenPopoverEvents, data: OnOpenChangeData) => {
+    // The button's own click toggles; it is not a click outside.
+    if (data.open || (event.target instanceof Node && buttonRef.current?.contains(event.target))) return;
+    setOpen(false);
+  };
+
+  // Closing removes the focused control. Return focus to the button, unless the user moved it elsewhere.
+  React.useEffect(() => {
+    if (!open) return;
+    return () => {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body) buttonRef.current?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
   return (
-    <div className={`${styles.container} ${className || ''}`}>
+    <div ref={containerRef} className={`${styles.container} ${className || ''}`}>
       <Button
         ref={buttonRef}
         appearance="outline"
@@ -109,29 +85,31 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
         Column Visibility ({visibleCount} of {totalCount})
         {open ? <ChevronUpRegular /> : <ChevronDownRegular />}
       </Button>
-
-      {open && position && createPortal(
-        <div
-          ref={dropdownRef}
-          className={styles.dropdown}
-          style={{ ...portalTheme, top: position.top, right: position.right }}
-          role="dialog"
-          aria-label="Column visibility"
+      {/* Mounted only while open: Fluent's focus handling listens for Tab on the whole page. */}
+      {open && (
+        <Popover
+          open
+          onOpenChange={handleOpenChange}
+          positioning={{ target: buttonRef.current ?? undefined, position: 'below', align: 'end', offset: 4, overflowBoundaryPadding: 12 }}
+          surfaceMotion={null}
+          // Moves focus into the dialog and keeps Tab inside it.
+          trapFocus
         >
-          <ColumnChooserContent
-            columns={columns}
-            visibleColumns={visibleColumns}
-            visibleCount={visibleCount}
-            totalCount={totalCount}
-            handleSelectAll={handleSelectAll}
-            handleClearAll={handleClearAll}
-            handleCheckboxChange={handleCheckboxChange}
-            CheckboxItem={CheckboxItem}
-            classNames={CLASS_NAMES}
-            Actions={Actions}
-          />
-        </div>,
-        (buttonRef.current?.closest('.fui-FluentProvider') as HTMLElement | null) ?? document.body
+          <PopoverSurface className={styles.dropdown} style={{ ...portalTheme, padding: 0 }} aria-label="Column visibility">
+            <ColumnChooserContent
+              columns={columns}
+              visibleColumns={visibleColumns}
+              visibleCount={visibleCount}
+              totalCount={totalCount}
+              handleSelectAll={handleSelectAll}
+              handleClearAll={handleClearAll}
+              handleCheckboxChange={handleCheckboxChange}
+              CheckboxItem={CheckboxItem}
+              classNames={CLASS_NAMES}
+              Actions={Actions}
+            />
+          </PopoverSurface>
+        </Popover>
       )}
     </div>
   );

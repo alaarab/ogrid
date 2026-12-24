@@ -5,6 +5,7 @@
  * opening the browser's find, and the find input takes focus on every open.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type * as React from 'react';
 import type { FindReplacePanelProps } from '../components/BaseDataGridTable.types';
 
@@ -64,14 +65,14 @@ export function useFindReplacePanel({ find, onClose, focusRequest }: FindReplace
   }, [onClose, setMode]);
 
   const onFindKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    if (e.key !== 'Enter' || isImeKeyEvent(e)) return;
     e.preventDefault();
     if (e.shiftKey) prev();
     else next();
   }, [next, prev]);
 
   const onReplaceKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    if (e.key !== 'Enter' || isImeKeyEvent(e)) return;
     e.preventDefault();
     if (mode === 'replace') replace();
   }, [mode, replace]);

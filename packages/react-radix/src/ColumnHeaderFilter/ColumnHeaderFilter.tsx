@@ -32,7 +32,7 @@ const radixRenderers: FilterContentRenderers = createBaseFilterRenderers(
   }
 );
 
-export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = React.memo((props) => {
+export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ React.memo((props) => {
   const {
     columnName,
     filterType,

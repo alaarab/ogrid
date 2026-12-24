@@ -161,4 +161,4 @@ function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor
   );
 }
 
-export const DataGridTable = createDataGridTable(dataGridStyles, primitives);
+export const DataGridTable = /* @__PURE__ */ createDataGridTable(dataGridStyles, primitives);

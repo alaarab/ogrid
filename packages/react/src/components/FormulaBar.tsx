@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { useRef, useEffect } from 'react';
 import { FORMULA_BAR_STYLES, handleFormulaBarKeyDown } from '@alaarab/ogrid-core/formula';
-import { cycleReferenceAtCaret } from '@alaarab/ogrid-core';
+import { cycleReferenceAtCaret, isImeKeyEvent } from '@alaarab/ogrid-core';
 import { NameBox } from './NameBox';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 
@@ -87,7 +87,7 @@ export function FormulaBar({
         onChange={(e) => { if (!spillChild) onInputChange(e.target.value); }}
         {...assist.inputProps}
         onKeyDown={(e) => {
-          if (spillChild) return;
+          if (spillChild || isImeKeyEvent(e)) return;
           if (isEditing && assist.handleKeyDown(e)) return;
           if (isEditing && e.key === 'F4' && formulaText.startsWith('=')) {
             // F4 cycles the reference at the caret: A1 -> $A$1 -> A$1 -> $A1 (Excel).

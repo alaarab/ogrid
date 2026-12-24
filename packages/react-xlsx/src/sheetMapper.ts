@@ -17,7 +17,7 @@
 import ExcelJS from 'exceljs';
 import { readDataValidations, preserveDataValidationSerialization } from './dataValidation';
 import type { ISpillRange, IColumnDef, IDataValidationRule } from '@alaarab/ogrid-core';
-import { adjustFormulaReferences, parseCellRef, parseRange, tokenize } from '@alaarab/ogrid-core/formula';
+import { adjustFormulaReferences, parseCellRef, parseRange } from '@alaarab/ogrid-core/formula';
 import { normalizeFormula, rebaseFormulaRows } from './formulaReferences';
 import type { XlsxCellStyle } from './cellStyles';
 import type { IMergedCell } from './gridAdapter';
@@ -581,23 +581,27 @@ function readCellValue(
   return normalizeCellValue(v);
 }
 
-/** Shared-formula dependents get the master's formula moved by their own
- *  offset. ExcelJS's `cell.formula` does this with a regex that also rewrites
- *  string literals and quoted sheet names, so it is only the fallback. */
-function readFormula(cell: ExcelJS.Cell): string | undefined {
+/** A cell's own formula, as the file stores it. Shared-formula dependents get
+ *  the master's formula moved by their own offset. ExcelJS's `cell.formula`
+ *  does this with a regex that also rewrites string literals and quoted sheet
+ *  names, so it is only the fallback. */
+export function ownFormula(cell: ExcelJS.Cell): string | undefined {
   const v = cell.value as ExcelJS.CellSharedFormulaValue;
   const at = typeof v.sharedFormula === 'string' ? parseCellRef(v.sharedFormula) : null;
   const master = at ? cell.worksheet.findCell(at.row + 1, at.col + 1) : undefined;
   if (at && master?.formula) {
-    const formula = normalizeFormula(master.formula);
     try {
-      tokenize(formula.slice(1));
-      return adjustFormulaReferences(formula, Number(cell.col) - 1 - at.col, Number(cell.row) - 1 - at.row);
+      return adjustFormulaReferences(master.formula, Number(cell.col) - 1 - at.col, Number(cell.row) - 1 - at.row, true);
     } catch {
       // Syntax the tokenizer doesn't know: fall back to ExcelJS's translation.
     }
   }
-  return cell.formula ? normalizeFormula(cell.formula) : undefined;
+  return cell.formula;
+}
+
+function readFormula(cell: ExcelJS.Cell): string | undefined {
+  const formula = ownFormula(cell);
+  return formula ? normalizeFormula(formula) : undefined;
 }
 
 export function normalizeCellValue(v: ExcelJS.CellValue | undefined): unknown {

@@ -15,6 +15,7 @@
  * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import { getCalendarGrid, formatDate, DAY_NAMES, MONTH_NAMES } from '../DatePicker/calendar-utils';
 import {
@@ -330,7 +331,7 @@ export function DateTimePickerEditor<T>(props: ICellEditorProps<T>): React.React
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
       // Only commit parseable text; refuse raw garbage.

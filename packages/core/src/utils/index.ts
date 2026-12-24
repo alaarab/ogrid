@@ -66,6 +66,7 @@ export {
   createConditionPredicate,
 } from './conditionFilter';
 export { areGridRowPropsEqual, isRowInRange } from './gridRowComparator';
+export { isImeKeyEvent, type ImeKeyEventLike } from './imeEvent';
 export type { GridRowComparatorProps } from './gridRowComparator';
 export {
   getPinStateForColumn,

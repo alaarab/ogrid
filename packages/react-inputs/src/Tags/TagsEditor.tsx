@@ -23,6 +23,7 @@
  * Tags are stored as a comma-separated string.
  */
 import * as React from 'react';
+import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import {
   parseTags,
@@ -304,6 +305,7 @@ export function TagsEditor<T>(props: ICellEditorProps<T>): React.ReactElement {
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKeyEvent(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();

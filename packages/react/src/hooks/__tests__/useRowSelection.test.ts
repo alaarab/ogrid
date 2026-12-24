@@ -178,3 +178,20 @@ describe('useRowSelection over a sparse (windowed) rows array', () => {
     expect(Array.from(result.current.selectedRowIds).sort()).toEqual([2, 3, 7]);
   });
 });
+
+describe('useRowSelection handler identity', () => {
+  const items = [{ id: '1' }, { id: '2' }];
+  const getRowId = (item: { id: string }) => item.id;
+
+  it('keeps the row handlers when a controlled selection changes', () => {
+    const { result, rerender } = renderHook(
+      ({ selected }) => useRowSelection({ items, getRowId, rowSelection: 'multiple', controlledSelectedRows: selected, onSelectionChange: undefined }),
+      { initialProps: { selected: new Set(['1']) } },
+    );
+    const { handleRowCheckboxChange, updateSelection } = result.current;
+    rerender({ selected: new Set(['1', '2']) });
+    expect(result.current.selectedRowIds.size).toBe(2);
+    expect(result.current.handleRowCheckboxChange).toBe(handleRowCheckboxChange);
+    expect(result.current.updateSelection).toBe(updateSelection);
+  });
+});

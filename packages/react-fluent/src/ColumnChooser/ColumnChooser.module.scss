@@ -6,7 +6,6 @@
 }
 
 .dropdown {
-  position: fixed; // portaled; top/right are set inline from the button rect
   z-index: var(--ogrid-z-popover, 10001);
   min-width: 220px;
   display: flex;
