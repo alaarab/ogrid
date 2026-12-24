@@ -32,14 +32,19 @@ export function isDateFormat(numFmt: string | undefined): boolean {
   return tokenize(section).some((t) => t.kind === 'date' || t.kind === 'elapsed' || t.kind === 'ampm');
 }
 
-/** Date → Excel serial day number (UTC calendar, 1900 date system). */
-export function dateToSerial(date: Date): number {
+/** Days between Excel's 1900 date system and the 1904 one of old Mac files. */
+const DATE_1904 = 1462;
+
+/** Date → Excel serial day number (UTC calendar), in the 1900 date system unless told otherwise. */
+export function dateToSerial(date: Date, date1904 = false): number {
   const serial = (date.getTime() - EXCEL_EPOCH) / DAY_MS;
+  if (date1904) return serial - DATE_1904;
   // Excel's fictional 1900-02-29 sits at serial 60; earlier dates shift by one.
   return serial < 61 ? serial - 1 : serial;
 }
 
-function serialToDate(serial: number): Date {
+export function serialToDate(serial: number, date1904 = false): Date {
+  if (date1904) return new Date(EXCEL_EPOCH + Math.round((serial + DATE_1904) * DAY_MS));
   return new Date(EXCEL_EPOCH + Math.round((serial < 60 ? serial + 1 : serial) * DAY_MS));
 }
 
