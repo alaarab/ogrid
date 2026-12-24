@@ -210,20 +210,23 @@ export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = 
     const fields: string[] = [];
     row.eachCell((cell, column) => {
       while (fields.length < column - 1) fields.push('');
-      fields.push(write(map ? map(cell.value, column, number) : (formatted && cell.text) || plainValue(cell.value)));
+      fields.push(write(map ? map(cell.value, column, number) : formatted && !isUnsolved(cell.value) ? cell.text : plainValue(cell.value)));
     });
     lines.push(fields.join(delimiter));
   });
   return `${bom ? '\ufeff' : ''}${lines.map((line) => line + newline).join('')}`;
 }
 
+/** A formula whose result isn't known. */
+const isUnsolved = (value: CellValue) => value !== null && typeof value === 'object' && 'formula' in value && (value.result ?? null) === null;
+
 function plainValue(value: CellValue): unknown {
   if (value === null || typeof value !== 'object') return value === true ? 'TRUE' : value === false ? 'FALSE' : value;
   if (value instanceof Date) return isoDate(value);
   if ('error' in value) return value.error;
   if ('richText' in value) return displayText(value, undefined);
-  // Better the formula than nothing where the result isn't known.
-  if ('formula' in value && (value.result ?? null) === null) return `=${value.formula}`;
+  // Better the formula than nothing.
+  if ('formula' in value && isUnsolved(value)) return `=${value.formula}`;
   return 'result' in value ? plainValue(value.result as CellValue) : null;
 }
 

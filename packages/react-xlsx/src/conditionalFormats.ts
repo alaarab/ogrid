@@ -67,20 +67,21 @@ function styleOf(style: CellStyle | undefined, palette: ThemePalette): IConditio
 
 function boundOf(cfvo: ConditionalValue | undefined, fallback: 'min' | 'max'): IConditionalFormatValueBound | null {
   if (!cfvo) return { type: fallback };
-  const value = cfvo.value ?? (cfvo.type === 'percentile' ? 50 : 0);
+  const { type, value } = cfvo;
+  // The lowest and the highest value need no number, though a file may have something there.
+  if (type === 'min' || type === 'autoMin') return { type: 'min' };
+  if (type === 'max' || type === 'autoMax') return { type: 'max' };
   // Ends given by a formula are not modeled.
-  if (typeof value !== 'number') return null;
-  switch (cfvo.type) {
-    case 'min':
-    case 'autoMin': return { type: 'min' };
-    case 'max':
-    case 'autoMax': return { type: 'max' };
-    case 'num': return { type: 'number', value };
-    case 'percent':
-    case 'percentile': return { type: cfvo.type, value };
+  if (typeof value === 'string') return null;
+  switch (type) {
+    case 'num': return { type: 'number', value: value ?? 0 };
+    case 'percent': return { type, value: value ?? 0 };
+    case 'percentile': return { type, value: value ?? 50 };
     default: return null;
   }
 }
+
+const numberOr = (value: unknown, fallback: number) => typeof value === 'number' ? value : fallback;
 
 const ICON_SETS: Record<string, ConditionalFormatIconSet> = {
   '3Arrows': '3Arrows',
@@ -251,7 +252,7 @@ function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formul
       return {
         type: 'iconSet',
         iconSet,
-        thresholds: [low.value ?? 33, high.value ?? 67],
+        thresholds: [numberOr(cfvo[1]?.value, 33), numberOr(cfvo[2]?.value, 67)],
         thresholdType: low.type,
         ...(raw.reverse ? { reverse: true } : {}),
         ...(raw.showValue === false ? { iconOnly: true } : {}),

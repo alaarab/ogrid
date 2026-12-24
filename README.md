@@ -184,9 +184,9 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 | react-radix (PaginationControls only) | 72.92 kB | 73 kB |
 | react-fluent | 231.27 kB | 231.7 kB |
 | react-fluent (PaginationControls only) | 125.42 kB | 125.5 kB |
-| react-xlsx | 326.67 kB | 327.5 kB |
-| react-xlsx workbook engine only | 60.63 kB | 61.5 kB |
-| react-xlsx-browser | 324.96 kB | 325.5 kB |
+| react-xlsx | 327.86 kB | 328.5 kB |
+| react-xlsx workbook engine only | 61.99 kB | 62.5 kB |
+| react-xlsx-browser | 326.13 kB | 327 kB |
 | react validation form (lazy) | 6.65 kB | 6.7 kB |
 | react-radix validation dialog (lazy) | 9.74 kB | 10 kB |
 | react-fluent validation dialog (lazy) | 55.09 kB | 56.4 kB |

@@ -47,7 +47,8 @@ test('a streamed file switches to the editable model only after Enable editing',
   expect(docs).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(docs).toHaveLength(1));
-  expect(await screen.findByText('Alice')).toBeInTheDocument();
+  // The table is replaced once dragging is loaded, so an element found before that may be gone again.
+  await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument());
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
 }, 20000);
 

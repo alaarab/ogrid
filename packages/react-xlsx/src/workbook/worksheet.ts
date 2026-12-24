@@ -418,9 +418,14 @@ export class Worksheet {
     return this.content.tables.find((table) => table.name === name || table.displayName === name);
   }
   getTables(): Table[] { return this.content.tables; }
-  /** Turn a table into plain cells; its values stay. */
+  /** Turn a table into plain cells. Its values stay, and formulas that used it refer to the cells. */
   removeTable(name: string): void {
-    this.content.tables = this.content.tables.filter((table) => table.name !== name && table.displayName !== name);
+    const { tables } = this.content;
+    const table = this.getTable(name);
+    if (!table) return;
+    this.workbook.followTables([table]);
+    this.content.tables = tables.filter((other) => other !== table);
+    this.workbook.followTables([table]);
   }
   /** The table a cell is in. */
   tableAt(row: number, col: number): Table | undefined {

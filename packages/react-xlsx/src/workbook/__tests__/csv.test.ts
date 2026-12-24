@@ -62,6 +62,14 @@ describe('writeCsv', () => {
   test('values as shown, with other separators', () => {
     expect(writeCsv(book(), { formatted: true, delimiter: ';', newline: '\n', skipEmptyRows: true, bom: true })).toBe('\ufeffa,b;"say ""x""";" pad";;1,234.50;TRUE\n2;02-29-24;link\n');
   });
+  test('what a number format hides stays hidden', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.addRow([0, 5, { formula: 'A1', result: 0 }, 7]);
+    for (const [address, numFmt] of [['A1', '0;-0;;@'], ['B1', ';;;'], ['C1', '0;-0;;@']] as const) sheet.getCell(address).numFmt = numFmt;
+    expect(writeCsv(workbook, { formatted: true })).toBe(',,,7\r\n');
+    expect(writeCsv(workbook)).toBe('0,5,0,7\r\n');
+  });
   test('text a spreadsheet would run as a formula is made harmless', () => {
     const workbook = new Workbook();
     workbook.addWorksheet('S').addRow(['=1+1', '-5', '@x', -5]);

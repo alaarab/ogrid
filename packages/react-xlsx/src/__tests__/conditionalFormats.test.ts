@@ -123,3 +123,15 @@ describe('conditionalFormatsOf', () => {
     ]);
   });
 });
+
+test('ends without a number, and numbers where none is needed', () => {
+  const ws = new Workbook().addWorksheet('S');
+  ws.addRows([['A'], [1], [2], [3]]);
+  const add = (rule: Record<string, unknown>) => ws.addConditionalFormatting({ ref: 'A2:A4', rules: [rule as unknown as ConditionalFormattingRule] });
+  add({ type: 'iconSet', priority: 1, iconSet: '3Arrows', cfvo: [{ type: 'percent', value: 0 }, { type: 'percent' }, { type: 'percent' }] });
+  add({ type: 'iconSet', priority: 2, iconSet: '3Arrows', cfvo: [{ type: 'percent', value: 0 }, { type: 'percent', value: 0 }, { type: 'percent', value: 50 }] });
+  add({ type: 'colorScale', priority: 3, cfvo: [{ type: 'min', value: 'x' }, { type: 'max', value: 'A1' }], color: [{ argb: 'FFF8696B' }, { argb: 'FF63BE7B' }] });
+  add({ type: 'colorScale', priority: 4, cfvo: [{ type: 'formula', value: 'A1' }, { type: 'max' }], color: [{ argb: 'FFF8696B' }, { argb: 'FF63BE7B' }] });
+  const rules = conditionalFormatsOf(ws, { headerPromoted: true, columnCount: 1, rowCount: 3 });
+  expect(rules).toMatchObject([{ type: 'iconSet', thresholds: [33, 67] }, { type: 'iconSet', thresholds: [0, 50] }, { type: 'colorScale' }]);
+});

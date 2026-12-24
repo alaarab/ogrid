@@ -61,9 +61,12 @@ export function isFormula(text: string): boolean {
       if (ch === '(' && !spaced && text[at - 1] === ')') { open.push('f'); last = 'open'; at++; continue; }
       if (ch === '%' || (ch === '#' && isReference)) { at++; continue; }
       if (take(OPERATOR)) { last = 'operator'; continue; }
-      // A space between two references stands for the cells they share.
-      if (!spaced || !isReference || (ch !== '(' && !take(VALUE)?.groups?.reference)) return false;
-      if (ch === '(') { open.push('('); last = 'open'; at++; }
+      // A space between two references stands for the cells they share. A name or a function may stand for cells too.
+      const start = at;
+      const next = take(VALUE)?.groups;
+      if (!spaced || !isReference || (ch !== '(' && !next?.reference && !next?.word)) return false;
+      at = start;
+      last = 'operator';
       continue;
     }
     if (ch === '(' || ch === '{') { open.push(ch); last = 'open'; at++; continue; }
@@ -82,7 +85,7 @@ export function isFormula(text: string): boolean {
     // SUM(, and [1]!Rate( for a function of another workbook.
     if ((word && take(/\s*\(/y)) || (reference && take(/\(/y))) { open.push('f'); last = 'open'; continue; }
     last = 'value';
-    isReference = reference !== undefined || colon;
+    isReference = reference !== undefined || word !== undefined || colon;
   }
   return last === 'value' && !open.length;
 }

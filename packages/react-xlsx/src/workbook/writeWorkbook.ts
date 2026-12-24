@@ -12,7 +12,7 @@ import { StringTable } from './sharedStrings';
 import type { Row } from './cells';
 import type { SheetContent } from './sheetContent';
 import { SheetReader, type RowHandler } from './rowParser';
-import { mentionsSheet, moveXml } from './structure';
+import { isAffected, moveXml } from './structure';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { MAIN_NS } from './styles';
 import type { Table } from './tables';
@@ -94,6 +94,7 @@ export class WorkbookOutput {
     const source = file?.pkg;
     this.file = file;
     this.source = source;
+    for (const sheet of workbook.worksheets) if (sheet.opened) workbook.followTables(sheet.opened.tables);
     if (source) openStaleSheets(workbook, source);
 
     const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited) || workbook.moves.some((move) => move.kind === 'shift');
@@ -207,8 +208,7 @@ function refreshedCache(xml: string): string {
 function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
   for (const sheet of workbook.worksheets) {
     if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
-    const names = new Set(workbook.moves.slice(sheet.movesSeen).map((move) => move.sheet));
-    if (!mentionsSheet(source.text(sheet.part as string) ?? '', names)) continue;
+    if (!isAffected(source.text(sheet.part as string) ?? '', workbook.moves.slice(sheet.movesSeen))) continue;
     try {
       void sheet.content;
     } catch {

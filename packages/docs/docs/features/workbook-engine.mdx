@@ -30,7 +30,7 @@ const blob = await saveXlsx(workbook);
 const again = readXlsx(await blob.arrayBuffer());
 ```
 
-By itself the engine is 61 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
+By itself the engine is 62 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
 
 ## Reading
 
@@ -74,7 +74,7 @@ export function addRegion(bytes: Uint8Array): Uint8Array {
 }
 ```
 
-Inserting, deleting or renaming updates everything that refers to the place: formulas on every sheet, defined names, merges, rules, links, tables, print areas, images, chart ranges and pivot table sources.
+Inserting, deleting or renaming updates everything that refers to the place: formulas on every sheet, also where they name a table's columns as in `Sales[Amount]`, defined names, merges, rules, links, tables, print areas, images, chart ranges and pivot table sources.
 
 What the engine can't edit, it keeps: charts, pivot tables, slicers, sparklines, shapes, form controls, macros and links to other workbooks. Sheets you don't touch are copied to the new file as they were.
 
@@ -146,7 +146,7 @@ Measured with 50,000 rows × 10 columns of text, numbers, dates and formulas on 
 | Read all cells | 0.45 s | 1.8 s |
 | Write | 0.85 s | 2.2 s |
 | Memory in use after reading | 305 MB | 800 MB |
-| Size in a browser bundle (compressed) | 61 kB | 218 kB |
+| Size in a browser bundle (compressed) | 62 kB | 218 kB |
 
 ## Related
 

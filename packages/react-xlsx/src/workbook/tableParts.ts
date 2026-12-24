@@ -66,7 +66,7 @@ export function writeTable(table: Table, id: number): string {
     const keep = (name: string, value: string | undefined) => value === undefined ? '' : tag(name, child(before, name)?.attrs, escapeText(value.replace(/^=/, '')));
     const rest = before?.children.filter((item) => isElement(item) && !['calculatedColumnFormula', 'totalsRowFormula'].includes(localName(item))).map((item) => xmlOf(item as XmlElement)).join('') ?? '';
     return tag('tableColumn', { ...before?.attrs, id: columnId(column), name: excelName(column.name), totalsRowFunction: total, totalsRowLabel: table.totalsRow || before ? column.totalsRowLabel : undefined },
-      keep('calculatedColumnFormula', column.formula) + (total === 'custom' ? keep('totalsRowFormula', totalsFormula(table.name, column)) : '') + rest);
+      keep('calculatedColumnFormula', column.formula) + (total === 'custom' ? keep('totalsRowFormula', totalsFormula(table.displayName, column)) : '') + rest);
   }).join('');
   // Buttons only show over a header, and the filter stops above the totals.
   const filtered = encodeRange({ ...range, bottom: range.bottom - (table.totalsRow ? 1 : 0) });

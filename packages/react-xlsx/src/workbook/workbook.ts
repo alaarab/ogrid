@@ -5,6 +5,7 @@ import { SheetContent } from './sheetContent';
 import type { Steps } from './steps';
 import { StyleTable } from './styles';
 import { followMove, type Move } from './structure';
+import type { Table } from './tables';
 import type { ColorValue, WorkbookImage, WorkbookView, WorksheetProperties, WorksheetState, WorksheetView, PageSetup, HeaderFooter } from './types';
 import { Worksheet } from './worksheet';
 
@@ -113,7 +114,9 @@ export class Workbook implements DocumentProperties {
     if (!sheet || !this.tabs.includes(sheet)) return;
     this.reorder(this.tabs.filter((other) => other !== sheet));
     this.definedNames.entries = this.definedNames.entries.filter((entry) => entry.sheetId !== sheet.id);
+    const tables = this.tablesOf(sheet);
     this.move({ kind: 'remove', sheetId: sheet.id, sheet: sheet.name });
+    for (const table of tables) this.move({ kind: 'table', sheetId: sheet.id, sheet: sheet.name, table, to: undefined, range: undefined, columns: [] });
   }
 
   /** Put a sheet's tab at a zero-based position among the worksheets. */
@@ -159,22 +162,34 @@ export class Workbook implements DocumentProperties {
 
   /** @internal Names of all tables, in lower case, sheets that aren't open included. */
   tableNames(): Set<string> {
-    const names = this.sheets.flatMap((sheet) => sheet.opened ? sheet.opened.tables.map((table) => table.displayName)
-      : sheet.part === undefined ? [] : this.source?.tableNames(sheet.part) ?? []);
-    return new Set(names.map((name) => name.toLowerCase()));
+    return new Set(this.sheets.flatMap((sheet) => this.tablesOf(sheet)).map((name) => name.toLowerCase()));
+  }
+  private tablesOf(sheet: Worksheet): string[] {
+    if (sheet.opened) return sheet.opened.tables.map((table) => table.displayName);
+    return sheet.part === undefined ? [] : this.source?.tableNames(sheet.part) ?? [];
+  }
+
+  /** @internal Carry new names of tables and their columns to the formulas that use them. */
+  followTables(tables: readonly Table[]): void {
+    for (const table of tables) {
+      const move = table.changes();
+      if (move) this.move(move);
+    }
   }
 
   /** @internal Carry a change of rows, columns or sheet names to everything that refers to them. */
   move(move: Move): void {
     // Opened first: a sheet read afterwards would find the move among those it missed.
     const own = this.sheets.find((sheet) => sheet.id === move.sheetId);
-    if (move.kind === 'shift') void own?.content;
+    const tables = move.kind === 'shift' ? own?.content.tables ?? [] : [];
     this.moves.push(move);
     for (const sheet of this.sheets) if (sheet.opened) sheet.follow(move);
     const follow = (formula: string) => followMove(formula, undefined, move);
     this.definedNames.update((entry) => follow(entry.formula));
     for (const sheet of this.sheets) sheet.builtInNames = sheet.builtInNames.map((entry) => ({ ...entry, formula: follow(entry.formula) }));
-    if (move.kind !== 'rename') this.calcProperties = { ...this.calcProperties, fullCalcOnLoad: true };
+    const isName = move.kind === 'rename' || (move.kind === 'table' && move.to !== undefined && move.columns.every(({ to }) => to !== undefined));
+    if (!isName) this.calcProperties = { ...this.calcProperties, fullCalcOnLoad: true };
+    this.followTables(tables);
   }
 
   // ---- Pictures --------------------------------------------------------------------
