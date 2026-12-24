@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { act, configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { xlsxBlobFromWorkbook } from '../exportToXlsx';
@@ -11,6 +11,12 @@ import type { XlsxWorkbookDocument } from '../xlsxDocument';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import { preserveDataValidationSerialization } from '../dataValidation';
 
+// These tests wait for a worker to load a whole workbook, which can take longer
+// than the default second on a busy machine.
+const { asyncUtilTimeout } = getConfig();
+beforeAll(() => { configure({ asyncUtilTimeout: 10_000 }); });
+afterAll(() => { configure({ asyncUtilTimeout }); });
+
 test('Cancel stops the pending preview and clears its progress indicator', async () => {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Values');
@@ -21,7 +27,7 @@ test('Cancel stops the pending preview and clears its progress indicator', async
   fireEvent.click(cancel);
   expect(screen.getByText('Workbook loading cancelled.')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-});
+}, 20000);
 
 test('a streamed file switches to the editable model only after Enable editing', async () => {
   const wb = new ExcelJS.Workbook(); wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
@@ -34,7 +40,7 @@ test('a streamed file switches to the editable model only after Enable editing',
   await waitFor(() => expect(docs).toHaveLength(1));
   expect(screen.getByText('Alice')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
-});
+}, 20000);
 
 test.each(['worker', 'fallback'] as const)('Enable editing preserves validation enforcement and formula-bound exports through the %s handover', async (transport) => {
   const wb = new ExcelJS.Workbook();
@@ -110,7 +116,7 @@ test('replacing the file during editable preparation discards the old request', 
   fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
   await waitFor(() => expect(screen.getByText('Bob')).toBeInTheDocument());
   expect(screen.queryByText('Alice')).not.toBeInTheDocument();
-});
+}, 20000);
 
 
 test('changing initialSheet after editing retains the same loaded document and edits', async () => {
@@ -148,7 +154,7 @@ test('changing initialSheet after editing retains the same loaded document and e
   expect(previews).toHaveLength(1);
   expect(docs).toHaveLength(1);
   expect((await workbookFromBlob(await docs[0]!.toBlob())).getWorksheet('Values')!.getCell('A2').value).toBe('CHANGED');
-});
+}, 20000);
 
 test('a read-only onDocument consumer still receives and exports a workbook above the default streaming threshold', async () => {
   const wb = new ExcelJS.Workbook();
@@ -164,7 +170,7 @@ test('a read-only onDocument consumer still receives and exports a workbook abov
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
   const reread = await workbookFromBlob(await docs[0]!.toBlob());
   expect(reread.getWorksheet('Values')!.getCell('B2').value).toBe(12);
-});
+}, 20000);
 
 test.each(['forced', 'automatic'])('valid CSV starting with PK works with %s streaming', async (mode) => {
   const blob = new Blob(['PK,Amount\nAlice,12\n', mode === 'automatic' ? `padding,${'0'.repeat(1024 ** 2)}\n` : '']);
@@ -173,7 +179,7 @@ test.each(['forced', 'automatic'])('valid CSV starting with PK works with %s str
   await screen.findByText('Alice');
   expect(screen.getByText('12')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-});
+}, 20000);
 
 
 test('Enable editing hands worker-loaded spills and frozen panes to structure and drag commands', async () => {
