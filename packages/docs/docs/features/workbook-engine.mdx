@@ -1,0 +1,154 @@
+---
+sidebar_position: 17
+title: Excel Files Without a Grid
+description: Read, change and write .xlsx and CSV files in the browser, Node.js or a worker with the workbook engine behind the spreadsheet grid
+---
+
+# Excel Files Without a Grid
+
+The engine that opens and saves workbooks for the [spreadsheet grid](./xlsx-import) also works by itself, without React. It runs in browsers, workers, Node.js and Bun.
+
+```bash
+npm i @alaarab/ogrid-react-xlsx
+```
+
+```ts
+import { readXlsx, saveXlsx, Workbook } from '@alaarab/ogrid-react-xlsx/workbook';
+
+const workbook = new Workbook();
+const sheet = workbook.addWorksheet('Orders', { views: [{ state: 'frozen', ySplit: 1 }] });
+sheet.columns = [
+  { header: 'Customer', key: 'customer', width: 24 },
+  { header: 'Amount', key: 'amount', width: 12, style: { numFmt: '#,##0.00' } },
+];
+sheet.addRow({ customer: 'Acme Co', amount: 1250 });
+sheet.addRow({ customer: 'Globex', amount: 980.5 });
+sheet.getCell('B4').value = { formula: 'SUM(B2:B3)', result: 2230.5 };
+sheet.getRow(1).font = { bold: true };
+
+const blob = await saveXlsx(workbook);
+const again = readXlsx(await blob.arrayBuffer());
+```
+
+By itself the engine is 59 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
+
+## Reading
+
+`readXlsx(bytes)` takes an `ArrayBuffer` or `Uint8Array`. A sheet is parsed when you first use it, so opening a large workbook to look at one sheet is quick. In a page, `await sheet.load()` parses it in short turns, so the page keeps responding.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { readXlsx } from '@alaarab/ogrid-react-xlsx/workbook';
+
+const workbook = readXlsx(await readFile('report.xlsx'));
+for (const sheet of workbook.worksheets) {
+  sheet.eachRow((row, number) => {
+    row.eachCell((cell) => { console.log(sheet.name, cell.address, cell.value, cell.text); });
+  });
+}
+```
+
+`cell.value` is a number, string, boolean, `Date`, `null`, or an object for a formula (`{ formula, result }`), an error (`{ error: '#N/A' }`) or formatted text (`{ richText }`). `cell.text` is what Excel shows, number format applied.
+
+For files you don't trust, `readXlsx(bytes, { maxUncompressedBytes })` refuses a file before unpacking more than that.
+
+## Changing
+
+Cells, rows and columns have `value`, `font`, `fill`, `border`, `alignment`, `numFmt` and `protection`. Sheets have merges, data validation, conditional formatting, notes, links, images, tables, filters, print settings, page breaks and password protection. Defined names are in `workbook.definedNames`.
+
+```ts
+import { readXlsx, writeXlsx } from '@alaarab/ogrid-react-xlsx/workbook';
+
+export function addRegion(bytes: Uint8Array): Uint8Array {
+  const workbook = readXlsx(bytes);
+  const sheet = workbook.getWorksheet('Orders');
+  if (!sheet) throw new Error('No sheet called Orders');
+  sheet.insertColumns(2);
+  sheet.getCell('B1').value = 'Region';
+  sheet.dataValidations.add('B2:B100', { type: 'list', formulae: ['"North,South"'] });
+  sheet.addConditionalFormatting({
+    ref: 'C2:C100',
+    rules: [{ type: 'cellIs', operator: 'greaterThan', formulae: [1000], style: { font: { bold: true } } }],
+  });
+  return writeXlsx(workbook);
+}
+```
+
+Inserting, deleting or renaming updates everything that refers to the place: formulas on every sheet, defined names, merges, rules, links, tables, print areas, images, chart ranges and pivot table sources.
+
+What the engine can't edit, it keeps: charts, pivot tables, slicers, sparklines, shapes, form controls, macros and links to other workbooks. Sheets you don't touch are copied to the new file as they were.
+
+The engine doesn't calculate. Excel works out changed formulas when it opens the file. For results in your own code, use the [formula engine](./formulas), or set `cell.result`.
+
+## Saving
+
+| Function | Gives |
+|---|---|
+| `saveXlsx(workbook)` | A `Blob`, made in short turns so a page keeps responding. |
+| `writeXlsx(workbook)` | A `Uint8Array`, in one go. |
+| `writeXlsxTo(workbook, sink)` | Chunks of the file as they are made, for example to send them on. |
+
+All take `compressionLevel` from 0 to 9. `saveXlsx` also takes an `AbortSignal`.
+
+## Large files, bit by bit
+
+`openXlsxStream` reads rows without keeping them, and `XlsxStreamWriter` writes rows and lets go of them:
+
+```ts
+import { openXlsxStream, XlsxStreamWriter } from '@alaarab/ogrid-react-xlsx/workbook';
+
+export async function copyLargeOrders(file: Blob, target: WritableStream<Uint8Array>) {
+  const reader = await openXlsxStream(file);
+  const writer = new XlsxStreamWriter(target);
+  async function* largeOrders() {
+    for await (const row of reader.rows('Orders')) {
+      const amount = row.getCell('B').value;
+      if (typeof amount === 'number' && amount > 1000) yield row.values.slice(1);
+    }
+  }
+  await writer.addRows(writer.addWorksheet('Large orders'), largeOrders());
+  await writer.finish();
+}
+```
+
+## CSV
+
+`readCsv(textOrBytes)` finds out the delimiter and encoding, and turns numbers, dates, `TRUE`/`FALSE` and errors into values. What only looks like a number stays text, for example `007`. `writeCsv(sheet)` writes a sheet. `parseCsv(text)` only splits text into fields.
+
+## Coming from ExcelJS
+
+Up to version 2, OGrid used [ExcelJS](https://github.com/exceljs/exceljs). The engine has the same model of workbooks, worksheets, rows and cells, so most code needs a new import and little else.
+
+| ExcelJS | Here |
+|---|---|
+| `await workbook.xlsx.load(buffer)` | `const workbook = readXlsx(bytes)` |
+| `await workbook.xlsx.writeBuffer()` | `writeXlsx(workbook)` or `await saveXlsx(workbook)` |
+| `await workbook.xlsx.readFile(path)` | `readXlsx(await readFile(path))` |
+| `await workbook.csv.read(stream)` | `readCsv(textOrBytes)` |
+| `new ExcelJS.stream.xlsx.WorkbookReader(…)` | `await openXlsxStream(blob)` |
+| `new ExcelJS.stream.xlsx.WorkbookWriter(…)` with `row.commit()` | `new XlsxStreamWriter(target)` with `writer.flush(sheet)` |
+| `cell.value.hyperlink` | `cell.hyperlink`; `cell.value` is the text. Assigning `{ text, hyperlink }` still works. |
+| `cell.note` as text or object | Always an object with `texts`. Assigning text still works. |
+| `cell.fill.fgColor = …` changes the style in place | Styles are read-only. Assign a new one: `cell.fill = { ...cell.fill, … }` |
+| `worksheet.spliceRows(5, 2)` to delete | Works, and so does `worksheet.deleteRows(5, 2)`. |
+
+A few things differ on purpose:
+
+- Changing the style of one cell never changes others that had the same style.
+- Formulas, names, charts and pivot tables follow inserted and deleted rows and columns. In ExcelJS they stayed behind.
+- Charts, pivot tables, slicers, shapes and macros are kept. ExcelJS dropped them.
+- Stored results of `0`, `FALSE` and empty text are kept.
+
+Measured with 50,000 rows × 10 columns of text, numbers, dates and formulas on 4 cloud CPU cores (Bun 1.4.5, December 2026):
+
+| | OGrid | ExcelJS 4.4.0 |
+|---|---|---|
+| Read all cells | 0.45 s | 1.8 s |
+| Write | 0.85 s | 2.2 s |
+| Memory in use after reading | 305 MB | 800 MB |
+| Size in a browser bundle (compressed) | 59 kB | 218 kB |
+
+## Related
+
+- [XLSX Import & Export](./xlsx-import): the spreadsheet grid for these files
+- [Formulas](./formulas): calculate in your own code

@@ -279,3 +279,30 @@ test('text that no sheet uses any more is not left behind in the file', () => {
   // Sheet B wasn't opened and still points at the same entry.
   expect(readXlsx(writeXlsx(read)).getWorksheet('B')?.getCell('A1').value).toBe('public');
 });
+
+test('sparklines, slicers and macros stay, and sparklines follow their cells', () => {
+  const workbook = new Workbook();
+  workbook.addWorksheet('Data').addRows([[1, 2, 3], [4, 5, 6]]);
+  const x14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+  const spark = `<ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="${x14}"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines><x14:sparkline><xm:f>Data!A1:C1</xm:f><xm:sqref>E1</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext>`;
+  const slicers = `<ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" xmlns:x14="${x14}"><x14:slicerList><x14:slicer xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId7"/></x14:slicerList></ext>`;
+  const slicerPart = `<slicers xmlns="${x14}"><slicer name="Region" cache="Slicer_Region" rowHeight="230716"/></slicers>`;
+  const bytes = patch(writeXlsx(workbook), {
+    'xl/worksheets/sheet1.xml': (xml) => xml.replace('</worksheet>', `<extLst>${spark}${slicers}</extLst></worksheet>`),
+    'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.microsoft.com/office/2007/relationships/slicer" Target="../slicers/slicer1.xml"/></Relationships>',
+    'xl/slicers/slicer1.xml': slicerPart,
+    'xl/vbaProject.bin': 'macros',
+    'xl/_rels/workbook.xml.rels': (xml) => xml.replace('</Relationships>', '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>'),
+    '[Content_Types].xml': (xml) => xml.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'application/vnd.ms-excel.sheet.macroEnabled.main+xml').replace('</Types>', '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/><Override PartName="/xl/slicers/slicer1.xml" ContentType="application/vnd.ms-excel.slicer+xml"/></Types>'),
+  });
+  const read = readXlsx(bytes);
+  read.worksheets[0]?.insertRow(1, ['new']);
+  const parts = partsOf(read);
+  const sheet = parts['xl/worksheets/sheet1.xml'] as string;
+  expect(sheet).toContain('<xm:f>Data!A2:C2</xm:f><xm:sqref>E2</xm:sqref>');
+  const id = /<x14:slicer\b[^>]*r:id="(\w+)"/.exec(sheet)?.[1];
+  expect(parts['xl/worksheets/_rels/sheet1.xml.rels']).toMatch(new RegExp(`Id="${id}"[^>]*slicer1\\.xml|slicer1\\.xml[^>]*Id="${id}"`));
+  expect(parts['xl/slicers/slicer1.xml']).toBe(slicerPart);
+  expect(parts['xl/vbaProject.bin']).toBe('macros');
+  expect(parts['[Content_Types].xml']).toContain('macroEnabled');
+});

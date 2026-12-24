@@ -100,11 +100,11 @@ Use `=@A1:A10` to select the value on the formula's current sheet row. A horizon
 
 ### XLSX interoperability
 
-`react-xlsx` imports ExcelJS array formulas (`shareType: 'array'`, `ref`) and normalizes `_xlfn.` / `_xlws.` prefixes. It keeps cached children separate from inputs, preventing false spill collisions. Export writes one array formula at the anchor, the current `ref` extent, and cached values for all output cells. Spill references use Excel's `_xlfn.ANCHORARRAY(...)` representation in the file.
+`react-xlsx` imports array formulas and normalizes `_xlfn.` / `_xlws.` prefixes. It keeps cached children separate from inputs, preventing false spill collisions. Export writes one array formula at the anchor, the current `ref` extent, and cached values for all output cells. Spill references use Excel's `_xlfn.ANCHORARRAY(...)` representation in the file.
 
 OGrid preserves imported Excel 365 dynamic-array metadata and emits it for new spills, including the anchor's `cm` attribute, `XLDAPR` records, relationships, and content types. Excel can distinguish these dynamic spills from legacy fixed arrays. Untouched imported legacy arrays retain their fixed-array identity. Older Excel versions cannot evaluate the newer functions and may show `#NAME?` on recalculation.
 
-The file representation follows [ExcelJS's array formula API](https://github.com/exceljs/exceljs#array-formula) and [Microsoft's dynamic-array metadata schema](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/d1ef676d-d970-4ddd-b642-62f5e0c291e0). Regression tests write and re-read real `.xlsx` files and inspect their metadata. Excel desktop opening has not been manually tested in this worktree.
+In a [`Workbook`](./workbook-engine), such a cell has the value `{ formula, shareType: 'array', ref, dynamic: true }`. In the file it follows [Microsoft's dynamic-array metadata schema](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/d1ef676d-d970-4ddd-b642-62f5e0c291e0). Regression tests write and re-read real `.xlsx` files and inspect their metadata. Excel desktop opening has not been manually tested in this worktree.
 
 ## Entering formulas
 

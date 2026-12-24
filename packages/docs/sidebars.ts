@@ -63,6 +63,7 @@ const sidebars: SidebarsConfig = {
         'features/status-bar',
         'features/csv-export',
         'features/xlsx-import',
+        'features/workbook-engine',
         'features/server-side-data',
         'features/keyboard-navigation',
         'features/mobile-touch',
