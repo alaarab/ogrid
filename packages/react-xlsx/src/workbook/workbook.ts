@@ -1,0 +1,208 @@
+// The workbook: its sheets, and what they share.
+
+import { DefinedNames } from './definedNames';
+import { SheetContent } from './sheetContent';
+import { StyleTable } from './styles';
+import { followMove, type Move } from './structure';
+import type { ColorValue, WorkbookImage, WorkbookView, WorksheetProperties, WorksheetState, WorksheetView, PageSetup, HeaderFooter } from './types';
+import { Worksheet } from './worksheet';
+
+/** The file a workbook was read from: sheets nobody opened yet, and parts to carry along. */
+export interface WorkbookSource {
+  /** Fill a sheet's content from its part, if it has one. */
+  read(content: SheetContent): void;
+  tabColor(worksheet: Worksheet): ColorValue | undefined;
+  /** Names of the tables on each sheet part. */
+  tableNames(part: string): string[];
+}
+
+/** A tab that isn't a worksheet, such as a chart that fills a sheet. It is carried along. */
+export interface OtherSheet { id: number; name: string; state: WorksheetState; part: string }
+
+/** A picture, and where the source file has it. */
+export type StoredImage = WorkbookImage & { part?: string };
+
+export interface AddWorksheetOptions {
+  state?: WorksheetState;
+  properties?: WorksheetProperties;
+  views?: WorksheetView[];
+  pageSetup?: PageSetup;
+  headerFooter?: HeaderFooter;
+}
+
+/** Facts about the document, as in Excel's File > Info. */
+export interface DocumentProperties {
+  title?: string;
+  subject?: string;
+  creator?: string;
+  keywords?: string;
+  description?: string;
+  lastModifiedBy?: string;
+  category?: string;
+  manager?: string;
+  company?: string;
+  language?: string;
+  contentStatus?: string;
+  revision?: number;
+  created?: Date;
+  modified?: Date;
+  lastPrinted?: Date;
+}
+
+export class Workbook implements DocumentProperties {
+  title?: string;
+  subject?: string;
+  creator?: string;
+  keywords?: string;
+  description?: string;
+  lastModifiedBy?: string;
+  category?: string;
+  manager?: string;
+  company?: string;
+  language?: string;
+  contentStatus?: string;
+  revision?: number;
+  created?: Date;
+  modified?: Date;
+  lastPrinted?: Date;
+  /** `date1904`: days are counted from 1904, as old Mac files do. */
+  properties: { date1904?: boolean } = {};
+  calcProperties: { fullCalcOnLoad?: boolean } = {};
+  views: WorkbookView[] = [];
+  readonly definedNames = new DefinedNames(this);
+  /** XML of the theme, which says what theme colors and fonts look like. */
+  theme: string | undefined;
+  /** @internal */ styles = new StyleTable();
+  /** @internal */ images: StoredImage[] = [];
+  /** @internal */ source: WorkbookSource | undefined;
+  /** @internal What happened to rows, columns and sheets since the file was read. */ moves: Move[] = [];
+  /** @internal Every tab in order, those that aren't worksheets included. */ tabs: Array<Worksheet | OtherSheet> = [];
+  private get sheets(): Worksheet[] { return this.tabs.filter((tab) => tab instanceof Worksheet); }
+
+  // ---- Sheets -------------------------------------------------------------------
+
+  /** Sheets in tab order. */
+  get worksheets(): Worksheet[] { return this.sheets; }
+  /** By name (case doesn't matter, as in Excel) or by id. */
+  getWorksheet(which: string | number): Worksheet | undefined {
+    if (typeof which === 'number') return this.sheets.find((sheet) => sheet.id === which);
+    const wanted = which.toLowerCase();
+    return this.sheets.find((sheet) => sheet.name.toLowerCase() === wanted);
+  }
+  eachSheet(callback: (sheet: Worksheet, id: number) => void): void {
+    for (const sheet of this.worksheets) callback(sheet, sheet.id);
+  }
+
+  addWorksheet(name?: string, { state, ...settings }: AddWorksheetOptions = {}): Worksheet {
+    const id = Math.max(0, ...this.tabs.map((sheet) => sheet.id), ...this.moves.map((move) => move.sheetId)) + 1;
+    let title = name;
+    for (let n = id; title === undefined; n++) if (!this.getWorksheet(`Sheet${n}`)) title = `Sheet${n}`;
+    this.checkName(title);
+    const sheet = new Worksheet(this, id, title);
+    sheet.movesSeen = this.moves.length;
+    sheet.opened = Object.assign(new SheetContent(sheet), settings);
+    if (state) sheet.state = state;
+    this.tabs.push(sheet);
+    return sheet;
+  }
+
+  /** Remove a sheet. Formulas that used it show #REF!, as in Excel. */
+  removeWorksheet(which: string | number | Worksheet): void {
+    const sheet = which instanceof Worksheet ? which : this.getWorksheet(which);
+    if (!sheet || !this.tabs.includes(sheet)) return;
+    this.reorder(this.tabs.filter((other) => other !== sheet));
+    this.definedNames.entries = this.definedNames.entries.filter((entry) => entry.sheetId !== sheet.id);
+    this.move({ kind: 'remove', sheetId: sheet.id, sheet: sheet.name });
+  }
+
+  /** Put a sheet's tab at a zero-based position among the worksheets. */
+  moveWorksheet(which: string | number | Worksheet, position: number): void {
+    const sheet = which instanceof Worksheet ? which : this.getWorksheet(which);
+    if (!sheet || !this.tabs.includes(sheet)) throw new Error(`No worksheet ${which}`);
+    const rest = this.tabs.filter((other) => other !== sheet);
+    const next = rest.filter((other) => other instanceof Worksheet)[position];
+    rest.splice(next ? rest.indexOf(next) : rest.length, 0, sheet);
+    this.reorder(rest);
+  }
+  /** Views name tabs by position; let them go on naming the same ones. */
+  private reorder(tabs: Array<Worksheet | OtherSheet>): void {
+    const before = this.tabs;
+    const place = (index: number | undefined) => {
+      if (index === undefined) return undefined;
+      const at = tabs.indexOf(before[index] as Worksheet);
+      return at < 0 ? Math.max(0, Math.min(index, tabs.length - 1)) : at;
+    };
+    this.views = this.views.map((view) => ({ ...view, activeTab: place(view.activeTab), firstSheet: place(view.firstSheet) }));
+    this.tabs = tabs;
+  }
+
+  /** @internal Add a tab of a file. */
+  attach(id: number, name: string, part: string, state: WorksheetState = 'visible', isWorksheet = true): void {
+    if (isWorksheet) this.tabs.push(Object.assign(new Worksheet(this, id, name, part), { state }));
+    else this.tabs.push({ id, name, state, part });
+  }
+  /** @internal */
+  peekTabColor(sheet: Worksheet): ColorValue | undefined {
+    return sheet.part === undefined ? undefined : this.source?.tabColor(sheet);
+  }
+
+  /** @internal Throws when Excel would not accept the name. */
+  checkName(name: string, renamed?: Worksheet): void {
+    if (typeof name !== 'string' || !name.trim()) throw new Error('A worksheet needs a name');
+    if (name.length > 31) throw new Error(`Worksheet name ${name} is longer than 31 characters`);
+    if (/[*?:\\/[\]]/.test(name)) throw new Error(`Worksheet name ${name} cannot include any of: * ? : \\ / [ ]`);
+    if (/^'|'$/.test(name)) throw new Error(`Worksheet name ${name} cannot start or end with a single quote`);
+    if (name.toLowerCase() === 'history') throw new Error('Excel reserves the worksheet name History');
+    if (this.tabs.some((sheet) => sheet !== renamed && sheet.name.toLowerCase() === name.toLowerCase())) throw new Error(`Worksheet name already exists: ${name}`);
+  }
+
+  /** @internal Names of all tables, in lower case, sheets that aren't open included. */
+  tableNames(): Set<string> {
+    const names = this.sheets.flatMap((sheet) => sheet.opened ? sheet.opened.tables.map((table) => table.displayName)
+      : sheet.part === undefined ? [] : this.source?.tableNames(sheet.part) ?? []);
+    return new Set(names.map((name) => name.toLowerCase()));
+  }
+
+  /** @internal Carry a change of rows, columns or sheet names to everything that refers to them. */
+  move(move: Move): void {
+    // Opened first: a sheet read afterwards would find the move among those it missed.
+    const own = this.sheets.find((sheet) => sheet.id === move.sheetId);
+    if (move.kind === 'shift') void own?.content;
+    this.moves.push(move);
+    for (const sheet of this.sheets) if (sheet.opened) sheet.follow(move);
+    const follow = (formula: string) => followMove(formula, undefined, move);
+    this.definedNames.update((entry) => follow(entry.formula));
+    for (const sheet of this.sheets) sheet.builtInNames = sheet.builtInNames.map((entry) => ({ ...entry, formula: follow(entry.formula) }));
+    if (move.kind !== 'rename') this.calcProperties = { ...this.calcProperties, fullCalcOnLoad: true };
+  }
+
+  // ---- Pictures --------------------------------------------------------------------
+
+  /** Add a picture to place on sheets with `worksheet.addImage`. Returns its id. */
+  addImage(image: WorkbookImage): number {
+    return this.images.push({ ...image }) - 1;
+  }
+  getImage(id: number): WorkbookImage | undefined { return this.images[id]; }
+
+  // ---- Copy -------------------------------------------------------------------------
+
+  /** An independent copy. Sheets that aren't open cost nothing, and both sides go on using one style table, which only grows. */
+  clone(): Workbook {
+    const copy = new Workbook();
+    const definedNames = new DefinedNames(copy);
+    definedNames.entries = this.definedNames.entries.map((entry) => ({ ...entry }));
+    const tabs = this.tabs.map((sheet) => {
+      if (!(sheet instanceof Worksheet)) return sheet;
+      const next = new Worksheet(copy, sheet.id, sheet.name, sheet.part);
+      next.state = sheet.state;
+      next.builtInNames = [...sheet.builtInNames];
+      next.movesSeen = sheet.movesSeen;
+      next.opened = sheet.opened?.copyTo(next);
+      return next;
+    });
+    return Object.assign(copy, this, {
+      definedNames, tabs, properties: { ...this.properties }, calcProperties: { ...this.calcProperties },
+      views: this.views.map((view) => ({ ...view })), images: [...this.images], moves: [...this.moves],
+    });
+  }
+}
