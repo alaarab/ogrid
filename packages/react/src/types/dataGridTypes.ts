@@ -959,8 +959,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   onFormulaCellChanged?: (col: number, row: number) => void;
   /** Every formula, for references to follow the cells that move. */
   getAllFormulas?: () => Array<{ col: number; row: number; formula: string }>;
-  /** The record of a sheet row, also when it is not displayed. */
-  getSheetItem?: (sheetRow: number) => T | undefined;
+  /** The records of all sheet rows, also those that are not displayed. */
+  getSheetItems?: () => readonly (T | undefined)[];
   /** Names of ranges, in capitals: `Q1` is not a cell when it is a name. */
   formulaNames?: ReadonlySet<string>;
   /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */

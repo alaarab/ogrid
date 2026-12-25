@@ -156,4 +156,12 @@ describe('computeAggregations', () => {
     expect(result!.sum).toBe(120); // (10+20+30) * 2
     expect(result!.avg).toBe(40);
   });
+
+  it('takes what the cells show from readCell', () => {
+    const items = [{ amount: 1 }, { amount: 2 }, { amount: 3 }];
+    const shown = [10, undefined, 30];
+    const range = { startRow: 0, startCol: 0, endRow: 2, endCol: 0 };
+    expect(computeAggregations(items, [{ columnId: 'amount', name: 'Amount' }], range, (row) => shown[row]))
+      .toEqual({ sum: 40, avg: 20, min: 10, max: 30, count: 2 });
+  });
 });

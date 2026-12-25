@@ -16,6 +16,7 @@ export {
   countLeafColumns,
   insertColumnAt,
   removeColumnById,
+  restoreColumns,
   createStructureColumn,
   remapMergedCells,
 } from './structureEdits';

@@ -23,6 +23,8 @@ export interface OGridColumnVisibilityModel {
   getState: () => IColumnVisibilityState;
   getUserVisible: () => Set<string>;
   setState: (state: IColumnVisibilityState) => void;
+  /** Sets the uncontrolled state without telling the host, for a switch to another sheet. */
+  setInternalState: (state: IColumnVisibilityState | undefined) => void;
   onDisplayedChange: (next: Set<string>) => void;
   onFitHiddenColumnsChange?: (columnIds: Set<string>) => void;
 }
@@ -36,7 +38,7 @@ export function useOGridColumnVisibilityModel(
   const active = columnVisibility !== undefined || defaultColumnVisibility !== undefined || onColumnVisibilityChange !== undefined;
   const controlled = columnVisibility !== undefined;
 
-  const [internalState, setInternalState] = useState(() => normalizeColumnVisibility(defaultColumnVisibility));
+  const [internalState, setInternal] = useState(() => normalizeColumnVisibility(defaultColumnVisibility));
   const [fitHidden, setFitHidden] = useState<Set<string>>(NO_COLUMNS);
 
   const state = useMemo(
@@ -65,10 +67,12 @@ export function useOGridColumnVisibilityModel(
     if (sameColumnVisibility(stateRef.current, next)) return;
     stateRef.current = next;
     const callbacks = callbacksRef.current;
-    if (!callbacks.controlled) setInternalState(next);
+    if (!callbacks.controlled) setInternal(next);
     callbacks.onColumnVisibilityChange?.(next);
     callbacks.onVisibleColumnsChange?.(resolveColumnVisibility(columnsRef.current, next));
   }, []);
+
+  const setInternalState = useCallback((next: IColumnVisibilityState | undefined) => setInternal(normalizeColumnVisibility(next)), []);
 
   const onDisplayedChange = useCallback((next: Set<string>) => {
     const previous = displayedRef.current;
@@ -81,7 +85,7 @@ export function useOGridColumnVisibilityModel(
   const getUserVisible = useCallback(() => resolveColumnVisibility(columnsRef.current, stateRef.current), []);
 
   return useMemo(() => active ? {
-    state, userVisible, displayed, getState, getUserVisible, setState, onDisplayedChange,
+    state, userVisible, displayed, getState, getUserVisible, setState, setInternalState, onDisplayedChange,
     onFitHiddenColumnsChange: hideToFit ? onFitHiddenColumnsChange : undefined,
-  } : undefined, [active, state, userVisible, displayed, getState, getUserVisible, setState, onDisplayedChange, hideToFit, onFitHiddenColumnsChange]);
+  } : undefined, [active, state, userVisible, displayed, getState, getUserVisible, setState, setInternalState, onDisplayedChange, hideToFit, onFitHiddenColumnsChange]);
 }

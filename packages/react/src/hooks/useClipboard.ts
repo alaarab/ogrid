@@ -22,9 +22,14 @@ export interface UseClipboardParams<T> {
   beginBatch?: () => void;
   /** Run after deferred validation decisions and destination writes. */
   afterBatch?: (action: () => void) => void;
-  /** Internal source erasure is part of the move, not new user input. */
-  onCutClear?: (event: ICellValueChangedEvent<T>) => void;
-  /** Cells that a cut and paste moved, for the references of formulas to follow. In the same batch as the paste. */
+  /** Internal source erasure is part of the move, not new user input. A cell that isn't on screen has row index -1, and comes with its row in the sheet. */
+  onCutClear?: (event: ICellValueChangedEvent<T>, sheetRow?: number) => void;
+  /** All rows of the sheet, in which a cut finds its cells once they are not on screen. */
+  getSheetItems?: (() => readonly (T | undefined)[]) | undefined;
+  /**
+   * Cells that a cut and paste moved, for the references of formulas to follow. In the same batch as the paste.
+   * `fromRow` counts on into the rows of the sheet after those on screen, and `fromCol` into `flatColumns`.
+   */
   onCellsMoved?: (cells: IMovedCell[]) => void;
   /** Cells that got what others have. In the same batch as the paste. */
   onCellsCopied?: (cells: ICopiedPlace[], sheet?: string) => void;
@@ -188,6 +193,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const onCellValueChangedRef = useLatestRef(params.onCellValueChanged);
   const formulasRef = useLatestRef(params.formulas);
   const flatColumnsRef = useLatestRef(params.flatColumns);
+  const getSheetItemsRef = useLatestRef(params.getSheetItems);
   const getFormulaRef = useLatestRef(params.getFormula);
   const hasFormulaRef = useLatestRef(params.hasFormula);
   const setFormulaRef = useLatestRef(params.setFormula);
@@ -296,6 +302,19 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     fillClipboardEvent(event, cutSelection());
   }, [cutSelection]);
 
+  /** The cells on screen, and after them the rest of the sheet when part of the cut isn't there: another page, a filter, a hidden column. */
+  const withCutCells = useCallback((cut: ICutSource, items: T[], visibleCols: IColumnDef<T>[]) => {
+    const sheetItems = getSheetItemsRef.current?.();
+    const flatColumns = flatColumnsRef.current;
+    if (!sheetItems || !flatColumns) return { items, visibleCols };
+    const shown = new Set(items.map(rowKeyOf));
+    const shownColumns = new Set(visibleCols.map(({ columnId }) => columnId));
+    return {
+      items: cut.rowKeys.every((key) => shown.has(key)) ? items : [...items, ...sheetItems] as T[],
+      visibleCols: cut.columnIds.every((id) => shownColumns.has(id)) ? visibleCols : [...visibleCols, ...flatColumns],
+    };
+  }, [getSheetItemsRef, flatColumnsRef, rowKeyOf]);
+
   /**
    * Apply clipboard text at the selection anchor: values, formulas, pending
    * cut, undo batch. A block repeats over a selection that is an exact
@@ -360,14 +379,20 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
         if (afterBatch) onCellValueChanged(evt, () => { acceptedPasteEvents.push(evt); });
         else if (onCellValueChanged(evt) !== false) acceptedPasteEvents.push(evt);
       }
+      const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
+      const isOnScreen = (event: ICellValueChangedEvent<T>) => event.rowIndex < items.length;
       if (cut) previewCutClears?.(accepted => resolveCutClear({ cut, text,
         pasteEvents: pasteEvents.filter(event => accepted(event.rowIndex, event.columnId)),
         pastedFormulaCells: plannedFormulaKeys.filter(cell => accepted(cell.row, cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
-        anchorRow, anchorCol, items, visibleCols, rowKeyOf, isCoveredCell: isCoveredCellRef.current,
-      }));
+        anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current,
+      }).map((event) => isOnScreen(event) ? event : { ...event, rowIndex: -1 }));
       const clearSource = () => { if (cut) {
-        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, items, visibleCols, rowKeyOf, isCoveredCell: isCoveredCellRef.current };
-        for (const evt of resolveCutClear(moved)) (onCutClear ?? onCellValueChanged)(evt);
+        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current };
+        for (const evt of resolveCutClear(moved)) {
+          if (isOnScreen(evt)) (onCutClear ?? onCellValueChanged)(evt);
+          else if (onCutClear) onCutClear({ ...evt, rowIndex: -1 }, evt.rowIndex - items.length);
+          else onCellValueChanged({ ...evt, rowIndex: -1 });
+        }
         onCellsMoved?.(resolveCutMoves(moved));
       } };
       const { owner, sheetName, onCellsCopied } = originRef.current;
@@ -387,7 +412,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, withCutCells]);
 
   useEffect(() => {
     if (!waiting) return;

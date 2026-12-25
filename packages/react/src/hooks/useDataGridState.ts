@@ -309,7 +309,7 @@ export function useDataGridState<T>(
     setEditingCell,
     pendingEditorValue,
     setPendingEditorValue,
-  } = useCellEditing();
+  } = useCellEditing(props.sheetKey);
 
   const { activeCell, setActiveCell: setActiveCellRaw } = useActiveCell(wrapperRef, editingCell, scrollToIndexRef, ACTIVE_CELL_OPTIONS);
 
@@ -566,7 +566,7 @@ export function useDataGridState<T>(
     sheetKey: props.sheetKey,
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
-    getSheetItem: props.getSheetItem,
+    getSheetItems: props.windowed ? undefined : props.getSheetItems,
     formulaNames: props.formulaNames,
     onCellsMoved: props.onCellsMoved,
     onCellsCopied: props.onCellsCopied,
@@ -927,10 +927,17 @@ export function useDataGridState<T>(
   // Only the status bar shows aggregations; skip scanning the selection without one.
   // This also matters for windowed sources, whose rows array is re-created as every block loads.
   const hasStatusBar = !!statusBar;
-  const aggregation = useMemo(
-    () => (hasStatusBar ? computeAggregations(rowItems, visibleCols, cellSelection ? selectionRange : null) : null),
-    [hasStatusBar, rowItems, visibleCols, selectionRange, cellSelection]
-  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: formulaVersion changes when the results of formulas do
+  const aggregation = useMemo(() => {
+    if (!hasStatusBar) return null;
+    const readCell = !getFormulaValue && !mergeLayout ? undefined : (row: number, column: number) => {
+      const item = rowItems[row], col = visibleCols[column];
+      if (item === undefined || !col || isCoveredCell(mergeLayout, row, column)) return undefined;
+      const result = getFormulaValue?.(formulaCol(col.columnId), formulaRow(row));
+      return result === undefined ? getCellValue<T>(item, col) : result;
+    };
+    return computeAggregations(rowItems, visibleCols, cellSelection ? selectionRange : null, readCell);
+  }, [hasStatusBar, rowItems, visibleCols, selectionRange, cellSelection, mergeLayout, getFormulaValue, formulaVersion, formulaCol, formulaRow]);
 
   const statusBarConfig = useMemo(
     () => {

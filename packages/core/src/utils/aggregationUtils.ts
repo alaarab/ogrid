@@ -17,11 +17,14 @@ export interface AggregationResult {
  * Computes numeric aggregations (sum, avg, min, max, count) for selected cells.
  * Only numeric values are included in sum/avg/min/max. Count includes only numeric cells.
  * Returns null when selection is absent, has fewer than 2 cells, or contains no numeric values.
+ *
+ * @param readCell What a cell shows, by row and column in `items` and `visibleCols`. Without it, the value in the data.
  */
 export function computeAggregations<T>(
   items: T[],
   visibleCols: IColumnDef<T>[],
-  selectionRange: ISelectionRange | null
+  selectionRange: ISelectionRange | null,
+  readCell?: (row: number, col: number) => unknown,
 ): AggregationResult | null {
   if (!selectionRange) return null;
 
@@ -40,7 +43,7 @@ export function computeAggregations<T>(
       const item = items[r];
       const col = visibleCols[c];
       if (item === undefined || col === undefined) continue;
-      const raw = getCellValue(item, col);
+      const raw = readCell ? readCell(r, c) : getCellValue(item, col);
       // Blanks, booleans, Dates and non-numeric text are skipped (Excel COUNT semantics).
       if (typeof raw !== 'number' && (typeof raw !== 'string' || !NUMERIC_STRING_RE.test(raw.trim()))) continue;
       const num = Number(raw);

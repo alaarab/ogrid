@@ -91,6 +91,13 @@ All notable changes to OGrid will be documented in this file.
 ### Fixed
 
 - Grids with virtual rows draw their first rows on a server and in jsdom, where nothing has a height. They were empty there, also editable Excel sheets in your own tests.
+- Adding or removing a column no longer crashes a sorted or filtered grid with `formulas`, or sorts it by another column.
+- The status bar and the lists of value filters use the results of formulas, and leave out cells hidden under a merged cell.
+- Undo after typing over a formula gives back the value that the data had. It wrote the text of the formula into the data.
+- An open editor closes when the app shows another sheet. Its text could end up in that sheet.
+- A cut empties its cells also when they are on another page, filtered away or in a hidden column by the time of the paste.
+- Each sheet has its own hidden columns with `defaultColumnVisibility` and `onColumnVisibilityChange` too.
+- Undo puts a deleted column back in its column group, and in its place in a reordered grid.
 - The toolbar of an Excel grid formats all selected cells (`@alaarab/ogrid-react-xlsx`). It left out the rows that weren't on screen.
 - An Excel grid stays where it was when rows or columns are inserted or deleted, keeps the active cell, and Ctrl+Z works right after. Each sheet comes back with its selection and scroll position.
 - **Formula results match Excel's**: of the 30,758 formulas in the test files of Apache POI, 30,673 now give the result that Excel saved. What changed are the details of rounding, dates, text in calculations, criteria, lookups in unsorted lists, circular references and spills, and of functions such as `VALUE`, `INDIRECT`, `ROUND` and `TEXTJOIN`.
@@ -147,14 +154,14 @@ All notable changes to OGrid will be documented in this file.
 - **Date cells keep their time and stay dates** (`@alaarab/ogrid-react-xlsx`): editing or copying a date cell turned it into text or dropped its time. Numbers typed into cells formatted as text stay text.
 - **Row dragging without storing the order** (`rowDragging`): a dropped row jumped back when the app didn't keep the new order itself. It now stays until the app reorders its data. Moving a row with the keyboard keeps the active cell on that row, so it can be moved again.
 - **An open cell editor keeps its text while you scroll** a virtualized grid. The editor closes when its row is deleted.
-- An error thrown directly by `dataSource.fetchPage` reaches `onError` instead of crashing the grid.
+- An error thrown directly by `fetchPage` or by `getRows` of a windowed data source reaches `onError` instead of crashing the grid.
 - **The Fluent column chooser works from the keyboard** (`@alaarab/ogrid-react-fluent`): opening it moves focus into the dialog, Tab stays inside, and Escape returns focus to the button.
 - **Moving or copying cells by dragging keeps their stored values** (`rangeMove`): it used the displayed text, so `1234.567` shown as `$1,234.57` lost its last digit and dates lost their time.
 - Opening the date and time editor and closing it unchanged no longer shifts the value by the time zone (`@alaarab/ogrid-react-inputs`).
 - Filling dates down keeps the time of day across daylight saving changes.
 - Copying a formula that contains a line break pastes as one cell.
 - `COUNT` skips error cells and `COUNTA` counts them and `TRUE`/`FALSE`, as in Excel. `LOG` is exact for whole powers (`=LOG(1000)` is 3). Breaking a circular reference recalculates the cells that depend on it.
-- **Windowed data sources**: a block that returns fewer rows than asked for is no longer requested again and again, and `onFirstDataRendered` runs once the first row has loaded.
+- **Windowed data sources**: a block that returns fewer rows than asked for is no longer requested again and again, and `onFirstDataRendered` runs once the first row has loaded. Rows that the server adds after the last block load too.
 - The active cell and selection move back inside the grid when rows or columns are removed.
 - An open dropdown editor keeps its highlighted option when the grid renders again.
 - Find highlights work after server rendering.

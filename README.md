@@ -177,17 +177,17 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 
 | Entry | Minified + Brotli | Budget |
 |---|---|---|
-| core | 35.07 kB | 35.3 kB |
+| core | 35.30 kB | 35.6 kB |
 | core formula assist (lazy) | 5.44 kB | 5.6 kB |
 | core Excel functions (lazy) | 32.92 kB | 33.2 kB |
-| react | 173.86 kB | 174.8 kB |
-| react-radix | 207.66 kB | 208.8 kB |
+| react | 174.73 kB | 175.7 kB |
+| react-radix | 208.46 kB | 209.6 kB |
 | react-radix (PaginationControls only) | 22.73 kB | 22.9 kB |
-| react-fluent | 247.55 kB | 248.9 kB |
-| react-fluent (PaginationControls only) | 32.35 kB | 32.6 kB |
-| react-xlsx | 349.31 kB | 351.2 kB |
+| react-fluent | 248.25 kB | 249.6 kB |
+| react-fluent (PaginationControls only) | 32.31 kB | 32.6 kB |
+| react-xlsx | 350.09 kB | 351.9 kB |
 | react-xlsx workbook engine only | 65.21 kB | 65.6 kB |
-| react-xlsx-browser | 347.51 kB | 349.4 kB |
+| react-xlsx-browser | 348.31 kB | 350.2 kB |
 | react validation form (lazy) | 7.72 kB | 7.9 kB |
 | react-radix validation dialog (lazy) | 10.75 kB | 10.9 kB |
 | react-fluent validation dialog (lazy) | 56.12 kB | 56.5 kB |

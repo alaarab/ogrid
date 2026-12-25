@@ -98,7 +98,7 @@ export interface UseDataGridInteractionParams<T> {
   sheetKey?: string;
   sheetName?: string;
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
-  getSheetItem?: IOGridDataGridProps<T>['getSheetItem'];
+  getSheetItems?: IOGridDataGridProps<T>['getSheetItems'];
   formulaNames?: IOGridDataGridProps<T>['formulaNames'];
   onCellsMoved?: IOGridDataGridProps<T>['onCellsMoved'];
   onCellsCopied?: IOGridDataGridProps<T>['onCellsCopied'];
@@ -263,7 +263,7 @@ export function useDataGridInteraction<T>(
   const formulaColRef = useLatestRef(params.formulaCol);
   const formulaRowRef = useLatestRef(params.formulaRow);
   const { formulaNames } = params;
-  const getSheetItemRef = useLatestRef(params.getSheetItem);
+  const getSheetItemsRef = useLatestRef(params.getSheetItems);
 
   // Host-supplied undo/redo takes over from the internal stack.
   const onUndoPropRef = useLatestRef(onUndoProp);
@@ -352,7 +352,7 @@ export function useDataGridInteraction<T>(
     const oldFormula = fc.getFormula(col, row) || null;
     const newFormula = formula || null;
     if (oldFormula === newFormula) return;
-    const item = displayRow < 0 ? getSheetItemRef.current?.(row) : itemsRef.current[displayRow];
+    const item = displayRow < 0 ? getSheetItemsRef.current?.()[row] : itemsRef.current[displayRow];
     const colDef = flatColumnsRef.current?.[col];
     if (item === undefined || !colDef) return;
     const raw = getCellValue<T>(item, colDef);
@@ -368,7 +368,7 @@ export function useDataGridInteraction<T>(
     // Let the host invalidate its previous output before publishing the new
     // formula's result; document edits and their cache snapshots stay atomic.
     fc.setFormula(col, row, newFormula);
-  }, [formulaCellsRef, itemsRef, flatColumnsRef, onCellValueChangedPropRef, getSheetItemRef]);
+  }, [formulaCellsRef, itemsRef, flatColumnsRef, onCellValueChangedPropRef, getSheetItemsRef]);
   const rawWriteSheetFormula = useMemo(() => {
     if (!formulas) return undefined;
     return hostFormulaHistory
@@ -434,11 +434,13 @@ export function useDataGridInteraction<T>(
 
   // References in formulas follow the cells they name when those move.
   const moveStateRef = useLatestRef({ onCellsMoved: params.onCellsMoved, getAllFormulas: params.getAllFormulas, formulaNames, sheetName: params.sheetName });
-  /** A cell on screen by its place in the sheet. */
+  /** A cell on screen by its place in the sheet. Numbers past the end count on into all rows and columns of the sheet. */
   const placeInSheet = useCallback((row: number, column: number) => {
-    const id = visibleColsRef.current[column]?.columnId;
-    return { col: id === undefined ? -1 : formulaColRef.current?.(id) ?? column, row: formulaRowRef.current?.(row) ?? row };
-  }, [visibleColsRef, formulaColRef, formulaRowRef]);
+    const visible = visibleColsRef.current;
+    const id = (visible[column] ?? flatColumnsRef.current?.[column - visible.length])?.columnId;
+    const hiddenRow = row - itemsRef.current.length;
+    return { col: id === undefined ? -1 : formulaColRef.current?.(id) ?? column, row: hiddenRow >= 0 ? hiddenRow : formulaRowRef.current?.(row) ?? row };
+  }, [visibleColsRef, flatColumnsRef, itemsRef, formulaColRef, formulaRowRef]);
   const onCellsMoved = useCallback((moved: IMovedCell[]) => {
     const { onCellsMoved: report, getAllFormulas, formulaNames: names, sheetName } = moveStateRef.current;
     const cells = moved
@@ -486,7 +488,12 @@ export function useDataGridInteraction<T>(
     getRowId,
     onClipboardError,
     afterBatch,
-    onCutClear: event => rawValueRef.current?.(event),
+    onCutClear: (event, sheetRow) => {
+      const col = sheetRow === undefined ? -1 : formulaColRef.current?.(event.columnId) ?? -1;
+      if (sheetRow !== undefined && col >= 0 && hasFormula?.(col, sheetRow)) rawFormulaRef.current?.(col, sheetRow, null, -1);
+      rawValueRef.current?.(event);
+    },
+    getSheetItems: params.getSheetItems,
     onCellsMoved,
     onCellsCopied: params.onCellsCopied && onCellsCopied,
     copyOwner: params.copyOwner,

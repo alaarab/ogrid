@@ -1,4 +1,5 @@
 import type * as React from 'react';
+import type { IColumnVisibilityState } from '@alaarab/ogrid-core';
 import type { SortState } from './useOGridSorting';
 import type { SideBarProps } from '../components/SideBar';
 import type {
@@ -81,6 +82,8 @@ export interface SheetScopedGridState {
   hiddenRowIds?: RowId[];
   frozenRows?: number;
   frozenColumns?: number;
+  /** Hidden and shown columns (uncontrolled `columnVisibility`). */
+  columnVisibility?: IColumnVisibilityState;
 }
 
 export interface UseOGridResult<T> {

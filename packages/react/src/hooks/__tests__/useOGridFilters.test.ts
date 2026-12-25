@@ -10,7 +10,7 @@ describe('useOGridFilters stableFilters (D18)', () => {
     });
     const { result, rerender } = renderHook(
       ({ filters }) =>
-        useOGridFilters({ controlledFilters: filters, setPage: () => {}, columns: [], displayData: [] }),
+        useOGridFilters({ controlledFilters: filters, setPage: () => {}, columns: [] }),
       { initialProps: { filters: build() } },
     );
     const first = result.current.stableFilters;
@@ -21,7 +21,7 @@ describe('useOGridFilters stableFilters (D18)', () => {
   it('returns a new reference when a filter value actually changes', () => {
     const { result, rerender } = renderHook(
       ({ filters }) =>
-        useOGridFilters({ controlledFilters: filters, setPage: () => {}, columns: [], displayData: [] }),
+        useOGridFilters({ controlledFilters: filters, setPage: () => {}, columns: [] }),
       { initialProps: { filters: { status: { type: 'multiSelect', value: ['a'] } } as IFilters } },
     );
     const first = result.current.stableFilters;

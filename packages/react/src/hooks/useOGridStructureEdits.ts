@@ -5,6 +5,7 @@ import {
   insertColumnAt,
   insertRowsAt,
   removeColumnById,
+  restoreColumns,
   removeRowsById,
   restoreRemovedRows,
   type IDataValidationRule,
@@ -280,7 +281,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     });
   }, [latest]);
 
-  const putColumn = useCallback((at: number, column: IColumnDef<T>) => {
+  const putColumn = useCallback((at: number, column: IColumnDef<T>, wholeOrder?: string[]) => {
     const before = flattenColumns(columnsRef.current);
     const next = insertColumnAt(columnsRef.current, at, column as IColumnDef<T> | IColumnGroupDef<T>);
     columnsRef.current = next;
@@ -288,7 +289,9 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     pendingColumnEvents.current.push(event);
     // A reordered grid shows columns by `columnOrder`: place the new one next to its neighbor there too.
     const order = orderRef.current;
-    if (order) {
+    if (wholeOrder) {
+      if (order !== wholeOrder) setOrder(wholeOrder);
+    } else if (order) {
       const right = before[at]?.columnId;
       const left = before[at - 1]?.columnId;
       const nextOrder = order.slice();
@@ -374,22 +377,29 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       .filter((t) => t.index >= 0)
       .sort((a, b) => b.index - a.index);
     if (targets.length === 0) return;
+    let before: { columns: ColumnTree<T>; order: string[] | undefined; orderAfter: string[] | undefined };
     // Right to left, so each shift sees the columns to its left unmoved.
     const formulas = shiftMetadata(targets.map((t) => ({ axis: 'col' as const, at: t.index, count: -1 })));
     const takeAll = () => {
       const removed: Array<{ column: IColumnDef<T>; index: number }> = [];
+      const [columns, order] = [columnsRef.current, orderRef.current];
       batchColumns(() => {
         for (const t of targets) {
           const taken = takeColumn(t.id);
           if (taken) removed.push(taken);
         }
       });
+      before = { columns, order, orderAfter: orderRef.current };
       return removed;
     };
     let removed = takeAll();
     record(
       () => batchColumns(() => {
-        for (const r of removed.slice().sort((a, b) => a.index - b.index)) putColumn(r.index, r.column);
+        // Back in their groups and places, unless the columns were changed since.
+        const columns = restoreColumns(before.columns, removed.map(({ column }) => column), columnsRef.current);
+        const order = before.order && before.orderAfter?.join('\n') === orderRef.current?.join('\n') ? before.order : undefined;
+        for (const r of removed.slice().sort((a, b) => a.index - b.index)) putColumn(r.index, r.column, order);
+        if (columns) columnsRef.current = columns;
         restoreMetadata(formulas.before);
       }),
       () => {

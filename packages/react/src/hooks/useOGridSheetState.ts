@@ -5,6 +5,7 @@ import type { UseOGridPaginationState } from './useOGridPagination';
 import type { UseOGridRowSelectionState } from './useOGridRowSelection';
 import type { UseOGridColumnLayoutState } from './useOGridColumnLayout';
 import type { UseOGridColumnVisibilityState } from './useOGridColumnVisibility';
+import type { OGridColumnVisibilityModel } from './useOGridColumnVisibilityModel';
 import type { UseOGridHiddenRowsState } from './useOGridHiddenRows';
 import type { UseOGridFreezeResult } from './useOGridFreeze';
 import type { SheetScopedGridState } from './useOGrid.types';
@@ -13,7 +14,7 @@ import type { IOGridProps, ISortModelItem, RowId } from '../types';
 /** The props whose presence makes a sheet-scoped slot controlled (never written on a sheet switch). */
 export type SheetStateControlProps = Pick<
   IOGridProps<unknown>,
-  'visibleColumns' | 'sort' | 'sortModel' | 'filters' | 'page' | 'selectedRows' | 'columnOrder' | 'hiddenRowIds' | 'frozenRows' | 'frozenColumns'
+  'visibleColumns' | 'columnVisibility' | 'sort' | 'sortModel' | 'filters' | 'page' | 'selectedRows' | 'columnOrder' | 'hiddenRowIds' | 'frozenRows' | 'frozenColumns'
 >;
 
 /** The raw (non-notifying) setters a sheet switch writes through. */
@@ -26,6 +27,7 @@ export interface SheetStateSlices {
   columnLayout: Pick<UseOGridColumnLayoutState, 'setInternalColumnOrder' | 'setColumnWidthOverrides' | 'setPinnedOverrides'>;
   hiddenRows?: Pick<UseOGridHiddenRowsState, 'setInternalHiddenRowIds'>;
   freeze?: Pick<UseOGridFreezeResult, 'setInternalRows' | 'setInternalColumns'>;
+  visibilityModel?: Pick<OGridColumnVisibilityModel, 'setInternalState'>;
 }
 
 /** State for a sheet seen for the first time: its own defaults, nothing inherited. */
@@ -57,6 +59,7 @@ export function applySheetState(state: SheetScopedGridState, props: SheetStateCo
   if (props.visibleColumns === undefined && state.visibleColumns !== undefined) {
     s.visibility.setInternalVisibleColumns(state.visibleColumns);
   }
+  if (props.columnVisibility === undefined) s.visibilityModel?.setInternalState(state.columnVisibility);
   if (props.sort === undefined && props.sortModel === undefined) {
     if (state.sortModel && s.sorting.setInternalSortModel) s.sorting.setInternalSortModel(state.sortModel);
     else s.sorting.setInternalSort(state.sort);
@@ -84,7 +87,7 @@ export function applySheetState(state: SheetScopedGridState, props: SheetStateCo
  * not something the sheet's columns or rows give meaning to.
  */
 export function useOGridSheetState(
-  props: SheetStateControlProps & Pick<IOGridProps<unknown>, 'activeSheet' | 'defaultSortModel' | 'defaultFrozenRows' | 'defaultFrozenColumns'>,
+  props: SheetStateControlProps & Pick<IOGridProps<unknown>, 'activeSheet' | 'defaultSortModel' | 'defaultColumnVisibility' | 'defaultFrozenRows' | 'defaultFrozenColumns'>,
   current: SheetScopedGridState,
   defaultSortField: string,
   defaultSortDirection: SortState['direction'],
@@ -93,8 +96,11 @@ export function useOGridSheetState(
   useSheetScopedState<SheetScopedGridState>({
     activeSheet: props.activeSheet,
     current: () => current,
-    defaults: () => sheetStateDefaults({ field: defaultSortField, direction: defaultSortDirection }, props.defaultSortModel,
-      props.defaultFrozenRows, props.defaultFrozenColumns),
+    defaults: () => ({
+      ...sheetStateDefaults({ field: defaultSortField, direction: defaultSortDirection }, props.defaultSortModel,
+        props.defaultFrozenRows, props.defaultFrozenColumns),
+      columnVisibility: props.defaultColumnVisibility,
+    }),
     apply: (state) => applySheetState(state, props, slices),
   });
 }

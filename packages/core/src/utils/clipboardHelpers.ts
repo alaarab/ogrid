@@ -431,7 +431,9 @@ export interface ResolveCutClearParams<T> {
   /** Paste anchor (top-left target cell). */
   anchorRow: number;
   anchorCol: number;
+  /** The rows on screen. Others can follow, to clear a cut on another page; the first of two with the same key counts. */
   items: T[];
+  /** The visible columns. Others can follow, as with `items`. */
   visibleCols: IColumnDef<T>[];
   /** Row identity used when the cut was captured. */
   rowKeyOf: (item: T) => unknown;
@@ -459,8 +461,12 @@ export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell
   const pasted = new Set(pastedFormulaCells);
   for (const event of pasteEvents) pasted.add(`${event.rowIndex}|${event.columnId}`);
   const rowIndexByKey = new Map<unknown, number>();
-  items.forEach((item, i) => { rowIndexByKey.set(rowKeyOf(item), i); });
-  const colIndexById = new Map(visibleCols.map((col, i) => [col.columnId, i]));
+  items.forEach((item, i) => {
+    const key = item === undefined ? undefined : rowKeyOf(item);
+    if (key !== undefined && !rowIndexByKey.has(key)) rowIndexByKey.set(key, i);
+  });
+  const colIndexById = new Map<string, number>();
+  visibleCols.forEach(({ columnId }, i) => { if (!colIndexById.has(columnId)) colIndexById.set(columnId, i); });
   return cut.rowKeys.flatMap((key, r) => cut.columnIds.flatMap((columnId, c) => {
     const [fromRow, fromCol, toRow, toCol] = [rowIndexByKey.get(key), colIndexById.get(columnId), anchorRow + r, anchorCol + c];
     if (fromRow === undefined || fromCol === undefined || !pasted.has(`${toRow}|${visibleCols[toCol]?.columnId}`)) return [];

@@ -178,6 +178,27 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(container.querySelector<HTMLInputElement>('[aria-label="Formula input"]')?.value).toBe('=A1*2');
     });
 
+    it('a cut empties its cells also when they are on another page or in a hidden column', async () => {
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],
+        initialFormulas: [{ col: 2, row: 0, formula: '=A1*2' }, { col: 0, row: 1, formula: '=3+4' }],
+      });
+      await waitFor(() => expect(text(container, 'r1', 'c')).toBe('10'));
+      select(container, ['r1', 'a'], ['r2', 'a']);
+      const data = clipboardEvent(container, 'cut');
+      act(() => host.api().applyColumnState({ visibleColumns: ['b', 'c'] }));
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+      select(container, ['r3', 'b']);
+      clipboardEvent(container, 'paste', data);
+      await waitFor(() => expect(host.rows()[2]?.b).toBe(5));
+      expect(host.rows()[0]?.a ?? '').toBe('');
+      expect(host.api().getCellValue('r1', 'c')).toBe(10);
+      undo(container);
+      await waitFor(() => expect(host.rows()).toEqual(sheetOne));
+      expect(host.api().getCellValue('r1', 'c')).toBe(10);
+      expect(host.api().getCellValue('r2', 'a')).toBe(7);
+    });
+
     it('a formula that is cut and pasted keeps what it reads; a copy moves on', async () => {
       const { container } = renderBook({ formulas: true, initialFormulas: [{ col: 2, row: 0, formula: '=A1*2' }] });
       await waitFor(() => expect(text(container, 'r1', 'c')).toBe('10'));
@@ -295,6 +316,29 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(host.rows('two')[1]?.b).toBe(5);
       expect(host.rows('two')[0]).toEqual(sheetTwo[0]);
       expect(host.rows('one')).toEqual(sheetOne);
+    });
+
+    it('an open editor closes when the host shows another sheet', async () => {
+      const { container, host } = renderBook();
+      const input = await openEditor(container, 'r1', 'b');
+      fireEvent.change(input, { target: { value: 'draft' } });
+      host.open('two');
+      expect(editor(container)).toBeNull();
+      host.open('one');
+      expect(editor(container)).toBeNull();
+      expect(host.changes).toEqual([]);
+    });
+
+    it('each sheet has its own hidden columns, also with defaultColumnVisibility', () => {
+      const { container, host } = renderBook({ defaultColumnVisibility: { hidden: ['c'], shown: [] } });
+      const shown = () => Array.from(container.querySelectorAll('thead th[data-column-id]')).map((th) => th.getAttribute('data-column-id'));
+      host.open('two');
+      act(() => host.api().applyColumnState({ visibleColumns: ['a'] }));
+      expect(shown()).toEqual(['a']);
+      host.open('one');
+      expect(shown()).toEqual(['a', 'b']);
+      host.open('two');
+      expect(shown()).toEqual(['a']);
     });
 
     it('each sheet keeps the formulas that were typed on it', async () => {

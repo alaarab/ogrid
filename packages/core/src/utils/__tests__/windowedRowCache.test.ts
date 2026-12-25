@@ -305,6 +305,41 @@ describe('WindowedRowCache', () => {
     expect(cache.getRowCount()).toBe(1500);
   });
 
+  it('loads the rest of the last block once the source has more rows', async () => {
+    let total = 250;
+    const calls: number[] = [];
+    const source: IWindowedDataSource<Row> = {
+      async getRowCount() { return total; },
+      async getRows({ start, end }) {
+        calls.push(start);
+        return { items: Array.from({ length: Math.min(end, total) - start }, (_, i) => ({ id: start + i, name: '' })), totalCount: total };
+      },
+    };
+    const cache = new WindowedRowCache({ dataSource: source, blockSize: 100 });
+    cache.ensureRange(200, 249);
+    await flush();
+    cache.ensureRange(200, 249);
+    await flush();
+    expect(calls).toEqual([200]);
+    total = 280;
+    cache.ensureRange(0, 50);
+    await flush();
+    cache.ensureRange(230, 279);
+    await flush();
+    expect(calls).toEqual([200, 0, 200]);
+    expect(cache.hasRow(279)).toBe(true);
+  });
+
+  it('reports a getRows that throws like one that rejects', async () => {
+    const onError = jest.fn();
+    const cache = new WindowedRowCache<Row>({
+      dataSource: { async getRowCount() { return 10; }, getRows() { throw new Error('no token'); } }, onError,
+    });
+    expect(() => cache.ensureRange(0, 9)).not.toThrow();
+    await flush();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts an in-flight row count request on invalidate and dispose', async () => {
     const signals: AbortSignal[] = [];
     const source: IWindowedDataSource<Row> = {

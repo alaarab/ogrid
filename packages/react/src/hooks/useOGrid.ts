@@ -4,7 +4,7 @@ import { useMemo, useCallback, useLayoutEffect, useState, useRef } from 'react';
 import { getCellValue, flattenColumns } from '../utils';
 import { useOGridPagination } from './useOGridPagination';
 import { useOGridSorting } from './useOGridSorting';
-import { useOGridFilters } from './useOGridFilters';
+import { listFilterOptions, useOGridFilters } from './useOGridFilters';
 import { useOGridDataFetching } from './useOGridDataFetching';
 import { useOGridColumnVisibility } from './useOGridColumnVisibility';
 import { useOGridColumnVisibilityModel } from './useOGridColumnVisibilityModel';
@@ -43,6 +43,7 @@ import {
   resolveSelectionKnownItems,
   resolveSpreadsheetChrome,
 } from './ogridDerivations';
+import type { IColumnDef as ICoreColumnDef } from '@alaarab/ogrid-core';
 import type { IOGridProps, IOGridDataGridProps, IGridViewSlot, IOGridApi, IGridEditBridge, IGridHidingActions, IGridMenusConfig } from '../types';
 import type { UseOGridColumnChooser, UseOGridFilters, UseOGridPagination, UseOGridResult } from './useOGrid.types';
 
@@ -110,7 +111,7 @@ export function useOGrid<T>(
 
   // Rows are sorted and filtered while rendering and formulas calculated after
   // it, so rows that a render sorted by old results are sorted once more.
-  const formulaSort = useRef<{ value: (item: T, col: number) => unknown } | null>(null);
+  const formulaSort = useRef<((item: T, column: ICoreColumnDef<T>) => unknown) | null>(null);
   const sortedInRender = useRef<'no' | 'maybe' | 'yes'>('no');
   sortedInRender.current = 'maybe';
   const [formulaSortVersion, setFormulaSortVersion] = useState(0);
@@ -120,11 +121,11 @@ export function useOGrid<T>(
     props.onFormulaRecalc?.(result);
   }, [props.onFormulaRecalc]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
-  const processingColumns = useMemo(() => !props.formulas ? sortFilterColumns : sortFilterColumns.map((column, col) => ({
+  const processingColumns = useMemo(() => !props.formulas ? sortFilterColumns : sortFilterColumns.map((column) => ({
     ...column,
     valueGetter: (item: T) => {
       if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
-      return formulaSort.current ? formulaSort.current.value(item, col) : getCellValue(item, column);
+      return formulaSort.current ? formulaSort.current(item, column) : getCellValue(item, column);
     },
   })), [sortFilterColumns, props.formulas, formulaSortVersion]);
 
@@ -140,7 +141,7 @@ export function useOGrid<T>(
   });
   const filtersState = useOGridFilters({
     controlledFilters, onFiltersChange: props.onFiltersChange, setPage,
-    columns: sortFilterColumns, displayData, dataSource, dataSourceKey,
+    columns: sortFilterColumns, dataSource, dataSourceKey,
   });
   const hiddenRows = useOGridHiddenRows({
     controlledHiddenRowIds: props.hiddenRowIds,
@@ -234,9 +235,9 @@ export function useOGrid<T>(
     visibleColumns, sort: sortingState.sort, sortModel: sortingState.sortModel, filters: filtersState.filters, page,
     selectedRows: effectiveSelectedRows, columnOrder: effectiveColumnOrder,
     columnWidths: columnWidthOverrides, pinned: pinnedOverrides, hiddenRowIds: hiddenRows.hiddenRowIds,
-    frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns,
+    frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, columnVisibility: visibilityModel?.state,
   }, defaultSortField, defaultSortDirection, {
-    visibility, sorting: sortingState, filters: filtersState, pagination: paginationState, selection, columnLayout, hiddenRows, freeze,
+    visibility, sorting: sortingState, filters: filtersState, pagination: paginationState, selection, columnLayout, hiddenRows, freeze, visibilityModel,
   });
 
   // --- Hide/unhide from the menus and gap markers (allowHiding) ---
@@ -268,13 +269,12 @@ export function useOGrid<T>(
     setPage,
   );
 
-  // --- Status bar, side bar ---
+  // --- Status bar ---
   const selectedCount = effectiveSelectedRows.size;
   const statusBarConfig = useMemo(
     () => buildStatusBarConfig(statusBar, isServerSide, displayData.length, displayTotalCount, filtersState.hasActiveFilters, selectedCount),
     [statusBar, isServerSide, displayData.length, displayTotalCount, filtersState.hasActiveFilters, selectedCount]
   );
-  const { sideBarProps, columnChooserColumns } = useOGridSideBar(props.sideBar, columns, visibility, filtersState);
 
   // --- Sheet coordinates and formulas ---
   const chrome = resolveSpreadsheetChrome(props);
@@ -301,11 +301,13 @@ export function useOGrid<T>(
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
     useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
   const formulaRowById = useMemo(() => props.formulas && !isServerSide ? buildSheetRowIndex(sheetItems, getRowId) : null, [sheetItems, getRowId, props.formulas, isServerSide]);
-  formulaSort.current = { value: (item, col) => {
-    const row = formulaRowById?.get(getRowId(item)) ?? -1;
-    const value = formulaEngine.getFormulaValue(col, row);
-    return value === undefined ? getCellValue(item, columns[col] as typeof columns[number]) : value;
-  } };
+  const formulaColById = useMemo(() => new Map(columns.map(({ columnId }, col) => [columnId, col])), [columns]);
+  // By id: the next render sorts with it first, and can have other columns by then.
+  const valueWithFormulas = useCallback((item: T, column: ICoreColumnDef<T>): unknown => {
+    const value = formulaEngine.getFormulaValue(formulaColById.get(column.columnId) ?? -1, formulaRowById?.get(getRowId(item)) ?? -1);
+    return value === undefined ? getCellValue(item, column) : value;
+  }, [formulaEngine, formulaColById, formulaRowById, getRowId]);
+  formulaSort.current = valueWithFormulas;
   const isFirstCommit = useRef(true);
   useLayoutEffect(() => {
     // A host's engine has its results already, and the first render could not use them.
@@ -313,6 +315,12 @@ export function useOGrid<T>(
     isFirstCommit.current = false;
     sortedInRender.current = 'no';
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: formulaVersion changes when the results of formulas do
+  const filterOptions = useMemo(() => listFilterOptions(
+    formulaRowById ? sortFilterColumns.map((column) => ({ ...column, valueGetter: (item: T) => valueWithFormulas(item, column) })) : sortFilterColumns,
+    displayData, filtersState.serverFilterOptions,
+  ), [sortFilterColumns, displayData, filtersState.serverFilterOptions, formulaRowById, valueWithFormulas, dgFormulaProps.formulaVersion]);
+  const { sideBarProps, columnChooserColumns } = useOGridSideBar(props.sideBar, columns, visibility, filtersState, filterOptions);
   // Stats cover hidden rows too (Excel semantics); hidden rows are simply not painted.
   const conditionalFormat = useConditionalFormatting({
     rules: props.conditionalFormats, items: sheetItems, columns, formulaEngine, formulaVersion: dgFormulaProps.formulaVersion,
@@ -376,11 +384,11 @@ export function useOGrid<T>(
   const dgFilterProps = useMemo(() => ({
     filters: filtersState.filters,
     onFilterChange: filtersState.handleFilterChange,
-    filterOptions: filtersState.clientFilterOptions,
+    filterOptions,
     loadingFilterOptions: dataSource?.fetchFilterOptions ? filtersState.loadingFilterOptions : EMPTY_LOADING_OPTIONS,
     peopleSearch: dataSource?.searchPeople,
     getUserByEmail: dataSource?.getUserByEmail,
-  }), [filtersState.filters, filtersState.handleFilterChange, filtersState.clientFilterOptions, dataSource, filtersState.loadingFilterOptions]);
+  }), [filtersState.filters, filtersState.handleFilterChange, filterOptions, dataSource, filtersState.loadingFilterOptions]);
 
   const dgEmptyState = useMemo(() => ({
     hasActiveFilters: filtersState.hasActiveFilters,

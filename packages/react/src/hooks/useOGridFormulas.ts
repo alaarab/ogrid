@@ -185,7 +185,7 @@ export function useOGridFormulas<T>(
     ? readHostFormulaEngine({ engine: hostEngine, accessor: hostAccessor, sheet: hostSheet }, namedRangeNames(namedRanges))
     : ownEngine, [formulas, hostEngine, hostAccessor, hostSheet, namedRanges, ownEngine]);
   const sheetItemsRef = useLatestRef(sheetItems);
-  const getSheetItem = useCallback((row: number) => sheetItemsRef.current[row], [sheetItemsRef]);
+  const getSheetItems = useCallback(() => sheetItemsRef.current, [sheetItemsRef]);
 
   const sheetName = props.sheetName ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
   const activeCell = useOGridActiveCell();
@@ -202,7 +202,7 @@ export function useOGridFormulas<T>(
     setFormula: formulaEngine.enabled ? formulaEngine.setFormula : undefined,
     onFormulaCellChanged: formulaEngine.enabled ? formulaEngine.onCellChanged : undefined,
     getAllFormulas: formulaEngine.enabled ? formulaEngine.getAllFormulas : undefined,
-    getSheetItem: formulaEngine.enabled ? getSheetItem : undefined,
+    getSheetItems,
     formulaNames: formulaEngine.names,
     sheetName,
     onCellsMoved,
@@ -217,7 +217,7 @@ export function useOGridFormulas<T>(
     onFormulaInsertReference: formulaBarState.insertReference,
     formulaRowMap,
     formulaCellWriterRef: formulas ? formulaCellWriterRef : undefined,
-  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef, getSheetItem, onCellsMoved, onCellsCopied, onPasteOverflow, host?.engine, sheetName]);
+  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef, getSheetItems, onCellsMoved, onCellsCopied, onPasteOverflow, host?.engine, sheetName]);
 
   return {
     dgFormulaProps, formulaBarEl, activeCellRef: activeCell.activeCellRef, onActiveCellChange: activeCell.onActiveCellChange,

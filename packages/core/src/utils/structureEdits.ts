@@ -134,6 +134,28 @@ export function removeColumnById<N>(
   return { columns: next, column, index };
 }
 
+/** The order and the groups of a column tree, as text. */
+function treeShape(columns: readonly unknown[]): string {
+  return JSON.stringify(columns.map((node) => isGroup(node) ? [node.headerName, treeShape(node.children)] : (node as { columnId?: string }).columnId));
+}
+
+/**
+ * Put columns that `removeColumnById` took from `before` back where they were,
+ * groups included. The other columns stay as they are in `columns`. Returns
+ * null when columns moved, came or went in the meantime.
+ */
+export function restoreColumns<N>(before: readonly N[], removed: readonly N[], columns: readonly N[]): N[] | null {
+  const idOf = (node: N) => (node as { columnId?: string }).columnId ?? '';
+  const left = removed.reduce<readonly N[]>((tree, column) => removeColumnById(tree, idOf(column))?.columns ?? tree, before);
+  if (treeShape(left) !== treeShape(columns)) return null;
+  const leaves = new Map<string, N>();
+  const collect = (nodes: readonly N[]): void => { for (const node of nodes) if (isGroup(node)) collect(node.children as N[]); else leaves.set(idOf(node), node); };
+  collect(columns);
+  collect(removed);
+  const restore = (nodes: readonly N[]): N[] => nodes.map((node) => isGroup(node) ? { ...node, children: restore(node.children as N[]) } as N : leaves.get(idOf(node)) ?? node);
+  return restore(before);
+}
+
 /**
  * A blank, editable column for "Insert column": id `column1`, `column2`, ...
  * (the first id not in `existingIds`), named after its number.

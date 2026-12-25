@@ -692,7 +692,7 @@ export function buildInlineEditorProps<T>(
     rowIndex: descriptor.rowIndex,
     editorType,
     onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move' | 'unchanged'>) =>
-      callbacks.commitCellEdit(item, col.columnId, descriptor.value, newValue, descriptor.rowIndex, descriptor.globalColIndex,
+      callbacks.commitCellEdit(item, col.columnId, getCellValue(item, col), newValue, descriptor.rowIndex, descriptor.globalColIndex,
         editorType === 'checkbox' ? { skipAdvance: true } : editText !== undefined && newValue === editText ? { ...options, unchanged: true } : options),
     onCancel: () => callbacks.setEditingCell(null),
   };
@@ -712,8 +712,9 @@ export function buildPopoverEditorProps<T>(
     cancelPopoverEdit: () => void;
   }
 ): ICellEditorProps<T> {
-  const oldValue = descriptor.value;
-  const displayValue = pendingEditorValue !== undefined ? pendingEditorValue : oldValue;
+  // In a formula cell that is the formula, and not what the data has.
+  const openedWith = descriptor.value;
+  const displayValue = pendingEditorValue !== undefined ? pendingEditorValue : openedWith;
   // Track the latest value set via onValueChange so onCommit always reads
   // the most recent value, even when called synchronously (or via setTimeout)
   // before React has re-rendered with the updated pendingEditorValue state.
@@ -725,8 +726,8 @@ export function buildPopoverEditorProps<T>(
       callbacks.setPendingEditorValue(value);
     },
     onCommit: () => {
-      const newValue = latestValue !== undefined ? latestValue : oldValue;
-      callbacks.commitCellEdit(item, col.columnId, oldValue, newValue, descriptor.rowIndex, descriptor.globalColIndex);
+      const newValue = latestValue !== undefined ? latestValue : openedWith;
+      callbacks.commitCellEdit(item, col.columnId, getCellValue(item, col), newValue, descriptor.rowIndex, descriptor.globalColIndex);
     },
     onCancel: callbacks.cancelPopoverEdit,
     item,

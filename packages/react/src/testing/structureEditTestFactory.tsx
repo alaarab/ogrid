@@ -5,7 +5,7 @@
  * createStructureEditTests(OGrid).
  */
 import * as React from 'react';
-import { render, fireEvent, act, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, fireEvent, act, screen, waitFor } from '@testing-library/react';
 import type {
   IOGridProps,
   IOGridApi,
@@ -52,6 +52,8 @@ interface Spies {
   onCellValueChanged?: (e: ICellValueChangedEvent<Row>) => void;
   onRowsChange?: (e: IRowsChangeEvent<Row>) => void;
   onColumnsChange?: (e: IColumnsChangeEvent<Row>) => void;
+  /** The columns that the host starts with. */
+  columns?: (IColumnDef<Row> | IColumnGroupDef<Row>)[];
 }
 
 let nextId = 100;
@@ -62,7 +64,7 @@ export function createStructureEditTests(OGrid: OGridComponent): void {
     ref: React.Ref<IOGridApi<Row>>,
   ) {
     const [data, setData] = React.useState(rows);
-    const [cols, setCols] = React.useState<(IColumnDef<Row> | IColumnGroupDef<Row>)[]>(columns);
+    const [cols, setCols] = React.useState<(IColumnDef<Row> | IColumnGroupDef<Row>)[]>(spies.columns ?? columns);
     const props = {
       columns: cols,
       data,
@@ -318,6 +320,30 @@ export function createStructureEditTests(OGrid: OGridComponent): void {
       expect(headerIds(container)).toEqual(['name', 'price', 'total']);
       undo(container);
       expect(headerIds(container)).toEqual(['name', 'qty', 'price', 'total']);
+    });
+
+    it('undo puts a deleted column back in its group and its place in the column order', () => {
+      const groups: IColumnsChangeEvent<Row>['columns'][] = [];
+      const onColumnsChange = (e: IColumnsChangeEvent<Row>) => { groups.push(e.columns); };
+      const { container, api } = renderGrid({}, { onColumnsChange });
+      act(() => api().applyColumnState({ columnOrder: ['total', 'qty', 'price', 'name'] }));
+      act(() => api().deleteColumn('qty'));
+      undo(container);
+      expect(headerIds(container)).toEqual(['total', 'qty', 'price', 'name']);
+      cleanup();
+
+      const [name, qty, price, total] = columns as [IColumnDef<Row>, IColumnDef<Row>, IColumnDef<Row>, IColumnDef<Row>];
+      const grouped = [name, { headerName: 'Money', children: [qty, price] }, total];
+      const second = renderGrid({}, { onColumnsChange, columns: grouped });
+      act(() => second.api().deleteColumn('price'));
+      undo(second.container);
+      expect(groups[groups.length - 1]).toEqual(grouped);
+      act(() => second.api().deleteColumn('price'));
+      act(() => second.api().deleteColumn('qty'));
+      expect(groups[groups.length - 1]).toEqual([name, total]);
+      undo(second.container);
+      undo(second.container);
+      expect(groups[groups.length - 1]).toEqual(grouped);
     });
 
     it('formula references shift when a column is inserted before them', () => {

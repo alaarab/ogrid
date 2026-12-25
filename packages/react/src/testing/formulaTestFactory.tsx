@@ -191,6 +191,42 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
     });
   });
 
+  describe('results of formulas', () => {
+    it('the sort stays on its column when the host adds or removes one', () => {
+      const added: IColumnDef<Row> = { columnId: 'id', name: 'Id' };
+      const shown = { defaultSortBy: 'price', initialFormulas: [] };
+      const { container, rerender } = renderGrid({ ...shown, columns: columns.slice(0, 3) });
+      const order = () => Array.from(container.querySelectorAll('tbody tr[data-row-id]')).map((row) => row.getAttribute('data-row-id'));
+      expect(order()).toEqual(['1', '2', '3']);
+      rerender({ ...shown, columns: [added, ...columns.slice(0, 3)] });
+      expect(order()).toEqual(['1', '2', '3']);
+      rerender({ ...shown, columns: columns.slice(2, 3) });
+      expect(order()).toEqual(['1', '2', '3']);
+    });
+
+    it('the status bar adds up the numbers in the selected cells', async () => {
+      const { container } = renderGrid({ statusBar: true });
+      await waitFor(() => expect(text(container, 3, 'total')).toBe('60'));
+      activate(container, 2, 'total');
+      const last = td(container, 1, 'total').querySelector('[data-row-index]') as HTMLElement;
+      fireEvent.pointerDown(last, { shiftKey: true });
+      fireEvent.pointerUp(window);
+      await waitFor(() => expect(container.querySelector('[role="status"], [data-ogrid-status-bar]')).toBeTruthy());
+      expect(container.textContent).toMatch(/Sum:\s*110/);
+    });
+
+    it('a value filter lists them, and those of a formula typed later', async () => {
+      const onFilters = jest.fn();
+      const filterable = columns.map((column) => column.columnId === 'total' ? { ...column, filterable: { type: 'multiSelect' as const } } : column);
+      const { container } = renderGrid({ columns: filterable, sideBar: { panels: ['filters'], defaultPanel: 'filters' }, onFiltersChange: onFilters });
+      const listed = () => Array.from(container.querySelectorAll('input[type="checkbox"], [role="checkbox"]'))
+        .map((box) => box.closest('label')?.textContent ?? box.getAttribute('aria-label')).filter(Boolean);
+      await waitFor(() => expect(listed()).toEqual(['20', '30', '60']));
+      await editCell(container, 2, 'total', '=B2+4');
+      await waitFor(() => expect(listed()).toEqual(['5', '30', '60']));
+    });
+  });
+
   describe('formula edits', () => {
     it('recalculates dependents against the new data after an edit', async () => {
       const { container } = renderGrid();
@@ -218,6 +254,18 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
       await waitFor(() => expect(text(container, 2, 'total')).toBe('20'));
       activate(container, 2, 'total');
       expect(formulaInput(container).value).toBe('=B2*C2');
+    });
+
+    it('a value typed over a formula reports what the data had, and undo gives that back', async () => {
+      const onChange = jest.fn();
+      const { container } = renderGrid({ initialFormulas: [] }, onChange);
+      await editCell(container, 2, 'qty', '=1+1');
+      await editCell(container, 2, 'qty', '38');
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ columnId: 'qty', oldValue: 1 }));
+      gridKey(container, { key: 'z', ctrlKey: true });
+      await waitFor(() => expect(text(container, 2, 'qty')).toBe('2'));
+      gridKey(container, { key: 'z', ctrlKey: true });
+      await waitFor(() => expect(text(container, 2, 'qty')).toBe('1'));
     });
 
     it('undoes and redoes a formula edit', async () => {
