@@ -119,6 +119,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Redo restores edits on sheets first opened after an insertion or deletion.
+
 - Pasting a cut no longer clears or redirects references to source cells changed since the cut.
 
 - Switching sheets while a paste waits for more space no longer writes into the next sheet.

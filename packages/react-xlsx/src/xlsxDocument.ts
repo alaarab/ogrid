@@ -820,6 +820,8 @@ export class XlsxWorkbookDocument {
     if (!entries) return;
     const copied = new Set<SheetState>();
     for (const { sheetName, op } of entries) {
+      // A structure snapshot predates sheets first opened after that edit.
+      if (!this.state(sheetName)) continue;
       if (op.t === 'cell') this.makeRoomFor(sheetName, op.rowId, op.columnId);
       const state = this.sheets.get(sheetName);
       if (!state) continue;

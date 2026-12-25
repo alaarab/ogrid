@@ -89,6 +89,21 @@ describe('undo and redo', () => {
     expect(stateOf(document)).toBe(states[at] as string);
   });
 
+  test('redo reopens a sheet first edited after a structural change on another sheet', () => {
+    const document = new XlsxWorkbookDocument(book(), { headerRow: 'none' });
+    document.sheet('One');
+    document.insertRows('One', 1);
+    expect(document.isLoaded('Two')).toBe(false);
+    document.sheet('Two');
+    document.setCellValues('Two', [{ rowId: 0, columnId: 'A', value: 'changed' }]);
+    document.undo('One');
+    document.undo('One');
+    document.redo('One');
+    document.redo('One');
+    expect(document.toWorkbook().getWorksheet('Two')?.getCell('A1').value).toBe('changed');
+    expect(document.sheet('Two')?.rows[0]?.A).toBe('changed');
+  });
+
   test('rich text and results are as in the file again after everything is undone', () => {
     const document = new XlsxWorkbookDocument(book());
     document.sheet('One');
