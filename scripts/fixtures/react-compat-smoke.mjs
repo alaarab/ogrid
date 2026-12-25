@@ -39,7 +39,7 @@ const props = {
   columns: [
     { columnId: 'name', name: 'Name', editable: true },
     // Premium popover editor: exercises @alaarab/ogrid-react-inputs through each kit's portal.
-    { columnId: 'rating', name: 'Rating', editable: true, cellEditor: RatingEditor, cellEditorPopup: true },
+    { columnId: 'rating', name: 'Rating', editable: true, cellEditor: RatingEditor },
   ],
   getRowId: row => row.id,
 };

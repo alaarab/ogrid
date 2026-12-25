@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import type { Virtualizer } from '@tanstack/react-virtual';
 import type { RefObject } from 'react';
 import {
@@ -94,6 +94,15 @@ export interface UseVirtualScrollResult {
  */
 const DEFAULT_PASSTHROUGH_THRESHOLD = 100;
 
+/**
+ * Rows to draw while the height of the grid isn't known: on a server, in tests
+ * without layout (jsdom) and inside a hidden parent. The real height replaces it.
+ */
+const UNMEASURED_ROWS = 20;
+
+const observeSize: typeof observeElementRect = (instance, report) =>
+  observeElementRect(instance, (rect) => report(rect.height > 0 ? rect : { ...rect, height: instance.options.initialRect.height }));
+
 /** Vertical scroll that also works where `Element.scrollTo` is missing (jsdom). */
 function scrollContainerTo(container: HTMLElement, top: number): void {
   if (container.scrollTop === top) return;
@@ -148,7 +157,8 @@ export function useVirtualScroll(params: UseVirtualScrollParams): UseVirtualScro
   const [containerHeight, setContainerHeight] = useState(0);
   const [containerWidth, setContainerWidth] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
-  const viewportHeight = Math.max(0, containerHeight - headerHeight);
+  const unmeasuredHeight = UNMEASURED_ROWS * rowHeight;
+  const viewportHeight = containerHeight > 0 ? Math.max(0, containerHeight - headerHeight) : unmeasuredHeight;
   // Browser scrollTop (compressed space). Only tracked while scaled.
   const [scrollTop, setScrollTop] = useState(0);
 
@@ -192,6 +202,8 @@ export function useVirtualScroll(params: UseVirtualScrollParams): UseVirtualScro
     enabled: tanStackActive,
     scrollMargin: headerHeight,
     scrollPaddingStart: headerHeight,
+    initialRect: { width: 0, height: unmeasuredHeight },
+    observeElementRect: observeSize,
     // Rows without layout (zero height, e.g. detached or under jsdom) keep their estimate.
     measureElement: (el, entry, instance) => {
       const box = entry?.borderBoxSize?.[0];

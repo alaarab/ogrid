@@ -90,6 +90,7 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Grids with virtual rows draw their first rows on a server and in jsdom, where nothing has a height. They were empty there, also editable Excel sheets in your own tests.
 - The toolbar of an Excel grid formats all selected cells (`@alaarab/ogrid-react-xlsx`). It left out the rows that weren't on screen.
 - An Excel grid stays where it was when rows or columns are inserted or deleted, keeps the active cell, and Ctrl+Z works right after. Each sheet comes back with its selection and scroll position.
 - **Formula results match Excel's**: of the 30,758 formulas in the test files of Apache POI, 30,673 now give the result that Excel saved. What changed are the details of rounding, dates, text in calculations, criteria, lookups in unsorted lists, circular references and spills, and of functions such as `VALUE`, `INDIRECT`, `ROUND` and `TEXTJOIN`.
