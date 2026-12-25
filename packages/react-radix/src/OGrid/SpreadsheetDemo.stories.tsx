@@ -252,8 +252,12 @@ function SpreadsheetDemo() {
                     <td
                       key={col.columnId}
                       onMouseDown={(e) => {
-                        if (e.shiftKey) range.extendRange(rowIdx, colIdx);
-                        else range.startRange(rowIdx, colIdx);
+                        // Shift+click moves the far corner; the active cell stays.
+                        if (e.shiftKey && focus.activeCell) {
+                          range.extendRange(rowIdx, colIdx);
+                          return;
+                        }
+                        range.startRange(rowIdx, colIdx);
                         focus.setActiveCell({ row: rowIdx, col: colIdx });
                       }}
                       onMouseEnter={(e) => {

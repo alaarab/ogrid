@@ -190,9 +190,10 @@ function Inner() {
                       className={classes}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
+                        // Shift+click moves the far corner; the active cell stays.
+                        if (e.shiftKey && focus.activeCell) return range.extendRange(rowIdx, colIdx);
                         focus.setActiveCell({ row: rowIdx, col: colIdx });
-                        if (e.shiftKey) range.extendRange(rowIdx, colIdx);
-                        else range.startRange(rowIdx, colIdx);
+                        range.startRange(rowIdx, colIdx);
                       }}
                       onMouseEnter={(e) => {
                         if (isFilling) fill.updateFill(rowIdx, colIdx);

@@ -14,6 +14,7 @@ const { default: MobileTouchDemo } = await import('../components/demos/MobileTou
 const { default: WrapTextDemo } = await import('../components/demos/WrapTextDemo');
 const { default: ColumnTypesDemo } = await import('../components/demos/ColumnTypesDemo');
 const { default: PremiumInputsDemo } = await import('../components/demos/PremiumInputsDemo');
+const { default: UseGridFocusDemo } = await import('../components/demos/headless/UseGridFocusDemo');
 const { default: VirtualScrollingDemo } = await import('../components/demos/VirtualScrollingDemo');
 let stylesheet: HTMLStyleElement;
 beforeAll(() => {
@@ -33,6 +34,27 @@ test('the formulas demo starts in sheet order and sorts Revenue by its computed 
   fireEvent.click(container.querySelector('th[data-column-id="revenue"] [data-header-label]')!);
   await waitFor(() => expect(revenues()).toEqual(['1200', '2100', '3400', '6700']));
   expect(container.querySelector('th[data-column-id="revenue"]')).toHaveAttribute('aria-sort', 'ascending');
+});
+
+test('the keyboard demo of the headless hooks keeps the active cell while its range changes', () => {
+  const { container } = render(<UseGridFocusDemo />);
+  const cell = (row: number, col: number) => container.querySelectorAll('tbody tr')[row]!.querySelectorAll('td')[col]!;
+  const press = (key: string, shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key, shiftKey });
+  fireEvent.mouseDown(cell(1, 0));
+  cell(1, 0).focus();
+  // The browser moves focus to the pressed cell unless the demo prevents it.
+  expect(fireEvent.mouseDown(cell(2, 1), { shiftKey: true })).toBe(false);
+  expect(container.textContent).toContain('Active R2C1 · range R2C1:R3C2');
+  press('ArrowDown', true);
+  expect(container.textContent).toContain('Active R2C1 · range R2C1:R4C2');
+  for (const [key, active] of [['Tab', 'R2C2'], ['Tab', 'R3C1'], ['Enter', 'R4C1'], ['Enter', 'R2C2']] as const) {
+    press(key);
+    expect(container.textContent).toContain(`Active ${active} · range R2C1:R4C2`);
+  }
+  expect(document.activeElement).toBe(cell(1, 1));
+  press('ArrowDown');
+  expect(container.textContent).toContain('Active R3C2');
+  expect(container.textContent).not.toContain('range');
 });
 
 test('XLSX demo actions use the shared controls and still insert an order row', async () => {

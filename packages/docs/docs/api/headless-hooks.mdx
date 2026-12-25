@@ -329,8 +329,12 @@ const fill = useFillHandle({ ..., onFillCells: (events) => events.forEach(commit
 
 ## `useGridFocus` — keyboard navigation
 
-Arrow / Tab / Enter / Home / End / PageUp / PageDown. Pairs with
-`useRangeSelection` so Shift+Arrow extends the active range.
+Arrow / Tab / Enter / Home / End / PageUp / PageDown. With
+`useRangeSelection`, Shift+Arrow, Shift+Home/End, and Shift+PageUp/PageDown
+move the range's far corner while the active cell stays at the anchor.
+Enter and Tab cycle and wrap within a multi-cell range. The handler leaves
+text-entry keystrokes with the control that received them. See the full
+[key table](/docs/spreadsheet-hooks/use-grid-focus#keys-handled).
 
 ```tsx
 const focus = useGridFocus({
@@ -351,7 +355,10 @@ const focus = useGridFocus({
 | `rowCount` | `number` |
 | `colCount` | `number` |
 | `pageSize?` | `number` (PageUp/Down step, default `10`) |
-| `rangeSelection?` | `UseRangeSelectionResult` (optional, for Shift+Arrow extend) |
+| `rangeSelection?` | `UseRangeSelectionResult` (range extension and cycling) |
+| `isCellEmpty?` | `(row: number, col: number) => boolean` (data-region jumps) |
+| `isEditing?` | `boolean` (suspends navigation during an edit) |
+| `onEditorTab?` | `() => void` (commits and closes a marked editor before Tab navigation) |
 
 ### Returns
 

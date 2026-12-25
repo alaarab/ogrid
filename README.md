@@ -179,14 +179,14 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 | core formula engine (lazy) | 38.14 kB | 38.4 kB |
 | core formula assist (lazy) | 5.48 kB | 5.6 kB |
 | core Excel functions (lazy) | 32.99 kB | 33.3 kB |
-| react | 147.71 kB | 148.5 kB |
-| react-radix | 181.37 kB | 182.4 kB |
-| react-radix (PaginationControls only) | 23.00 kB | 23.2 kB |
-| react-fluent | 221.48 kB | 222.7 kB |
-| react-fluent (PaginationControls only) | 32.60 kB | 32.9 kB |
-| react-xlsx | 358.34 kB | 360.2 kB |
+| react | 147.90 kB | 148.7 kB |
+| react-radix | 181.48 kB | 182.5 kB |
+| react-radix (PaginationControls only) | 22.96 kB | 23.2 kB |
+| react-fluent | 221.46 kB | 222.7 kB |
+| react-fluent (PaginationControls only) | 32.61 kB | 32.9 kB |
+| react-xlsx | 358.42 kB | 360.3 kB |
 | react-xlsx workbook engine only | 65.75 kB | 66.2 kB |
-| react-xlsx-browser | 355.87 kB | 357.7 kB |
+| react-xlsx-browser | 355.85 kB | 357.7 kB |
 | react validation form (lazy) | 7.66 kB | 7.8 kB |
 | react-radix validation dialog (lazy) | 10.77 kB | 10.9 kB |
 | react-fluent validation dialog (lazy) | 56.13 kB | 56.5 kB |

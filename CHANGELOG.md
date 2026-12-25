@@ -37,6 +37,10 @@ All notable changes to OGrid will be documented in this file.
 - The status bar of a grid shows the number of rows, as documented. Pass `suppressRowCount: true` in `statusBar` to hide it.
 - Removed the column settings `optionsSource`, `yearsCount` and `cellEditorPopup`, which did nothing, and the exports `Z_INDEX`, `ZIndexKey` and `CellDropEvent` (use `ICellDropEvent`).
 
+**Headless hooks** (`@alaarab/ogrid-react`)
+
+- `useGridFocus` handles keys as the grid does. With Shift, the active cell stays where it is and the other corner of the range moves. Enter and Tab go through a selection of several cells and stay in it. Text fields, menus and controls inside the grid keep their own keys. New options: `isEditing` pauses navigation while an editor is open, and `onEditorTab` commits the editor before Tab moves on.
+
 **Formulas** (`@alaarab/ogrid-core/formula`)
 
 - Grids load the formula engine when they need it, so formula cells are blank for a moment on the first grid with `formulas`. `await loadFormulaEngine()` before you show it avoids that. Tests that read calculated values need it too, or have to wait for them.
