@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 // The test page's own streams are something else.
 import { WritableStream } from 'node:stream/web';
 import { openXlsxStream, readXlsx, Workbook, writeXlsx, XlsxStreamWriter, type XlsxStreamWriterOptions } from '../index';
+import { zipSync, unzipSync } from 'fflate';
+import { ZipReader } from '../zip';
 import { partsOf, withExcelJs, zipEntries } from './helpers';
 
 const blobOf = (bytes: Uint8Array) => new Blob([bytes.slice()]);
@@ -26,6 +28,22 @@ describe('reading a file bit by bit', () => {
     workbook.addWorksheet('Empty');
     return writeXlsx(workbook);
   }
+
+  test('reports the worksheet when a digit changes in a stored ZIP entry', async () => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('Data').addRow([1234567]);
+    const bytes = zipSync(unzipSync(writeXlsx(workbook)), { level: 0 });
+    const part = 'xl/worksheets/sheet1.xml';
+    const data = ZipReader.from(bytes).raw(part)!.data;
+    const at = new TextDecoder().decode(data).indexOf('1234567');
+    expect(at).toBeGreaterThan(0);
+    data[at] = 57;
+    const message = `Damaged XLSX entry: ${part}`;
+    expect(() => ZipReader.from(bytes).read(part)).toThrow(message);
+    expect(() => readXlsx(bytes).getWorksheet('Data')?.getCell('A1')).toThrow(message);
+    const file = await openXlsxStream(blobOf(bytes));
+    await expect(file.rows('Data').next()).rejects.toThrow(message);
+  });
 
   test('gives the same rows as reading it whole', async () => {
     const bytes = book();
