@@ -104,6 +104,37 @@ describe('undo and redo', () => {
     expect(document.sheet('Two')?.rows[0]?.A).toBe('changed');
   });
 
+  test('reopened files follow a two-sheet model through lazy edits, undo and redo', () => {
+    for (const axis of ['row', 'column']) for (const first of ['One', 'Two']) {
+      const second = first === 'One' ? 'Two' : 'One';
+      const workbook = new Workbook();
+      for (const name of [first, second]) workbook.addWorksheet(name).addRows([[1, 2], [3, 4]]);
+      const doc = new XlsxWorkbookDocument(readXlsx(writeXlsx(workbook)), { headerRow: 'none' });
+      doc.sheet(first);
+      // A model independent of document snapshots. Only the first action
+      // changes dimensions. The other sheet stays unopened until the edit.
+      const check = (step: number) => {
+        const file = readXlsx(writeXlsx(doc.toWorkbook()));
+        const original = [[1, 2], [3, 4]];
+        const shifted = axis === 'row' ? [[1, 2], [null, null], [3, 4]] : [[1, null, 2], [3, null, 4]];
+        const read = (name: string) => {
+          const sheet = file.getWorksheet(name)!;
+          return Array.from({ length: sheet.rowCount }, (_, row) => Array.from({ length: sheet.columnCount },
+            (_, col) => sheet.findCell(row + 1, col + 1)?.value ?? null));
+        };
+        expect(read(first)).toEqual(step >= 1 ? shifted : original);
+        expect(read(second)).toEqual(step >= 2 ? [[1, 2], [3, 42]] : original);
+      };
+      if (axis === 'row') doc.insertRows(first, 1);
+      else doc.insertColumns(first, 1);
+      check(1);
+      doc.setCellValues(second, [{ rowId: 1, columnId: 'B', value: 42 }]);
+      check(2);
+      for (const step of [1, 0]) { doc.undo(first); check(step); }
+      for (const step of [1, 2]) { doc.redo(first); check(step); }
+    }
+  });
+
   test('rich text and results are as in the file again after everything is undone', () => {
     const document = new XlsxWorkbookDocument(book());
     document.sheet('One');
