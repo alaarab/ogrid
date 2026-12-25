@@ -79,7 +79,7 @@ export interface UseClipboardParams<T> {
 
 /** The parts of a native or React `ClipboardEvent` the paste handler reads. */
 export type ClipboardPasteEventLike = {
-  clipboardData: Pick<DataTransfer, 'getData'> | null;
+  clipboardData: (Pick<DataTransfer, 'getData'> & Partial<Pick<DataTransfer, 'types' | 'items' | 'files'>>) | null;
   preventDefault: () => void;
 };
 
@@ -513,12 +513,17 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     // The browser hands over the clipboard text with the event, so this works
     // on plain http and in browsers that deny navigator.clipboard.readText.
     let text = getPastedText(data);
-    // An in-grid copy on plain http never reached the system clipboard, so it
-    // is the only thing the user can have meant when the event carries nothing.
+    // A file, image or non-table HTML is a different clipboard, not a
+    // request to replay the previous grid copy. Keep plain-http fallback
+    // for events that expose no payload at all.
+    if (!text && (data?.types?.length || data?.items?.length || data?.files?.length || data?.getData('text/html'))) {
+      clearClipboardRanges();
+      return;
+    }
     if (!text) text = lastCopiedText();
     event.preventDefault();
     pasteText(text, armedAt > 0 && Date.now() - armedAt < PASTE_VALUES_WINDOW_MS);
-  }, [editableRef, onCellValueChangedRef, pasteText]);
+  }, [editableRef, onCellValueChangedRef, pasteText, clearClipboardRanges]);
 
   return {
     handleCopy,

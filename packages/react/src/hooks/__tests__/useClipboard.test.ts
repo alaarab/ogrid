@@ -241,6 +241,20 @@ describe('useClipboard', () => {
       expect(onCellValueChanged).toHaveBeenNthCalledWith(2, expect.objectContaining({ rowIndex: 1, columnId: 'score', newValue: '42' }));
     });
 
+    it('rejects an image-only clipboard without pasting or completing a pending cut', () => {
+      const onCellValueChanged = jest.fn();
+      const { result, rerender } = renderHook((rowIndex: number) =>
+        useClipboard({ items, visibleCols: editableCols, colOffset: 0, selectionRange: null,
+          activeCell: { rowIndex, columnIndex: 0 }, onCellValueChanged }), { initialProps: 0 });
+      act(() => result.current.handleCut());
+      rerender(1);
+      act(() => result.current.handlePasteEvent({
+        clipboardData: { types: ['image/png'], getData: () => '' }, preventDefault: jest.fn(),
+      }));
+      expect(onCellValueChanged).not.toHaveBeenCalled();
+      expect(result.current.cutRange).toBeNull();
+    });
+
     it('falls back to the in-page copy when the event carries no text (plain http)', () => {
       const onCellValueChanged = jest.fn();
       const { result, rerender } = renderHook(
