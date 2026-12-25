@@ -918,6 +918,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   gridMenus?: IGridMenusConfig;
   /** Which sheet the rows are of. Undo history, a pending cut and a dropped row order are kept per sheet. */
   sheetKey?: string;
+  /** @internal Changes when the backend is replaced, independent of the sheet. */
+  sourceGeneration?: number;
   /** The name by which formulas refer to the sheet that the rows are of. */
   sheetName?: string;
   /** @internal Changes when rows were added, removed or moved from outside, for the selection to stay on its records. */

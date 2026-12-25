@@ -203,13 +203,13 @@ export function useOGrid<T>(
     quickFilter: quickFilterState.quickFilter, quickFilterColumns,
     getQuickFilterText: quickFilterTextGetter,
   });
-  const { displayItems, windowed, displayTotalCount } = dataFetchingState;
+  const { displayItems, windowed, displayTotalCount, sourceGeneration } = dataFetchingState;
   // A windowed (lazy) source virtual-scrolls all rows: no pages, no pager.
   const isWindowed = windowed != null;
   useRowIdValidation(displayItems, getRowId);
 
   const selection = useOGridRowSelection({
-    controlledSelectedRows: selectedRows,
+    sourceGeneration, controlledSelectedRows: selectedRows,
     onSelectionChange: props.onSelectionChange,
     getRowId,
     knownItems: resolveSelectionKnownItems(isServerSide, windowed?.loadedRows, displayItems, displayData),
@@ -235,7 +235,7 @@ export function useOGrid<T>(
   // --- Per-sheet UI state (captured on leave, restored on return) ---
   useOGridSheetState(props, {
     visibleColumns, sort: sortingState.sort, sortModel: sortingState.sortModel, filters: filtersState.filters, page,
-    selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
+    sourceGeneration, selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
     columnWidths: columnWidthOverrides, pinned: pinnedOverrides, hiddenRowIds: hiddenRows.hiddenRowIds,
     frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, columnVisibility: visibilityModel?.state,
   }, defaultSortField, defaultSortDirection, {
@@ -490,7 +490,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     rowOrderRows: rowDragging && !isServerSide ? displayData : undefined,
     findReplace, findRows, onFindPageChange: findRows ? setPage : undefined,
-    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, rowsVersion,
+    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, sourceGeneration, rowsVersion,
     ...dgNoteProps,
     emptyState: dgEmptyState,
     ...dgFormulaProps,
@@ -511,7 +511,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     validationRules.rules, validationRules.change, props.allowValidationEditing, props.circleInvalidData, props.onValidationFail, validationContext,
     findReplace, findRows, setPage,
-    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, rowsVersion, viewSlot,
+    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, sourceGeneration, rowsVersion, viewSlot,
   ]);
 
   const pagination = useMemo<UseOGridPagination>(() => ({

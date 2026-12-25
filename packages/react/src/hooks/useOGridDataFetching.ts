@@ -147,6 +147,8 @@ export interface UseOGridDataFetchingParams<T> {
 }
 
 export interface UseOGridDataFetchingState<T> {
+  /** Changes only on backend switches, including a return to a previous key. */
+  sourceGeneration?: number;
   /**
    * Client-side only: every filtered + sorted row, before the page slice.
    * Empty in server-side mode (the full set isn't loaded).
@@ -451,6 +453,18 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const [windowedCountPending, setWindowedCountPending] = useState(true);
   const windowedCacheRef = useRef<WindowedRowCache<T> | null>(null);
 
+  // A new backend can reuse row ids. Drop the previous rows before the
+  // selection and editing hooks can see them with the new callbacks.
+  const [source, setSource] = useState({ version: dataSourceVersion, generation: 0 });
+  if (source.version !== dataSourceVersion) {
+    setSource({ version: dataSourceVersion, generation: source.generation + 1 });
+    setServerItems([]);
+    setServerTotalCount(0);
+    setServerLoading(true);
+    setWindowedRowCount(0);
+    setWindowedCountPending(true);
+  }
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: isWindowed and dataSourceVersion are deliberate triggers so the cache is re-created when the data-source mode or identity changes (see note below); the effect reads the source via dataSourceRef instead
   useEffect(() => {
     const ds = dataSourceRef.current;
@@ -590,6 +604,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const refreshData = useCallback(() => setRefreshCounter((prev) => prev + 1), []);
 
   return {
+    sourceGeneration: source.generation,
     displayItems,
     allFilteredItems,
     displayTotalCount,

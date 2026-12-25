@@ -96,6 +96,7 @@ export interface UseDataGridInteractionParams<T> {
   /** Computed value of a formula cell (flat column + sheet row), for "paste values only". */
   getFormulaValue?: (col: number, row: number) => unknown;
   sheetKey?: string;
+  sourceGeneration?: number;
   sheetName?: string;
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
   getSheetItems?: IOGridDataGridProps<T>['getSheetItems'];
@@ -286,7 +287,7 @@ export function useDataGridInteraction<T>(
   const undoRedo = useUndoRedo<T>({
     onCellValueChanged: hostFormulaHistory ? undefined : onCellValueChangedProp,
     formulaCells: hostFormulaHistory ? undefined : formulaCells,
-    historyKey: params.sheetKey,
+    historyKey: params.sheetKey, sourceGeneration: params.sourceGeneration,
   });
   const onCellValueChangedPropRef = useLatestRef(onCellValueChangedProp);
   const formulaCellsRef = useLatestRef(formulaCells);
@@ -529,7 +530,7 @@ export function useDataGridInteraction<T>(
     setFormula: viewFormulas?.setFormula,
     getFormulaValue: viewFormulas?.getFormulaValue,
     formulaRow: formulaRowForClipboard,
-    sheetKey: params.sheetKey,
+    sheetKey: JSON.stringify([params.sourceGeneration, params.sheetKey]),
     formulaNames,
     isCoveredCell: isCoveredMergeCell,
   });

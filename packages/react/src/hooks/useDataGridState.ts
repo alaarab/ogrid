@@ -577,7 +577,7 @@ export function useDataGridState<T>(
     hasFormula: props.hasFormula,
     setFormula: props.setFormula,
     getFormulaValue: props.getFormulaValue,
-    sheetKey: props.sheetKey,
+    sheetKey: props.sheetKey, sourceGeneration: props.sourceGeneration,
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,

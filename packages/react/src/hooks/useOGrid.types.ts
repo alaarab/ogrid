@@ -68,6 +68,7 @@ export interface UseOGridFilters {
  * reconciles this against the incoming column defs".
  */
 export interface SheetScopedGridState {
+  sourceGeneration?: number;
   visibleColumns: Set<string> | undefined;
   sort: SortState;
   /** Every sort level; when set it is restored instead of `sort`. */

@@ -18,6 +18,8 @@ export interface UseUndoRedoParams<T> {
   maxUndoDepth?: number;
   /** What the history is of, such as a sheet: each key has its own. */
   historyKey?: string;
+  /** Replacing the backend discards the histories of all sheets. */
+  sourceGeneration?: number;
   /**
    * Formula integration. When set, writing a plain value over a formula cell
    * clears its formula, formula changes made through the returned `setFormula`
@@ -71,6 +73,11 @@ export function useUndoRedo<T>(
   const onCellValueChangedRef = useLatestRef(onCellValueChanged);
   const formulaCellsRef = useLatestRef(params.formulaCells);
   const stacksRef = useRef(new Map<string, UndoRedoStack<UndoEntry<T>>>());
+  const sourceRef = useRef(params.sourceGeneration);
+  if (sourceRef.current !== params.sourceGeneration) {
+    sourceRef.current = params.sourceGeneration;
+    stacksRef.current = new Map();
+  }
   const settingsRef = useLatestRef({ historyKey, maxUndoDepth });
   const getStack = useCallback(() => {
     const { historyKey: key, maxUndoDepth: depth } = settingsRef.current;
@@ -90,7 +97,7 @@ export function useUndoRedo<T>(
     const stack = getStack();
     setHistoryLength(stack.historyLength);
     setRedoLength(stack.redoLength);
-  }, [getStack, historyKey, maxUndoDepth]);
+  }, [getStack, historyKey, maxUndoDepth, params.sourceGeneration]);
 
   const syncLengths = useCallback(() => {
     const stack = getStack();

@@ -4,6 +4,7 @@ import { keepKnownIds } from './ogridDerivations';
 import type { RowId, IRowSelectionChangeEvent } from '../types';
 
 export interface UseOGridRowSelectionParams<T> {
+  sourceGeneration?: number;
   /** Controlled selected rows (the `selectedRows` prop), if provided. */
   controlledSelectedRows?: Set<RowId>;
   onSelectionChange?: (event: IRowSelectionChangeEvent<T>) => void;
@@ -67,6 +68,12 @@ export function useOGridRowSelection<T>(
   // Items of the last emitted selection, so a server-side row selected on a
   // page that is no longer loaded still appears in later events.
   const lastSelectedItemsRef = useRef<Map<RowId, T>>(new Map());
+  const [source, setSource] = useState(params.sourceGeneration);
+  if (source !== params.sourceGeneration) {
+    setSource(params.sourceGeneration);
+    setInternalSelectedRows(new Set());
+    lastSelectedItemsRef.current = new Map();
+  }
 
   const resolveItems = useCallback(
     (ids: ReadonlySet<RowId>, extraItems: readonly T[] | undefined): T[] => {

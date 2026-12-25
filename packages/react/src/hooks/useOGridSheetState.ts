@@ -101,6 +101,7 @@ export function useOGridSheetState(
         props.defaultFrozenRows, props.defaultFrozenColumns),
       columnVisibility: props.defaultColumnVisibility,
     }),
-    apply: (state) => applySheetState(state, props, slices),
+    apply: (state) => applySheetState(state.sourceGeneration === current.sourceGeneration
+      ? state : { ...state, selectedRows: new Set<RowId>() }, props, slices),
   });
 }
