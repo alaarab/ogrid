@@ -16,6 +16,28 @@ afterEach(() => {
 });
 
 describe('connectGridToBridge polling', () => {
+  it('abandons a stalled result and skips expired commands before polling again', async () => {
+    const pages: number[] = [];
+    let polls = 0;
+    const command = (page: number, expiresAt?: number) => ({ id: String(page), type: 'go_to_page', payload: { page }, expiresAt });
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (pathOf(url).endsWith('/commands')) {
+        polls++;
+        if (polls === 1) return json([command(1, Date.now() + 50), command(2, Date.now() + 15)]);
+        return json(polls === 2 ? [command(3)] : []);
+      }
+      if (pathOf(url).endsWith('/1/result')) {
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('timeout'))));
+      }
+      return json({});
+    }) as typeof fetch;
+    const bridge = connectGridToBridge({ gridId: 'g', pollIntervalMs: 5, api: { goToPage: page => pages.push(page) } });
+    try {
+      await wait(200);
+      expect(pages).toEqual([1, 3]);
+    } finally { bridge.disconnect(); }
+  });
+
   it('never runs overlapping polls when the bridge is slow', async () => {
     let inFlight = 0;
     let maxInFlight = 0;

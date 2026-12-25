@@ -34,6 +34,8 @@ export interface BridgeColumnInfo {
 }
 
 export interface BridgeCommand {
+  /** Absent on older bridges. */
+  expiresAt?: number;
   id: string;
   type: 'update_cell' | 'set_filter' | 'clear_filters' | 'set_sort' | 'go_to_page';
   payload: Record<string, unknown>;
@@ -120,6 +122,22 @@ export interface BridgeConnection {
 
 /** Longest state body to send, in characters. The bridge refuses bodies over 10 MB. */
 const MAX_STATE_CHARS = 3_000_000;
+
+/** Bound the request including any response body read. Results keep their
+ * own deadline even if the edit itself disconnected the grid. */
+async function request<T>(send: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal, expiresAt?: number): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const remaining = expiresAt === undefined ? 5000 : Math.max(0, Math.min(5000, expiresAt - Date.now()));
+  const timer = setTimeout(abort, remaining);
+  parent?.addEventListener('abort', abort, { once: true });
+  try {
+    return await send(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', abort);
+  }
+}
 
 /** Tells this page apart from another one that uses the same gridId. */
 const PAGE_ID = Math.random().toString(36).slice(2);
@@ -237,13 +255,12 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
       return;
     }
     try {
-      const res = await fetch(`${bridgeUrl}${path}?page=${PAGE_ID}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        signal,
-      });
-      if (!res.ok) await warnRefused(res);
+      await request(async signal => {
+        const res = await fetch(`${bridgeUrl}${path}?page=${PAGE_ID}`, {
+          method, headers: { 'Content-Type': 'application/json' }, body, signal,
+        });
+        if (!res.ok) await warnRefused(res);
+      }, signal);
     } catch {
       // Bridge not running  -  silently ignore
     }
@@ -302,7 +319,7 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
 
   /** Handle a single command received from the bridge. */
   async function handleCommand(cmd: BridgeCommand): Promise<void> {
-    if (stopped) return;
+    if (stopped || (cmd.expiresAt !== undefined && Date.now() >= cmd.expiresAt)) return;
     let result: unknown = null;
     let error: string | undefined;
     const payload = cmd.payload ?? {};
@@ -404,15 +421,15 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
 
     // Report result back
     try {
-      await fetch(
+      await request(signal => fetch(
         `${bridgeUrl}/grids/${encodeURIComponent(gridId)}/commands/${encodeURIComponent(cmd.id)}/result`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           // Not aborted on disconnect: the command has run, and the caller is waiting to hear so.
-          body: toJson({ result, error }),
+          body: toJson({ result, error }), signal,
         },
-      );
+      ), undefined, cmd.expiresAt);
     } catch {
       // ignore
     }
@@ -423,16 +440,11 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
     if (stopped) return;
     // Poll commands
     try {
-      const res = await fetch(
-        `${bridgeUrl}/grids/${encodeURIComponent(gridId)}/commands?page=${PAGE_ID}`,
-        { signal },
-      );
-      if (res.ok) {
-        const cmds = (await res.json()) as BridgeCommand[];
-        for (const cmd of cmds) {
-          await handleCommand(cmd);
-        }
-      }
+      const cmds = await request(async signal => {
+        const res = await fetch(`${bridgeUrl}/grids/${encodeURIComponent(gridId)}/commands?page=${PAGE_ID}`, { signal });
+        return res.ok ? await res.json() as BridgeCommand[] : [];
+      }, signal);
+      for (const cmd of cmds) await handleCommand(cmd);
     } catch {
       // Bridge not available  -  keep trying
     }

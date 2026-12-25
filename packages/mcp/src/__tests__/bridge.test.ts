@@ -171,6 +171,19 @@ describe('BridgeStore.prune', () => {
 });
 
 describe('BridgeStore command timeout', () => {
+  it('includes the caller deadline when handing a command to the page', async () => {
+    const store = new BridgeStore();
+    store.upsertGrid('g', {});
+    const cmd = store.enqueueCommand('g', 'clear_filters', {})!;
+    const start = Date.now();
+    const waiting = store.waitForResult(cmd.id, 500);
+    const [delivered] = store.popPendingCommands('g');
+    store.resolveCommand('g', cmd.id, {});
+    await waiting;
+    expect(delivered?.expiresAt).toBeGreaterThanOrEqual(start + 500);
+    expect(delivered?.expiresAt).toBeLessThanOrEqual(Date.now() + 500);
+  });
+
   it('drops a timed-out command so the app never runs it late', async () => {
     const store = new BridgeStore();
     store.upsertGrid('slow', {});
