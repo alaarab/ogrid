@@ -216,6 +216,7 @@ export class WindowedRowCache<T> {
   /** A later increase must never expose rows removed by an earlier decrease. */
   private setRowCount(count: number): void {
     if (this.rowCount !== undefined && count > this.rowCount) this.shortBlocks.clear();
+    const interrupted: number[] = [];
     if (this.rowCount === undefined || count < this.rowCount) {
       for (const index of this.rows.keys()) if (index >= count) this.rows.delete(index);
       for (const start of this.failedBlocks) if (start >= count) this.failedBlocks.delete(start);
@@ -225,10 +226,14 @@ export class WindowedRowCache<T> {
         if (start >= count || (this.rowCount !== undefined && start + this.blockSize > count)) {
           this.inFlight.delete(start);
           controller.abort();
+          if (start < count) interrupted.push(start);
         }
       }
     }
     this.rowCount = count;
+    // The grid asks again only when the visible range moves, so rows that
+    // still exist in a cancelled block have to be requested here.
+    for (const start of interrupted) this.ensureBlock(start);
   }
 
   /** Fetch the block starting at `blockStart` unless already cached or in flight. */
