@@ -305,6 +305,37 @@ describe('WindowedRowCache', () => {
     expect(cache.getRowCount()).toBe(1500);
   });
 
+  it('discards cached and in-flight rows past a reduced total even after regrowth', async () => {
+    let total = 8, name = 'old';
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    const cache = new WindowedRowCache<Row>({ blockSize: 2, dataSource: {
+      getRowCount: async () => total,
+      async getRows({ start }) {
+        const items = [{ id: start, name }, { id: start + 1, name }];
+        const totalCount = total;
+        if (start === 6 && name === 'old') await delayed;
+        return { items, totalCount };
+      },
+    } });
+    cache.ensureRange(4, 8);
+    await flush();
+    expect(cache.hasRow(4)).toBe(true);
+    total = 4;
+    cache.ensureRange(0, 2);
+    await flush();
+    expect(cache.hasRow(4)).toBe(false);
+    total = 8;
+    name = 'new';
+    cache.ensureRange(2, 4);
+    await flush();
+    release();
+    await flush();
+    cache.ensureRange(4, 8);
+    await flush();
+    for (const id of [4, 6]) expect(cache.getRow(id)).toEqual({ status: 'loaded', row: { id, name: 'new' } });
+  });
+
   it('loads the rest of the last block once the source has more rows', async () => {
     let total = 250;
     const calls: number[] = [];
