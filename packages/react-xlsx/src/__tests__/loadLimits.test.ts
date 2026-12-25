@@ -127,6 +127,16 @@ describe('workbookFromBlob load limits', () => {
     expect(sheetToGridData(cellLimited.worksheets[0]).truncated).toEqual({ rowCount: 4, columnCount: 4 });
   });
 
+  test('CSV export keeps omitted rows and columns alongside edits to the loaded cells', async () => {
+    const limits = { maxRows: 2, maxCols: 2 };
+    const wb = await workbookFromBlob(new Blob(['name,qty,extra\nA,1,"x,y"\nB,2,z']), limits);
+    const doc = new XlsxWorkbookDocument(wb, { ...limits, headerRow: 'none' });
+    doc.setCellValues('Sheet1', [{ rowId: 1, columnId: 'B', value: 10 }]);
+    const saved = (await workbookFromBlob(await doc.toBlob())).getWorksheet('Sheet1')!;
+    expect(['B2', 'C2', 'A3', 'B3', 'C3'].map(a => saved.getCell(a).value)).toEqual([10, 'x,y', 'B', 2, 'z']);
+    expect(wb.worksheets[0]?.rowCount).toBe(2);
+  });
+
   test('CSV fields, quoting and trailing newlines survive a limit boundary', async () => {
     const blob = new Blob(['"a\nb",c\n"",d\n']);
     const wb = await workbookFromBlob(blob, { maxRows: 2, maxCols: 2, maxCells: 4 });
