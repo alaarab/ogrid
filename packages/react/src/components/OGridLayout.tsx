@@ -303,7 +303,7 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
   }, []);
 
   useOwnEscape(rootRef, useCallback((target) => {
-    const field = target?.closest(ESCAPE_FIELD_SELECTOR);
+    const field = target?.closest?.(ESCAPE_FIELD_SELECTOR);
     // An empty quick filter has nothing to clear, so its Escape is for the page.
     return !!field && !!rootRef.current?.contains(field) && !(field.matches('[data-ogrid-quick-filter]') && (field as HTMLInputElement).value === '');
   }, []));
