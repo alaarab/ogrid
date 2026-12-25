@@ -27,13 +27,15 @@ export function cellInput(value: unknown): CellInput {
 /** What the grid's engine says when it can't work something out. Excel may know the name, and doesn't have the other two. */
 const NO_RESULT = new Set(['#NAME?', '#CIRC!', '#ERROR!']);
 
-/** The same for what a formula came to, which can be empty text. Undefined when it isn't known; then Excel works it out. */
-export function formulaResult(value: unknown): FormulaResult | undefined {
-  // Formula errors are objects. A formula such as ="#N/A" returns text.
-  if (typeof value === 'string') return value;
+/** The same for what a grid shows for a formula, where the code of an error is text. Undefined when it isn't known; then Excel works it out. */
+export function shownResult(value: unknown): FormulaResult | undefined {
+  if (value === '') return '';
   const input = NO_RESULT.has(String(value)) ? null : cellInput(value);
   return input === null ? undefined : input as FormulaResult;
 }
+
+/** The same for what the engine has. Its errors are objects, so text such as that of ="#N/A" stays text. */
+export const formulaResult = (value: unknown): FormulaResult | undefined => typeof value === 'string' ? value : shownResult(value);
 
 export const isBlank = (value: unknown): value is '' | null | undefined => value === '' || value === null || value === undefined;
 
