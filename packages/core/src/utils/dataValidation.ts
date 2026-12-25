@@ -48,7 +48,9 @@ const isFormula = (v: unknown): boolean => typeof v === 'string' && v.startsWith
 /** Whether a value or its rule needs the result of a formula: `null` can be one to come, and the source of a list can read cells with one. */
 function usesFormulas<T>(rule: IDataValidationRule<T>, value: unknown): boolean {
   if (value === '') return false;
-  return value === null || value === undefined || isFormula(value) || rule.type === 'list' || rule.type === 'custom' || isFormula(rule.value) || isFormula(rule.value2);
+  if (isFormula(value)) return true;
+  if (rule.type === 'list') return !rule.values && !!rule.source;
+  return value === null || value === undefined || rule.type === 'custom' || isFormula(rule.value) || isFormula(rule.value2);
 }
 function isError(v: unknown): boolean {
   return !!v && typeof v === 'object' && 'type' in v && String(v.type).startsWith('#');

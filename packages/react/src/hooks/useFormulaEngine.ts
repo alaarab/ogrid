@@ -117,7 +117,7 @@ export interface UseFormulaEngineResult {
   names?: ReadonlySet<string>;
   /** Whether formula support is active. */
   enabled: boolean;
-  /** There is no engine yet: formulas are kept, and `getFormulaValue` is null for them (an error if the engine could not be loaded). */
+  /** Formulas are waiting for the engine. A failed load ends the wait and returns errors for formula cells. */
   isLoading?: boolean;
   /** Changes when formula cells do without a call of `onFormulaRecalc`: while there is no engine yet, and when it is replaced. */
   revision?: number;
@@ -613,7 +613,7 @@ export function useFormulaEngine<T>(
     createDetachedEvaluator,
     names: namedRangeNames(namedRanges),
     enabled: true,
-    isLoading: module === null,
+    isLoading: module === null && !hasFailedRef.current,
     revision,
   }), [module, revision, namedRanges, getFormulaValue, hasFormula, getSpillRange, getFormula, setFormula, onCellChanged, onCellsChanged, getPrecedents, getDependents, getAuditTrail, getAllFormulas, loadFormulas, createDetachedEvaluator]);
 

@@ -46,6 +46,23 @@ describe('createLazyModule', () => {
   });
 });
 
+it('stops deferring validation after the engine download fails', async () => {
+  const { current, importModule } = formulaEngineModule;
+  const onError = jest.fn();
+  try {
+    formulaEngineModule.current = null;
+    formulaEngineModule.importModule = async () => { throw new Error('offline'); };
+    const { result } = renderHook(() => useFormulaEngine<Row>({ formulas: true, items, flatColumns, onError }));
+    expect(result.current.isLoading).toBe(true);
+    await act(async () => {});
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(result.current.isLoading).toBe(false);
+  } finally {
+    formulaEngineModule.current = current;
+    formulaEngineModule.importModule = importModule;
+  }
+});
+
 describe('useFormulaEngine before the engine is there', () => {
   const { current: engine, importModule } = formulaEngineModule;
   let arrive: () => Promise<void>;
