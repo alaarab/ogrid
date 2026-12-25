@@ -43,7 +43,8 @@ function padLeafHeaderRows<T>(rows: HeaderRow<T>[]): HeaderRow<T>[] {
         nextParents.push({ start, span: cell.colSpan });
         out[r]?.push({ start, cell });
       } else if (r < last) {
-        const placeholder = { label: '', colSpan: 1, isGroup: false, depth: r } as HeaderRow<T>[number];
+        const id = cell.columnDef?.columnId ?? '';
+        const placeholder: HeaderRow<T>[number] = { label: '', colSpan: 1, isGroup: false, depth: r, columnIds: [id, id] };
         for (let k = r; k < last; k++) out[k]?.push({ start, cell: { ...placeholder, depth: k } });
         out[last]?.push({ start, cell });
       } else {
@@ -126,6 +127,13 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
       />
     );
   };
+  /** Class and offset of a cell above pinned columns, which stays with them when the others scroll. */
+  const pinnedProps = ([first, last]: readonly [string, string] = ['', ''], className = '') => {
+    // The offset counts from the side they are pinned to.
+    const id = columnMeta.hdrStyles[first]?.right === undefined ? first : last;
+    const { position, left, right, insetInlineStart, insetInlineEnd } = columnMeta.hdrStyles[id] ?? {};
+    return { className: `${className} ${columnMeta.hdrClasses[id] ?? ''}`.trim() || undefined, style: { position, left, right, insetInlineStart, insetInlineEnd } };
+  };
   const rowNumberCol = React.useMemo(
     () => ({ columnId: ROW_NUMBER_COLUMN_ID, name: '#', defaultWidth: ROW_NUMBER_COLUMN_WIDTH }) as IColumnDef<T>,
     [],
@@ -203,7 +211,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
             if (cell.isGroup) {
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: group header cells have no stable id (labels may repeat) and the header layout is rebuilt wholesale when columns change — cells are never reordered in place
-                <th key={cellIdx} colSpan={cell.colSpan} className={styles.groupHeaderCell} scope="colgroup">
+                <th key={cellIdx} colSpan={cell.colSpan} {...pinnedProps(cell.columnIds, styles.groupHeaderCell)} scope="colgroup">
                   {cell.label}
                 </th>
               );
@@ -212,7 +220,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
             if (!cell.columnDef) {
               // Empty placeholder above a leaf that was moved to the bottom row (see padLeafHeaderRows).
               // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no id and are rebuilt wholesale with the header rows
-              return <th key={`__pad_${cellIdx}`} />;
+              return <th key={`__pad_${cellIdx}`} {...pinnedProps(cell.columnIds)} />;
             }
             const col = cell.columnDef as IColumnDef<T>;
             const leafRowSpan = primitives.omitLeafRowSpan

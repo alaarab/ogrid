@@ -24,12 +24,12 @@ const columns: IColumnDef<Row>[] = [
   column('total', 'Total', { type: 'numeric', pinned: 'right' }),
 ];
 
-const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [...columns.slice(0, 6), { headerName: 'Values', children: columns.slice(6, 14) }, ...columns.slice(14)];
+const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [{ headerName: 'Item', children: columns.slice(0, 2) }, ...columns.slice(2, 6), { headerName: 'Values', children: columns.slice(6) }];
 
 /**
  * The grid of e2e/layout.spec.ts, for what only a browser can check. The page
  * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>,
- * &groups (column letters and a row of column groups above the names),
+ * &groups (column letters and a row of column groups above the names), &reorder (columns can be dragged),
  * &embed=shadow|iframe (see embed.ts).
  */
 export function LayoutExample({ Grid }: { Grid: ElementType }) {
@@ -41,7 +41,7 @@ export function LayoutExample({ Grid }: { Grid: ElementType }) {
     if (!dialogRef.current?.open) dialogRef.current?.showModal();
   }, []);
   const grid = (
-    <Grid columns={params.has('groups') ? grouped : columns} cellReferences={params.has('groups')} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser cellNotesEditable
+    <Grid columns={params.has('groups') ? grouped : columns} cellReferences={params.has('groups')} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser columnReorder={params.has('reorder')} cellNotesEditable
       virtualScroll={rowHeight ? { enabled: true, paginate: false, rowHeight } : undefined}
       onCellValueChanged={(e: ICellValueChangedEvent<Row>) => setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)))} />
   );

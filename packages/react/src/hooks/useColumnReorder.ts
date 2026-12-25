@@ -7,6 +7,7 @@ import {
   getPinStateForColumn,
 } from '@alaarab/ogrid-core';
 import type { ColumnPinState } from '@alaarab/ogrid-core';
+import { isRightToLeft } from '../utils/columnSides';
 import { isElement, isNode, viewOf } from '../utils/domScope';
 
 export interface UseColumnReorderParams<T> {
@@ -120,10 +121,10 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
       const control = isElement(pressed) ? pressed.closest(INTERACTIVE_SELECTOR) : null;
       if (control && control !== header && header.contains(control)) return;
 
-      // Skip if in resize handle zone (right 8px of the header cell)
+      // Skip if in resize handle zone (last 8px of the header cell)
       const target = event.currentTarget as HTMLElement;
       const rect = target.getBoundingClientRect();
-      if (event.clientX > rect.right - RESIZE_HANDLE_ZONE) return;
+      if ((isRightToLeft(target) ? event.clientX - rect.left : rect.right - event.clientX) < RESIZE_HANDLE_ZONE) return;
 
       // Skip column groups  -  only reorder leaf columns
       const cols = columnsRef.current;

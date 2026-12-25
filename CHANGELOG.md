@@ -56,7 +56,7 @@ All notable changes to OGrid will be documented in this file.
 - `firstRowNumber` and `sheetName` tell formulas where the data is when row 1 has the column names, and what the sheet is called.
 - `moreRanges` in conditional format rules, for one rule over several blocks of cells.
 - `aria-describedby` on the grid points to a longer description.
-- Pinned columns and arrow keys work on right-to-left pages.
+- Right-to-left pages: pinned columns stay in place, and arrow keys, column resizing and column reordering follow the screen. With the Fluent grid, set `dir="rtl"` on `FluentProvider`.
 - `getOverlayContainer` and `getPopoverContainer` (`@alaarab/ogrid-react`) tell where to mount an overlay of your own so that it shows above a dialog.
 - Custom functions can say which arguments are one value (`oneValue`), so that they work on arrays, and have a `category`.
 - MCP: `search_docs` takes a `category`, and `get_docs` accepts links to pages of the documentation.
@@ -102,6 +102,7 @@ All notable changes to OGrid will be documented in this file.
 - `LET` shows up in the suggestions of the formula bar, with its arguments.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.
 - **Menus, dropdowns, filters, notes and editors work in modal dialogs**, and scroll when they are taller than the screen.
+- Names of column groups stay over their pinned columns when the grid scrolls sideways.
 - Grids work in a shadow root, and in an iframe or popup window that they are rendered into from another page: focus, dragging, resizing, menus and dropdowns. Menus open inside the shadow root, where its styles are.
 - The active cell no longer ends up behind pinned columns, or out of view in virtual grids whose content is taller than `rowHeight`.
 - When the data changes from outside, the selection stays on its records, and an editor closes when its cell is gone or can't be edited any more.

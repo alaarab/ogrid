@@ -30,7 +30,7 @@
   &[data-ogrid-menu-action^='delete'] {
     color: var(--ogrid-danger);
   }
-  &[aria-haspopup='menu']::after { content: '›' / ''; margin-left: auto; color: var(--ogrid-muted); }
+  &[aria-haspopup='menu']::after { content: '›' / ''; margin-inline-start: auto; color: var(--ogrid-muted); }
   @media (pointer: coarse) { min-height: 44px; }
 }
 

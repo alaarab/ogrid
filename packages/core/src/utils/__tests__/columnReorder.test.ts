@@ -91,6 +91,28 @@ describe('calculateDropTarget + reorderColumnArray', () => {
   });
 });
 
+describe('calculateDropTarget on a right-to-left page', () => {
+  /** Columns laid out from right to left, so the last one is at x = 0. */
+  function dropMirrored(order: string[], dragged: string, mouseX: number): string[] {
+    const result = calculateDropTarget({
+      mouseX, columnOrder: order, draggedColumnId: dragged, draggedPinState: 'unpinned',
+      tableElement: buildTable([...order].reverse()),
+    });
+    if (!result) throw new Error('no drop target');
+    return result.indicatorX === null ? order : reorderColumnArray(order, dragged, result.targetIndex);
+  }
+  // On screen: D C B A
+  const order = ['A', 'B', 'C', 'D'];
+
+  it('puts the column into the gap under the pointer', () => {
+    expect(dropMirrored(order, 'A', 260)).toEqual(['A', 'B', 'C', 'D']);
+    expect(dropMirrored(order, 'A', 160)).toEqual(['B', 'A', 'C', 'D']);
+    expect(dropMirrored(order, 'A', 10)).toEqual(['B', 'C', 'D', 'A']);
+    expect(dropMirrored(order, 'D', 390)).toEqual(['D', 'A', 'B', 'C']);
+    expect(dropMirrored(order, 'D', 260)).toEqual(['A', 'D', 'B', 'C']);
+  });
+});
+
 describe('moveColumnByStep', () => {
   const order = ['A', 'B', 'C', 'D'];
   const move = (columnId: string, direction: 'left' | 'right', extra: Partial<Parameters<typeof moveColumnByStep>[0]> = {}) =>

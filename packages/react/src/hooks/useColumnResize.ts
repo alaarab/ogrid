@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { measureColumnContentWidth, ROW_NUMBER_COLUMN_ID, ROW_NUMBER_COLUMN_MIN_WIDTH } from '@alaarab/ogrid-core';
 import type { IColumnDef } from '../types';
 import { useLatestRef } from './useLatestRef';
+import { isRightToLeft, toColumnOrderKey } from '../utils/columnSides';
 import { activeElementOf, viewOf } from '../utils/domScope';
 
 /** Width change per Arrow key press on a focused resize handle (px). */
@@ -139,10 +140,11 @@ export function useColumnResize<T>({
     };
 
     const effectiveMinWidth = getColumnMinWidth(col);
+    const isMirrored = isRightToLeft(thEl);
 
     const onMove = (moveEvent: PointerEvent) => {
       const deltaX = moveEvent.clientX - startX;
-      latestWidth = Math.max(effectiveMinWidth, startWidth + deltaX);
+      latestWidth = Math.max(effectiveMinWidth, startWidth + (isMirrored ? -deltaX : deltaX));
 
       if (!rafRef.current) {
         rafRef.current = requestAnimationFrame(() => {
@@ -247,7 +249,7 @@ export function useColumnResize<T>({
       case 'ArrowRight':
       case 'ArrowLeft': {
         const step = e.shiftKey ? KEYBOARD_RESIZE_FINE_STEP : KEYBOARD_RESIZE_STEP;
-        commitWidth(currentWidth + (e.key === 'ArrowRight' ? step : -step));
+        commitWidth(currentWidth + (toColumnOrderKey(e.key, thEl) === 'ArrowRight' ? step : -step));
         break;
       }
       case 'Home':

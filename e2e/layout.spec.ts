@@ -76,6 +76,53 @@ test.describe('Cells next to pinned columns', () => {
     }
   });
 
+  test('group names stay over their pinned columns', async ({ page }) => {
+    await open(page, '&groups');
+    const group = (name: string) => page.getByRole('columnheader', { name, exact: true });
+    const header = (columnId: string) => page.locator(`th[data-column-id="${columnId}"]`);
+    await page.locator('[data-ogrid-scroll-container]').evaluate((el) => { el.scrollLeft = 500; });
+    for (const [name, columnId] of [['Item', 'name'], ['Values', 'total']] as const) {
+      const cells = await group(name).evaluateAll((els) => els.map((el) => {
+        const { x, width } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, el.getBoundingClientRect().y + 5);
+        return { x, width, shown: el === hit };
+      }));
+      const box = await header(columnId).boundingBox();
+      expect(cells).toContainEqual({ x: box?.x, width: box?.width, shown: true });
+    }
+  });
+
+  test('right to left: columns are resized and moved the way the pointer goes', async ({ page }) => {
+    await open(page, '&rtl&reorder');
+    const header = (columnId: string) => page.locator(`th[data-column-id="${columnId}"]`);
+    const box = async (target: Locator) => {
+      const found = await target.boundingBox();
+      if (!found) throw new Error('not on screen');
+      return found;
+    };
+    const drag = async (from: { x: number; y: number }, x: number) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(x, from.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const separator = header('choice').getByRole('separator');
+    const before = await box(header('choice'));
+    const handle = await box(separator);
+    // At the end of the header, which is its left edge here.
+    expect(Math.abs(handle.x + handle.width / 2 - before.x)).toBeLessThan(6);
+    await drag({ x: handle.x + handle.width / 2, y: handle.y + 10 }, handle.x + handle.width / 2 - 40);
+    await expect.poll(async () => Math.round((await box(header('choice'))).width)).toBe(Math.round(before.width + 40));
+    await separator.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => Math.round((await box(header('choice'))).width)).toBeLessThan(Math.round(before.width + 40));
+
+    const search = await box(header('search'));
+    const at = await box(header('at'));
+    await drag({ x: search.x + search.width / 2, y: search.y + search.height - 6 }, at.x + at.width * 0.25);
+    await expect.poll(() => page.locator('th[data-column-id]').evaluateAll((els) => els.slice(0, 5).map((el) => el.getAttribute('data-column-id')))).toEqual(['name', 'choice', 'due', 'at', 'search']);
+  });
+
   test('right to left: pinned columns stay in place and the arrows follow the screen', async ({ page }) => {
     await open(page, '&rtl');
     const name = page.locator('tbody tr').nth(1).locator('td[data-column-id="name"]');

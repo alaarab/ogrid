@@ -16,7 +16,7 @@
   // (horizontal row separators only — matches shadcn/Tailwind data tables).
   // Opt back into spreadsheet-style gridlines per grid with:
   //   --ogrid-cell-divider: 1px solid var(--ogrid-border);
-  border-right: var(--ogrid-cell-divider, none);
+  border-inline-end: var(--ogrid-cell-divider, none);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -31,13 +31,13 @@
 
 .dataTable th:last-of-type,
 .dataTable td:last-of-type {
-  border-right: none;
+  border-inline-end: none;
 }
 
 /* No left border on first column — the grid container provides the left edge */
 .dataTable th:first-of-type,
 .dataTable td:first-of-type {
-  border-left: none;
+  border-inline-start: none;
 }
 
 .dataTable thead {
@@ -74,8 +74,9 @@
   position: sticky;
   z-index: var(--ogrid-z-pinned, 6);
   background: var(--ogrid-bg, #ffffff);
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   box-shadow: 2px 0 4px -1px var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.1));
+  &:dir(rtl) { box-shadow: -2px 0 4px -1px var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.1)); }
 }
 
 .dataTable thead .pinnedColLeft {
@@ -86,8 +87,9 @@
   position: sticky;
   z-index: var(--ogrid-z-pinned, 6);
   background: var(--ogrid-bg, #ffffff);
-  border-left: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-start: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   box-shadow: -2px 0 4px -1px var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.1));
+  &:dir(rtl) { box-shadow: 2px 0 4px -1px var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.1)); }
 }
 
 .dataTable thead .pinnedColRight {
@@ -220,7 +222,7 @@
   background: var(--ogrid-header-bg, #f5f5f5);
   font-weight: 600;
   color: var(--ogrid-fg-secondary, rgba(0, 0, 0, 0.6));
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   position: sticky;
   left: var(--row-number-sticky-left, 0px);
   z-index: var(--ogrid-z-row-number, 5);

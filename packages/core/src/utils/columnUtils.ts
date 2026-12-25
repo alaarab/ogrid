@@ -40,12 +40,15 @@ export function flattenColumns<T>(
  * @param columns - The column tree (mix of IColumnDef and IColumnGroupDef)
  * @param visibleColumns - Optional set of visible column ids (filters out hidden leaves + empty groups)
  * @param columnOrder - Optional display order of leaf column ids
+ * @param pinnedColumns - Optional pinned leaf columns. A group with pinned and other columns gets a cell for each run,
+ *   as pinned ones stay where they are when the others scroll
  * @returns Array of HeaderRow, from top (group headers) to bottom (leaf columns)
  */
 export function buildHeaderRows<T>(
   columns: (IColumnGroupDef<T> | IColumnDef<T>)[],
   visibleColumns?: Set<string>,
-  columnOrder?: readonly string[]
+  columnOrder?: readonly string[],
+  pinnedColumns?: Readonly<Record<string, 'left' | 'right'>>
 ): HeaderRow<T>[] {
   // Step 1: Collect visible leaves with their ancestor groups (definition order)
   const leaves: { col: IColumnDef<T>; ancestors: IColumnGroupDef<T>[] }[] = [];
@@ -91,10 +94,13 @@ export function buildHeaderRows<T>(
       if (group !== undefined) {
         // Extend the previous cell when the leaf to the left shares this group.
         const last = row[row.length - 1];
-        if (last !== undefined && leaves[i - 1]?.ancestors[depth] === group) {
+        const before = leaves[i - 1];
+        const id = leaf.col.columnId;
+        if (last?.columnIds && before?.ancestors[depth] === group && pinnedColumns?.[before.col.columnId] === pinnedColumns?.[id]) {
           last.colSpan++;
+          last.columnIds[1] = id;
         } else {
-          row.push({ label: group.headerName, colSpan: 1, isGroup: true, depth });
+          row.push({ label: group.headerName, colSpan: 1, isGroup: true, depth, columnIds: [id, id] });
         }
       } else if (leaf.ancestors.length === depth) {
         row.push({ label: leaf.col.name, colSpan: 1, isGroup: false, columnDef: leaf.col, depth });

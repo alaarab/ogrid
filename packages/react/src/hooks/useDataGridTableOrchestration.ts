@@ -74,8 +74,8 @@ export function useDataGridTableOrchestration<T>(
   // body renders, so header cells always sit over their own body columns.
   const headerRows = useMemo(() => {
     const ids = visibleCols.map((c) => c.columnId);
-    return buildHeaderRows(columns, new Set(ids), ids);
-  }, [columns, visibleCols]);
+    return buildHeaderRows(columns, new Set(ids), ids, pinning.pinnedColumns);
+  }, [columns, visibleCols, pinning.pinnedColumns]);
   const allowOverflowX = resolveAllowOverflowX(suppressHorizontalScroll, containerWidth, minTableWidth, desiredTableWidth);
 
   // ── Feature slices (effect order matters: keep this sequence) ──────────

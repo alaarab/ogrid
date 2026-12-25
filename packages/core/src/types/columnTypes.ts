@@ -241,6 +241,8 @@ export interface HeaderCell<T = unknown> {
   columnDef?: IColumnDef<T>;
   /** The depth level of this cell in the group tree (0 = top). */
   depth: number;
+  /** Ids of the first and the last leaf column of a group cell. */
+  columnIds?: [first: string, last: string];
 }
 
 /** A single row in the multi-row header. */

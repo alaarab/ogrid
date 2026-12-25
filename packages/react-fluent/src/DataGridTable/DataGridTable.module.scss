@@ -86,7 +86,7 @@
 .dataTable :global(.fui-TableCell) {
   min-width: 80px;
   box-sizing: border-box;
-  border-right: 1px solid var(--colorNeutralStroke1, #c4c4c4);
+  border-inline-end: 1px solid var(--colorNeutralStroke1, #c4c4c4);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -125,7 +125,7 @@
   white-space: nowrap;
   font-size: 13px;
   height: 100%; // with the table's 1px height, content fills the cell in Firefox too
-  border-right: 1px solid var(--colorNeutralStroke1, #c4c4c4);
+  border-inline-end: 1px solid var(--colorNeutralStroke1, #c4c4c4);
   position: relative;
   border-bottom: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   user-select: none;
@@ -152,13 +152,13 @@
 /* No extra right border on last column */
 .dataTable :global(.fui-TableHeaderCell:last-of-type),
 .dataTable :global(.fui-TableCell:last-of-type) {
-  border-right: none;
+  border-inline-end: none;
 }
 
 /* No left border on first column — the grid container provides the left edge */
 .dataTable :global(.fui-TableHeaderCell:first-of-type),
 .dataTable :global(.fui-TableCell:first-of-type) {
-  border-left: none;
+  border-inline-start: none;
 }
 
 /* No extra bottom border on last row */
@@ -220,7 +220,7 @@
   background: var(--ogrid-header-bg, #f5f5f5);
   font-weight: 600;
   color: var(--colorNeutralForeground3, #666);
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   position: sticky; // left offset is applied inline (after the checkbox column)
   z-index: var(--ogrid-z-header-focus, 11);
 }
@@ -231,7 +231,7 @@
   background: var(--colorNeutralBackground3, #f5f5f5);
   font-weight: 600;
   color: var(--colorNeutralForeground3, #666);
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   user-select: none;
   z-index: var(--ogrid-z-selection-cell, 7);
 }
@@ -330,8 +330,9 @@
 
 .dataTable .pinnedColLeft {
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
-  border-right: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
+  border-inline-end: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
   box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.1);
+  &:dir(rtl) { box-shadow: -2px 0 4px -1px rgba(0, 0, 0, 0.1); }
 }
 
 .dataTable :global(.fui-TableHeader) .pinnedColLeft {
@@ -340,8 +341,9 @@
 
 .dataTable .pinnedColRight {
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
-  border-left: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
+  border-inline-start: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
   box-shadow: -2px 0 4px -1px rgba(0, 0, 0, 0.1);
+  &:dir(rtl) { box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.1); }
 }
 
 /* A right-pinned column draws its own left line. In the separate border model the
@@ -350,7 +352,7 @@
    that edge is hidden under the pinned column anyway. */
 .dataTable :global(.fui-TableHeaderCell):has(+ .pinnedColRight),
 .dataTable :global(.fui-TableCell):has(+ .pinnedColRight) {
-  border-right: none;
+  border-inline-end: none;
 }
 
 .dataTable :global(.fui-TableHeader) .pinnedColRight {

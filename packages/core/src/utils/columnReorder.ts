@@ -117,14 +117,16 @@ export function calculateDropTarget(
   const first = targets[0];
   const last = targets[targets.length - 1];
   if (first === undefined || last === undefined) return null;
+  // On a right-to-left page the first column is the rightmost one, and the gap to the left of a column comes after it.
+  const isMirrored = first.orderIndex > last.orderIndex;
 
   if (mouseX <= first.midX) {
     // Before the first target
-    targetIndex = first.orderIndex;
+    targetIndex = first.orderIndex + (isMirrored ? 1 : 0);
     indicatorX = first.left;
   } else if (mouseX >= last.midX) {
     // After the last target
-    targetIndex = last.orderIndex + 1;
+    targetIndex = last.orderIndex + (isMirrored ? 0 : 1);
     indicatorX = last.right;
   } else {
     // Between two targets  -  find the boundary
@@ -139,7 +141,7 @@ export function calculateDropTarget(
       }
     }
     if (match === undefined) return null;
-    targetIndex = match.orderIndex + 1;
+    targetIndex = match.orderIndex + (isMirrored ? 0 : 1);
     indicatorX = match.right;
   }
 
