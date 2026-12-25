@@ -455,10 +455,13 @@ export function useDataGridInteraction<T>(
       .filter(({ from, to }) => Math.min(from.col, from.row, to.col, to.row) >= 0 && (from.col !== to.col || from.row !== to.row));
     if (cells.length === 0) return;
     if (report) { report({ cells }); return; }
+    const formulas = getAllFormulas?.();
+    if (!formulas?.length) return;
     const newPlaces = new Map(cells.map(({ from, to }) => [`${from.col},${from.row}`, to]));
-    const displayRows = new Map(itemsRef.current.map((_, row) => [formulaRowRef.current?.(row) ?? row, row]));
+    const displayRows = new Map<number, number>();
+    itemsRef.current.forEach((_, row) => displayRows.set(formulaRowRef.current?.(row) ?? row, row));
     const isThisSheet = (sheet: string | undefined) => sheet === undefined || sheet.toUpperCase() === sheetName?.toUpperCase();
-    for (const { col, row, formula } of getAllFormulas?.() ?? []) {
+    for (const { col, row, formula } of formulas) {
       const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names });
       if (next !== formula) rawFormulaRef.current?.(col, row, next, displayRows.get(row) ?? -1);
     }
