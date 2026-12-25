@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: direct Playwright invocation, outside the Turbo task cache
 const docsUrl = process.env.OGRID_DOCS_URL;
 const themes = ['light', 'dark'] as const;
+const docsDemo = { tag: '@docs' };
 
 async function openDocsDemo(page: Page, project: string, theme: typeof themes[number] = 'light') {
   await page.addInitScript(value => localStorage.setItem('theme', value), theme);
@@ -102,7 +103,7 @@ async function expectFindInput(page: Page, cell: Locator) {
 }
 
 for (const theme of themes) {
-  test(`built docs validation dialog controls are styled in ${theme} mode`, async ({ page }, testInfo) => {
+  test(`built docs validation dialog controls are styled in ${theme} mode`, docsDemo, async ({ page }, testInfo) => {
     test.skip(!docsUrl, 'Run with the built documentation server');
     await openDocsDemo(page, testInfo.project.name, theme);
     const cell = page.locator('.live-demo tbody tr[data-row-id="1"] td[data-column-id="quantity"]');
@@ -112,7 +113,7 @@ for (const theme of themes) {
     await expectStyledDialog(page);
   });
 
-  test(`built docs input message clears the invalid circle in ${theme} mode`, async ({ page }, testInfo) => {
+  test(`built docs input message clears the invalid circle in ${theme} mode`, docsDemo, async ({ page }, testInfo) => {
     test.skip(!docsUrl, 'Run with the built documentation server');
     await openDocsDemo(page, testInfo.project.name, theme);
     await expectInputMessage(page,
@@ -120,7 +121,7 @@ for (const theme of themes) {
       page.locator('.live-demo tbody tr[data-row-id="2"] td[data-column-id="quantity"]'));
   });
 
-  test(`built docs find input is styled in ${theme} mode`, async ({ page }, testInfo) => {
+  test(`built docs find input is styled in ${theme} mode`, docsDemo, async ({ page }, testInfo) => {
     test.skip(!docsUrl, 'Run with the built documentation server');
     await openDocsDemo(page, testInfo.project.name, theme);
     await expectFindInput(page, page.locator('.live-demo tbody tr[data-row-id="1"] td[data-column-id="product"]'));
@@ -252,7 +253,7 @@ test('invalid circles stay inset and centered on pinned frozen cells while scrol
 });
 
 // The docs suite can supply its running docs server to exercise the actual MDX demo.
-test('docs validation demo opens its dialog and centers invalid circles', async ({ page }, testInfo) => {
+test('docs validation demo opens its dialog and centers invalid circles', docsDemo, async ({ page }, testInfo) => {
   test.skip(!docsUrl, 'Run with the built documentation server');
   await openDocsDemo(page, testInfo.project.name);
   const cell = page.locator('.live-demo tbody tr[data-row-id="1"] td[data-column-id="quantity"]');
@@ -265,7 +266,7 @@ test('docs validation demo opens its dialog and centers invalid circles', async 
   await expect(page.getByRole('tab', { name: 'Settings' })).toBeFocused();
 });
 
-test('docs invalid circle is centered on the ordinary quantity cell', async ({ page }, testInfo) => {
+test('docs invalid circle is centered on the ordinary quantity cell', docsDemo, async ({ page }, testInfo) => {
   test.skip(!docsUrl, 'Run with the built documentation server');
   await openDocsDemo(page, testInfo.project.name);
   const cell = page.locator('.live-demo tbody tr[data-row-id="2"] td[data-column-id="quantity"]');

@@ -23,7 +23,7 @@ export default defineConfig({
       testMatch: ['docsHomepage.spec.ts'],
     },
     // The spec picks the demo's UI kit from the project name.
-    ...['react-radix', 'react-fluent'].map((name) => ({ name, testMatch: ['dataValidation.spec.ts'], grep: /built docs/ })),
+    ...['react-radix', 'react-fluent'].map((name) => ({ name, testMatch: ['dataValidation.spec.ts'], grep: /@docs\b/ })),
   ],
   webServer: {
     command: 'npm run serve -w @alaarab/ogrid-docs -- --host 127.0.0.1 --port 3000',
