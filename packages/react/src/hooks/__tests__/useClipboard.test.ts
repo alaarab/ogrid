@@ -616,6 +616,17 @@ describe('useClipboard', () => {
       return { events, state, ...hook };
     }
 
+    it('copies the original value without clearing a newer value under the same id', async () => {
+      const { events, state, result, rerender } = setup(mkRows());
+      act(() => { result.current.handleCut(); });
+      readTextMock.mockResolvedValue('a');
+      state.rows = [{ id: '1', name: 'new' }, ...state.rows.slice(1)];
+      state.selection = { startRow: 1, startCol: 0, endRow: 1, endCol: 0 };
+      rerender();
+      await act(async () => { await result.current.handlePaste(); });
+      expect(events.map(e => [e.item.id, e.newValue])).toEqual([['2', 'a']]);
+    });
+
     it('clears the cut row by id after the rows are re-sorted before paste (S03)', async () => {
       const { events, state, result, rerender } = setup(mkRows());
       act(() => { result.current.handleCut(); }); // cuts row id 1 at index 0
@@ -746,6 +757,18 @@ describe('useClipboard', () => {
       await act(async () => { await result.current.handlePaste(); });
       expect(formulas.get('0,0')).toBe('=B1');
       expect(events.filter((e) => e.rowIndex === 0)).toEqual([]);
+    });
+
+    it('keeps a replacement formula even when the underlying row value is unchanged', async () => {
+      const { formulas, events, state, result, rerender } = setup();
+      act(() => { result.current.handleCut(); });
+      readTextMock.mockResolvedValue('=B1');
+      formulas.set('0,0', '=C1');
+      state.selection = { startRow: 1, startCol: 0, endRow: 1, endCol: 0 };
+      rerender();
+      await act(async () => { await result.current.handlePaste(); });
+      expect(formulas.get('0,0')).toBe('=C1');
+      expect(events).toEqual([]);
     });
 
     it('preserves a cut formula when the destination is read-only', async () => {

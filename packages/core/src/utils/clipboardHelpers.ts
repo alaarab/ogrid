@@ -411,6 +411,10 @@ export interface ICutSource {
   text: string;
 }
 
+// Keep the original inputs private so the public cut descriptor stays serializable.
+const cutInputs = new WeakMap<ICutSource, { formula: string | undefined; value: unknown }[][]>();
+type CutFormula = (row: number, columnId: string) => string | undefined;
+
 /**
  * Capture the cells of `range` as a pending cut (see `ICutSource`).
  *
@@ -425,7 +429,8 @@ export function captureCutSource<T>(
   items: T[],
   visibleCols: IColumnDef<T>[],
   rowKeyOf: (item: T) => unknown,
-  text: string
+  text: string,
+  getFormula?: CutFormula,
 ): ICutSource {
   const norm = normalizeSelectionRange(range);
   const rowKeys: unknown[] = [];
@@ -435,7 +440,13 @@ export function captureCutSource<T>(
   }
   const columnIds: string[] = [];
   for (let c = norm.startCol; c <= norm.endCol; c++) columnIds.push(visibleCols[c]?.columnId ?? '');
-  return { rowKeys, columnIds, text };
+  const cut = { rowKeys, columnIds, text };
+  cutInputs.set(cut, rowKeys.map((_, r) => columnIds.map((id, c) => {
+    const row = norm.startRow + r;
+    const item = items[row], column = visibleCols[norm.startCol + c];
+    return { formula: getFormula?.(row, id), value: item !== undefined && column ? getCellValue(item, column) : undefined };
+  })));
+  return cut;
 }
 
 /** Inputs for `resolveCutClear`. */
@@ -457,6 +468,8 @@ export interface ResolveCutClearParams<T> {
   visibleCols: IColumnDef<T>[];
   /** Row identity used when the cut was captured. */
   rowKeyOf: (item: T) => unknown;
+  /** Read the source formula at its current position, even after a page change. */
+  getFormula?: CutFormula;
   /** Cells covered by a merged cell keep what they hold: it was not copied either. */
   isCoveredCell?: (row: number, col: number) => boolean;
 }
@@ -490,6 +503,12 @@ export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell
   return cut.rowKeys.flatMap((key, r) => cut.columnIds.flatMap((columnId, c) => {
     const [fromRow, fromCol, toRow, toCol] = [rowIndexByKey.get(key), colIndexById.get(columnId), anchorRow + r, anchorCol + c];
     if (fromRow === undefined || fromCol === undefined || !pasted.has(`${toRow}|${visibleCols[toCol]?.columnId}`)) return [];
+    const input = cutInputs.get(cut)?.[r]?.[c];
+    if (input) {
+      const item = items[fromRow], column = visibleCols[fromCol];
+      if (!column || item === undefined || input.formula !== params.getFormula?.(fromRow, columnId)) return [];
+      if (input.formula === undefined && !Object.is(input.value, getCellValue(item, column))) return [];
+    }
     return [{ fromRow, fromCol, toRow, toCol }];
   }));
 }
@@ -503,8 +522,10 @@ export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell
  */
 export function resolveCutClear<T>(params: ResolveCutClearParams<T>): ICellValueChangedEvent<T>[] {
   const moves = resolveCutMoves(params);
-  const written = new Set(moves.map(({ toRow, toCol }) => `${toRow}|${toCol}`));
-  return moves.flatMap(({ fromRow: row, fromCol: col }) => written.has(`${row}|${col}`) || params.isCoveredCell?.(row, col) ? []
+  // All accepted destinations win overlaps, including copies of changed sources.
+  const written = new Set(params.pastedFormulaCells);
+  for (const event of params.pasteEvents) written.add(`${event.rowIndex}|${event.columnId}`);
+  return moves.flatMap(({ fromRow: row, fromCol: col }) => written.has(`${row}|${params.visibleCols[col]?.columnId}`) || params.isCoveredCell?.(row, col) ? []
     : applyCutClear({ startRow: row, endRow: row, startCol: col, endCol: col }, params.items, params.visibleCols));
 }
 

@@ -499,6 +499,7 @@ export function useDataGridInteraction<T>(
     getSheetItems: params.getSheetItems,
     getRowsBelow: params.getRowsBelow,
     rowInSheet: params.rowInSheet,
+    getSheetFormula: getFormula,
     setSheetFormula: writeSheetFormula,
     onCellsMoved,
     onCellsCopied: params.onCellsCopied && onCellsCopied,

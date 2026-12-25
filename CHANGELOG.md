@@ -119,6 +119,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Pasting a cut no longer clears or redirects references to source cells changed since the cut.
+
 - Switching sheets while a paste waits for more space no longer writes into the next sheet.
 
 - **Virtual rows in a page without a height**: the grid is as high as the window at most, and draws only the rows in view. It drew all of them, and 100,000 rows made the page hang. The CSS variable `--ogrid-virtual-scroll-max-height` sets another limit.

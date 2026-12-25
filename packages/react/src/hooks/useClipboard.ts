@@ -30,6 +30,8 @@ export interface UseClipboardParams<T> {
   getRowsBelow?: ((count: number) => (T | undefined)[]) | undefined;
   /** The sheet row of an item that isn't on screen, or -1. */
   rowInSheet?: (item: T) => number;
+  /** Read a cut formula after its source has left the page. */
+  getSheetFormula?: ((col: number, sheetRow: number) => string | undefined) | undefined;
   /** `setFormula` by sheet row, for cells that aren't on screen: their `displayRow` is -1. */
   setSheetFormula?: ((col: number, sheetRow: number, formula: string | null, displayRow: number, onAccepted?: () => void) => boolean) | undefined;
   /**
@@ -189,7 +191,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const onPasteOverflowRef = useLatestRef(params.onPasteOverflow);
   /** A paste that waits for the rows and columns it needs to be there. */
   const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null; range: ISelectionRange | null; sheetKey: string | undefined } | null>(null);
-  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, setSheetFormula: params.setSheetFormula, sheetKey: params.sheetKey });
+  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, getSheetFormula: params.getSheetFormula, setSheetFormula: params.setSheetFormula, sheetKey: params.sheetKey });
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
@@ -281,6 +283,11 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     return { tsv, html: formatTsvAsHtmlTable(valuesText) };
   }, [getEffectiveRange, itemsRef, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
 
+  const cutFormula = useCallback((row: number, id: string) => {
+    const col = flatColumnsRef.current?.findIndex(column => column.columnId === id) ?? -1;
+    return formulasRef.current && col >= 0 ? getFormulaRef.current?.(col, row) : undefined;
+  }, [flatColumnsRef, formulasRef, getFormulaRef]);
+
   /** Copy, then register the range as a pending cut. Returns the clipboard payload, or null when cut is not allowed. */
   const cutSelection = useCallback((): ClipboardPayload | null => {
     if (editableRef.current === false) return null;
@@ -289,9 +296,9 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     const norm = normalizeSelectionRange(range);
     // The cut mark replaces the mark of the copy.
     const payload = copySelection();
-    markCut(norm, captureCutSource(norm, itemsRef.current, visibleColsRef.current, rowKeyOf, payload?.tsv ?? ''));
+    markCut(norm, captureCutSource(norm, itemsRef.current, visibleColsRef.current, rowKeyOf, payload?.tsv ?? '', cutFormula));
     return payload;
-  }, [getEffectiveRange, copySelection, editableRef, onCellValueChangedRef, itemsRef, visibleColsRef, rowKeyOf, markCut]);
+  }, [getEffectiveRange, copySelection, editableRef, onCellValueChangedRef, itemsRef, visibleColsRef, rowKeyOf, markCut, cutFormula]);
 
   const handleCopy = useCallback(() => {
     writeSystemClipboard(copySelection());
@@ -406,18 +413,24 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
         else if (onCellValueChanged(toReport(evt)) !== false) acceptedPasteEvents.push(evt);
       }
       const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
+      const getFormula = (row: number, id: string) => {
+        if (isOnPage(row)) return cutFormula(row, id);
+        const col = flatColumns?.findIndex(column => column.columnId === id) ?? -1;
+        return col >= 0 ? offScreenRef.current.getSheetFormula?.(col, sheetRowOf(row)) : undefined;
+      };
       if (cut) previewCutClears?.(accepted => resolveCutClear({ cut, text,
         pasteEvents: pasteEvents.filter(event => !isOnPage(event.rowIndex) || accepted(event.rowIndex, event.columnId)),
         pastedFormulaCells: plannedFormulaKeys.filter(cell => !isOnPage(cell.row) || accepted(cell.row, cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
-        anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current,
+        anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current,
       }).map(toReport));
       const clearSource = () => { if (cut) {
-        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current };
+        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current };
+        const moves = resolveCutMoves(moved);
         for (const evt of resolveCutClear(moved)) {
           if (onCutClear) onCutClear(toReport(evt), isOnPage(evt.rowIndex) ? undefined : sheetRowOf(evt.rowIndex));
           else onCellValueChanged(toReport(evt));
         }
-        onCellsMoved?.(resolveCutMoves(moved).map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
+        onCellsMoved?.(moves.map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
       } };
       const { owner, sheetName, onCellsCopied } = originRef.current;
       const source = !cut && !valuesOnly && copy?.owner === owner ? copy.source : undefined;
@@ -436,7 +449,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells, cutFormula]);
 
   useEffect(() => {
     if (!waiting) return;
