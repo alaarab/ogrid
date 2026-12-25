@@ -304,6 +304,8 @@ export function useDataGridState<T>(
   // rows, a sparse array of length rowCount, instead.
   const windowedRows = props.windowed?.loadedRows;
   const rowItems = windowedRows ?? items;
+  const loadedRowIndexes = useMemo(() => props.windowed?.loadedRowIndexes
+    ?? (windowedRows && Object.keys(windowedRows).map(Number)), [props.windowed?.loadedRowIndexes, windowedRows]);
 
   // Page and sort changes keep the same editing context. A different
   // backend or sheet may have matching row ids with unrelated values.
@@ -546,7 +548,7 @@ export function useDataGridState<T>(
 
   // --- 4. Interaction (selection, keyboard, clipboard, fill handle, undo/redo) ---
   const interactionResult = useDataGridInteraction<T>({
-    items: rowItems,
+    items: rowItems, loadedRowIndexes,
     visibleCols,
     colOffset,
     hasCheckboxCol,

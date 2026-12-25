@@ -30,6 +30,7 @@ const NOOP_KEY = (_e: React.KeyboardEvent) => {};
 const NOOP_MOVE_RANGE = (_row: number, _col: number, _copy: boolean) => {};
 
 export interface UseDataGridInteractionParams<T> {
+  loadedRowIndexes?: readonly number[];
   items: T[];
   visibleCols: IColumnDef<T>[];
   colOffset: number;
@@ -495,7 +496,7 @@ export function useDataGridInteraction<T>(
     handleCopy, handleCut, handleCopyEvent, handleCutEvent, handlePaste, handlePasteEvent,
     handlePasteValues: handlePasteValuesAsync, armPasteValues, cutRange, copyRange, clearClipboardRanges,
   } = useClipboard({
-    items,
+    items, loadedRowIndexes: params.loadedRowIndexes,
     getRowId,
     onClipboardError,
     afterBatch,
@@ -708,7 +709,7 @@ export function useDataGridInteraction<T>(
   });
 
   const { handleGridKeyDown, handleGridPaste, handleGridCopy, handleGridCut } = useKeyboardNavigation({
-    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, isSpreadsheet: params.isSpreadsheet },
+    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, loadedRowIndexes: params.loadedRowIndexes, isSpreadsheet: params.isSpreadsheet },
     state: { activeCell, selectionRange, editingCell, selectedRowIds },
     handlers: { setActiveCell, setSelectionRange, setEditingCell, handleRowCheckboxChange, handleCopyEvent, handleCutEvent, handlePasteEvent, armPasteValues, setContextMenu: setContextMenuPosition, onUndo: undo, onRedo: redo, clearClipboardRanges, beginBatch, endBatch, setPendingEditorValue: params.setPendingEditorValue },
     features: { editable, onCellValueChanged, rowSelection: rowSelection ?? 'none', wrapperRef, scrollToIndexRef, onKeyDown, onRowReorderKeyDown: params.onRowReorderKeyDown, fillDown, fillRight },

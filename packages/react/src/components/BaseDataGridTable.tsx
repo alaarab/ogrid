@@ -432,7 +432,7 @@ export function BaseDataGridTableContent<T>(
   });
   useGridView({
     viewSlot: gridProps.viewSlot, sheetKey: gridProps.sheetKey, getRowId, onCellSelectionChange: gridProps.onCellSelectionChange,
-    wrapperRef, rows: windowed?.loadedRows ?? items, visibleCols, colOffset,
+    wrapperRef, rows: windowed?.loadedRows ?? items, loadedRowIndexes: windowed?.loadedRowIndexes, visibleCols, colOffset,
     activeCell: interaction.activeCell, setActiveCell: interaction.setActiveCell,
     selectionRange, setSelectionRange: interaction.setSelectionRange, hasFocus: cellFocus.hasFocus,
   });

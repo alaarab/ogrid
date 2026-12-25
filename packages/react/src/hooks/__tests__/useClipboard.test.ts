@@ -113,6 +113,27 @@ describe('useClipboard', () => {
     expect(writeTextMock).not.toHaveBeenCalled();
   });
 
+  it('copies only loaded rows and keeps their absolute formula coordinates for a windowed selection', () => {
+    const sparse = new Array<(typeof items)[number]>(1_000_000);
+    sparse[10] = items[0]!;
+    sparse[900000] = items[1]!;
+    const { result } = renderHook(() => useClipboard({
+      items: sparse, loadedRowIndexes: [10, 900000], visibleCols, colOffset: 0,
+      selectionRange: { startRow: 0, endRow: 999999, startCol: 0, endCol: 1 }, activeCell: null,
+      onCellValueChanged: jest.fn(), formulas: true, flatColumns: visibleCols,
+      hasFormula: (col, row) => col === 1 && row === 900000, getFormula: () => '=A900001', getFormulaValue: () => 20,
+    }));
+    const data: Record<string, string> = {};
+    act(() => result.current.handleCutEvent({
+      clipboardData: { setData: (format, value) => { data[format] = value; } }, preventDefault: jest.fn(),
+    }));
+    const tsv = 'Alice\t10\r\nBob\t=A900001';
+    expect(data['text/plain'] === tsv).toBe(true);
+    expect(data['text/html']?.match(/<tr>/g)).toHaveLength(2);
+    expect(copyOf(tsv)?.source?.sheetRows).toEqual([10, 900000]);
+    expect(copyOf(tsv)?.cells).toHaveLength(2);
+  });
+
   it('handleCopy with activeCell writes single cell as TSV', () => {
     const { result } = renderHook(() =>
       useClipboard({

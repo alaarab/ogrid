@@ -415,6 +415,8 @@ export interface ICutSource {
 
 // Keep the original inputs private so the public cut descriptor stays serializable.
 const cutInputs = new WeakMap<ICutSource, { formula: string | undefined; value: unknown }[][]>();
+/** A host can change a date in place, or make a new one of the same moment. */
+const comparable = (value: unknown): unknown => value instanceof Date ? value.getTime() : value;
 type CutFormula = (row: number, columnId: string) => string | undefined;
 
 /**
@@ -446,7 +448,8 @@ export function captureCutSource<T>(
   cutInputs.set(cut, rowKeys.map((_, r) => columnIds.map((id, c) => {
     const row = norm.startRow + r;
     const item = items[row], column = visibleCols[norm.startCol + c];
-    return { formula: getFormula?.(row, id), value: item !== undefined && column ? getCellValue(item, column) : undefined };
+    const value = item !== undefined && column ? getCellValue(item, column) : undefined;
+    return { formula: getFormula?.(row, id), value: comparable(value) };
   })));
   return cut;
 }
@@ -510,7 +513,7 @@ export function resolveCutSources<T>(params: Omit<ResolveCutClearParams<T>, 'pas
     if (!column || item === undefined || params.isCoveredCell?.(fromRow, fromCol) || !isColumnEditable(column, item)) return [];
     const input = cutInputs.get(cut)?.[r]?.[c];
     if (input && (input.formula !== params.getFormula?.(fromRow, columnId)
-      || (input.formula === undefined && !Object.is(input.value, getCellValue(item, column))))) return [];
+      || (input.formula === undefined && !Object.is(input.value, comparable(getCellValue(item, column)))))) return [];
     return [move];
   }));
 }

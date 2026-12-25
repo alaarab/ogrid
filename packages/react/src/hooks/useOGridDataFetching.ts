@@ -557,8 +557,12 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // selection read rows by absolute index, so they work over this window.
     const loadedRows: T[] = [];
     loadedRows.length = windowedRowCount;
+    const loadedRowIndexes: number[] = [];
     windowedCacheRef.current?.forEachLoadedRow((row, index) => {
-      if (index < windowedRowCount) loadedRows[index] = row;
+      if (index < windowedRowCount) {
+        loadedRows[index] = row;
+        loadedRowIndexes.push(index);
+      }
     });
     return {
       rowCount: windowedRowCount,
@@ -566,6 +570,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       requestWindow,
       retryRow: retryWindowedRow,
       loadedRows,
+      loadedRowIndexes: loadedRowIndexes.sort((a, b) => a - b),
     };
     // windowedTick is a dependency so consumers re-read rows after a fetch resolves.
     // eslint-disable-next-line react-hooks/exhaustive-deps

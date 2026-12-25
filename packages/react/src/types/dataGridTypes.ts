@@ -747,6 +747,8 @@ export interface WindowedDataState<T> {
    * loaded rows; without it they have no rows to act on.
    */
   loadedRows?: T[];
+  /** Absolute indexes of the loaded rows in display order. */
+  loadedRowIndexes?: readonly number[];
 }
 
 export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {

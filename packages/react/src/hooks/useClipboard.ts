@@ -11,6 +11,7 @@ import { clipboardOwnerToken, copyOf, getPastedText, lastCopiedText, rememberCop
 export interface ICopiedPlace { from: { col: number; row: number }; toRow: number; toCol: number }
 
 export interface UseClipboardParams<T> {
+  loadedRowIndexes?: readonly number[];
   items: T[];
   visibleCols: IColumnDef<T>[];
   colOffset: number;
@@ -199,6 +200,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
+  const indexesRef = useLatestRef(params.loadedRowIndexes);
   const visibleColsRef = useLatestRef(params.visibleCols);
   const selectionRangeRef = useLatestRef(params.selectionRange);
   const activeCellRef = useLatestRef(params.activeCell);
@@ -250,21 +252,35 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : null;
   }, [colOffset, selectionRangeRef, activeCellRef]);
 
+  const cutFormula = useCallback((row: number, id: string, sheetRow?: number) => {
+    if (!formulasRef.current) return undefined;
+    const col = flatColumnsRef.current?.findIndex(column => column.columnId === id) ?? -1;
+    if (col < 0) return undefined;
+    return sheetRow === undefined ? getFormulaRef.current?.(col, row)
+      : offScreenRef.current.getSheetFormula?.(col, sheetRow);
+  }, [formulasRef, flatColumnsRef, getFormulaRef, offScreenRef]);
+
   /** Mark the effective range as copied and remember its cells. Returns the clipboard payload, or null with no range. */
-  const copySelection = useCallback((): ClipboardPayload | null => {
+  const copySelection = useCallback((cut = false): ClipboardPayload | null => {
     const range = getEffectiveRange();
     if (range == null) return null;
-    const norm = normalizeSelectionRange(range);
-    const items = itemsRef.current;
+    const selection = normalizeSelectionRange(range);
+    // Compact only the clipboard block. Marks, formula coordinates and cut
+    // identities still refer to the absolute rows of the windowed source.
+    const indexes = indexesRef.current?.filter(r => r >= selection.startRow && r <= selection.endRow);
+    if (indexes?.length === 0) return null;
+    const absolute = (row: number) => indexes?.[row] ?? row;
+    const norm = indexes ? { ...selection, startRow: 0, endRow: indexes.length - 1 } : selection;
+    const items = indexes ? indexes.map(r => itemsRef.current[r] as T) : itemsRef.current;
     const visibleCols = visibleColsRef.current;
     const flatColumns = flatColumnsRef.current;
     const formulaOptions = formulasRef.current && flatColumns
       ? {
           colOffset,
           flatColumns,
-          getFormula: getFormulaRef.current,
-          hasFormula: hasFormulaRef.current,
-          getFormulaValue: getFormulaValueRef.current,
+          getFormula: (col: number, row: number) => getFormulaRef.current?.(col, absolute(row)),
+          hasFormula: (col: number, row: number) => hasFormulaRef.current?.(col, absolute(row)) ?? false,
+          getFormulaValue: (col: number, row: number) => getFormulaValueRef.current?.(col, absolute(row)),
         }
       : undefined;
     const tsv = formatSelectionAsTsv(items, visibleCols, norm, formulaOptions, isCoveredCellRef.current);
@@ -275,7 +291,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : tsv;
     const toSheetRow = formulaRowRef.current;
     const sheetRows: number[] = [];
-    for (let r = norm.startRow; r <= norm.endRow; r++) sheetRows.push(toSheetRow ? toSheetRow(r) : r);
+    for (let r = norm.startRow; r <= norm.endRow; r++) sheetRows.push(toSheetRow ? toSheetRow(absolute(r)) : absolute(r));
     const flatColOf = (columnId: string | undefined) => (flatColumns ?? visibleCols).findIndex((column) => column.columnId === columnId);
     const flatCols = visibleCols.slice(norm.startCol, norm.endCol + 1).map((column) => flatColOf(column.columnId));
     const cells = copyCells(items, visibleCols, norm, formulaOptions && ((row, column) => {
@@ -283,26 +299,16 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       return formulaOptions.hasFormula?.(col, row) ? formulaOptions.getFormulaValue?.(col, row) ?? null : undefined;
     }), isCoveredCellRef.current);
     rememberCopy({ text: tsv, valuesText, cells, source: { sheetRows, flatCols }, owner: originRef.current.owner, sheetName: originRef.current.sheetName });
-    markCopied(norm);
+    if (cut) markCut(selection, captureCutSource(norm, items, visibleCols, rowKeyOf, tsv, (row, id) => cutFormula(absolute(row), id)));
+    else markCopied(selection);
     return { tsv, html: formatTsvAsHtmlTable(valuesText) };
-  }, [getEffectiveRange, itemsRef, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
+  }, [getEffectiveRange, itemsRef, indexesRef, markCut, rowKeyOf, cutFormula, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
 
-  const cutFormula = useCallback((row: number, id: string) => {
-    const col = flatColumnsRef.current?.findIndex(column => column.columnId === id) ?? -1;
-    return formulasRef.current && col >= 0 ? getFormulaRef.current?.(col, row) : undefined;
-  }, [flatColumnsRef, formulasRef, getFormulaRef]);
-
-  /** Copy, then register the range as a pending cut. Returns the clipboard payload, or null when cut is not allowed. */
+  /** Copy, and register the range as a pending cut. Null when cut is not allowed. */
   const cutSelection = useCallback((): ClipboardPayload | null => {
-    if (editableRef.current === false) return null;
-    const range = getEffectiveRange();
-    if (range == null || onCellValueChangedRef.current == null) return null;
-    const norm = normalizeSelectionRange(range);
-    // The cut mark replaces the mark of the copy.
-    const payload = copySelection();
-    markCut(norm, captureCutSource(norm, itemsRef.current, visibleColsRef.current, rowKeyOf, payload?.tsv ?? '', cutFormula));
-    return payload;
-  }, [getEffectiveRange, copySelection, editableRef, onCellValueChangedRef, itemsRef, visibleColsRef, rowKeyOf, markCut, cutFormula]);
+    if (editableRef.current === false || !onCellValueChangedRef.current) return null;
+    return copySelection(true);
+  }, [copySelection, editableRef, onCellValueChangedRef]);
 
   const handleCopy = useCallback(() => {
     writeSystemClipboard(copySelection());
