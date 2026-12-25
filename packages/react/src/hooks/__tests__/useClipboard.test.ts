@@ -43,6 +43,21 @@ describe('useClipboard', () => {
     expect(result.current.cutRange).toBeNull();
   });
 
+  it('discards a clipboard read across a round trip to another sheet', async () => {
+    let finish!: (text: string) => void;
+    readTextMock.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
+    const change = jest.fn();
+    const { result, rerender } = renderHook((sheetKey: string) => useClipboard({
+      sheetKey, items, visibleCols: [{ columnId: 'name', name: 'Name', editable: true }], colOffset: 0, selectionRange: null,
+      activeCell: { rowIndex: 0, columnIndex: 0 }, onCellValueChanged: change,
+    }), { initialProps: 'One' });
+    const paste = result.current.handlePasteValues();
+    rerender('Two');
+    rerender('One');
+    await act(async () => { finish('old paste'); await paste; });
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('abandons a paste waiting for more rows when switching to a larger sheet', async () => {
     let finish!: () => void;
     const growth = new Promise<void>((resolve) => { finish = resolve; });

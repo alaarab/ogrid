@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createDataValidator, getCellValue, indexToColumnLetter } from '@alaarab/ogrid-core';
 import type { IDataValidationContext, IDataValidationRule, IDataValidationFailure, OnValidationFail } from '@alaarab/ogrid-core';
 import type { ICellValueChangedEvent } from '../types';
@@ -38,6 +38,7 @@ interface ValidationBatch<T> {
 
 /** Central mutation gate. Rejected values never enter the undo stack or formula engine. */
 export function useDataValidation<T>(params: {
+  sheetKey?: string;
   rules: IDataValidationRule<T>[] | undefined;
   context: IDataValidationContext<T>;
   sheetRow: (item: T, displayRow: number) => number;
@@ -48,6 +49,14 @@ export function useDataValidation<T>(params: {
   const [alert, setAlert] = useState<IDataValidationFailure<T> | null>(null);
   const queue = useRef<{ failure: IDataValidationFailure<T>; respond?: (accept: boolean) => void }[]>([]);
   const batch = useRef<ValidationBatch<T> | null>(null);
+  // A pending warning belongs to the sheet that proposed the edits. Discard
+  // the whole proposal, including any source erasures waiting for approval.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a sheet switch invalidates the queue
+  useLayoutEffect(() => {
+    queue.current = [];
+    batch.current = null;
+    setAlert(null);
+  }, [params.sheetKey]);
   const checkRef = useRef<(operation: ValidationBatch<T>) => void>(() => {});
   const finish = useCallback((operation: ValidationBatch<T>) => {
     if (!operation.closed || operation.pending) return;

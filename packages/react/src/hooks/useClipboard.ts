@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, resolveCutSources, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
 import type { ICutSource, IMovedCell } from '@alaarab/ogrid-core';
 import { formatSelectionAsTsv, parseTsvClipboard, applyPastedValues } from '../utils';
@@ -189,9 +189,13 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const thisGrid = useRef({}).current;
   const originRef = useLatestRef({ owner: params.copyOwner ?? thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
   const onPasteOverflowRef = useLatestRef(params.onPasteOverflow);
+  // Returning to a sheet also starts a new visit. An old clipboard read or
+  // growth request must not resume into its new selection or undo stack.
+  const visit = useMemo(() => ({ sheetKey: params.sheetKey }), [params.sheetKey]);
+  const visitRef = useLatestRef(visit);
   /** A paste that waits for the rows and columns it needs to be there. */
-  const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null; range: ISelectionRange | null; sheetKey: string | undefined } | null>(null);
-  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, getSheetFormula: params.getSheetFormula, setSheetFormula: params.setSheetFormula, sheetKey: params.sheetKey });
+  const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null; range: ISelectionRange | null; visit: typeof visit } | null>(null);
+  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, getSheetFormula: params.getSheetFormula, setSheetFormula: params.setSheetFormula });
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
@@ -372,9 +376,9 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       columns: Math.max(0, anchorCol + parsedRows.reduce((most, cells) => Math.max(most, cells.length), 0) - visibleCols.length),
     };
     if (!resumed && onPasteOverflowRef.current && (missing.rows || missing.columns)) {
-      const { sheetKey } = offScreenRef.current;
+      const origin = visitRef.current;
       const resume = () => {
-        if (isMountedRef.current && sheetKey === offScreenRef.current.sheetKey) setWaiting({ text, valuesOnly, cut, range: norm, sheetKey });
+        if (isMountedRef.current && origin === visitRef.current) setWaiting({ text, valuesOnly, cut, range: norm, visit: origin });
       };
       const isAdding = onPasteOverflowRef.current(missing);
       if (isAdding) isAdding.then(resume, resume);
@@ -452,13 +456,13 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells, cutFormula]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells, cutFormula, visitRef]);
 
   useEffect(() => {
     if (!waiting) return;
     setWaiting(null);
-    if (waiting.sheetKey === offScreenRef.current.sheetKey) pasteText(waiting.text, waiting.valuesOnly, waiting);
-  }, [waiting, pasteText, offScreenRef]);
+    if (waiting.visit === visit) pasteText(waiting.text, waiting.valuesOnly, waiting);
+  }, [waiting, pasteText, visit]);
 
   /** Read the clipboard for a programmatic paste (context menu), or null when the read failed. */
   const readClipboardText = useCallback(async (): Promise<string | null> => {
@@ -479,10 +483,11 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const handlePasteValues = useCallback(async () => {
     if (editableRef.current === false) return;
     if (onCellValueChangedRef.current == null) return;
+    const origin = visitRef.current;
     const text = await readClipboardText();
-    if (text == null || !isMountedRef.current) return;
+    if (text == null || !isMountedRef.current || origin !== visitRef.current) return;
     pasteText(text, true);
-  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText]);
+  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText, visitRef]);
 
   const armPasteValues = useCallback(() => {
     pasteValuesArmedAtRef.current = Date.now();
@@ -491,11 +496,12 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const handlePaste = useCallback(async () => {
     if (editableRef.current === false) return;
     if (onCellValueChangedRef.current == null) return;
+    const origin = visitRef.current;
     const text = await readClipboardText();
     // Bail out if the read failed or the component unmounted during it.
-    if (text == null || !isMountedRef.current) return;
+    if (text == null || !isMountedRef.current || origin !== visitRef.current) return;
     pasteText(text);
-  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText]);
+  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText, visitRef]);
 
   const handlePasteEvent = useCallback((event: ClipboardPasteEventLike) => {
     const armedAt = pasteValuesArmedAtRef.current;

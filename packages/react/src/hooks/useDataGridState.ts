@@ -508,7 +508,7 @@ export function useDataGridState<T>(
   const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
-  const validation = useDataValidation({ rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
+  const validation = useDataValidation({ sheetKey: props.sheetKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
 
   // --- 2. Row selection ---
   const rowSelectionResult = useRowSelection({
