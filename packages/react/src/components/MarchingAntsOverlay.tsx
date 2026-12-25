@@ -4,18 +4,14 @@
  * 1. **Selection range**: solid green border around the current selection
  * 2. **Copy/Cut range**: animated dashed border (marching ants) like Excel
  *
- * Uses SVG rects positioned via cell data-attribute measurements.
+ * They go around the cells that scroll. Frozen rows and pinned columns cover
+ * them, and have their part of the border in their cells (see BaseGridRow).
  */
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as React from 'react';
-import type { ISelectionRange } from '../types';
-import { measureRange, injectGlobalStyles, type OverlayRect } from '@alaarab/ogrid-core';
-
-const MARCHING_ANTS_ANIMATION: React.CSSProperties = { animation: 'ogrid-marching-ants 0.5s linear infinite' };
-const CRISP_EDGES: React.CSSProperties = { shapeRendering: 'crispEdges' };
-const MARCHING_ANTS_RECT_STYLE: React.CSSProperties = { ...MARCHING_ANTS_ANIMATION, shapeRendering: 'crispEdges' };
-/** Theme selection color; the legacy `--ogrid-selection` token still wins when a host sets it. */
-const SELECTION_STROKE = 'var(--ogrid-selection, var(--ogrid-selection-color, #217346))';
+import type { IColumnDef, ISelectionRange } from '../types';
+import { measureRange, normalizeSelectionRange, type RangeRect } from '@alaarab/ogrid-core';
+import { MarchingAntsStyle, RangeBorder } from './RangeBorder';
 
 export interface MarchingAntsOverlayProps {
   /** Ref to the positioned container that wraps the table (must have position: relative) */
@@ -36,9 +32,22 @@ export interface MarchingAntsOverlayProps {
   columnSizingOverrides: Record<string, { widthPx: number }>;
   /** Column order  -  triggers re-measurement when columns are reordered */
   columnOrder: readonly string[] | undefined;
+  /** Rows that stay below the header. */
+  frozenRows?: number;
+  /** The columns shown, and those of them that stay at a side. */
+  columns?: readonly IColumnDef[];
+  pinnedColumns?: Record<string, 'left' | 'right'>;
+  /** The rows and columns that virtual scrolling renders  -  trigger re-measurement when they change */
+  visibleRange?: unknown;
+  columnRange?: unknown;
   /** True while the user is drag-selecting  -  hides the selection SVG (drag overlay handles it) */
   isDragging?: boolean;
 }
+
+const NO_COLUMNS: IColumnDef[] = [];
+
+const isSameRange = (a: ISelectionRange | null, b: ISelectionRange | null): boolean =>
+  a !== null && b !== null && a.startRow === b.startRow && a.startCol === b.startCol && a.endRow === b.endRow && a.endCol === b.endCol;
 
 export function MarchingAntsOverlay({
   containerRef,
@@ -50,33 +59,38 @@ export function MarchingAntsOverlay({
   visibleColumns,
   columnSizingOverrides,
   columnOrder,
+  frozenRows = 0,
+  columns = NO_COLUMNS,
+  pinnedColumns,
+  visibleRange,
+  columnRange,
   isDragging,
 }: MarchingAntsOverlayProps): React.ReactElement | null {
-  const [selRect, setSelRect] = useState<OverlayRect | null>(null);
-  const [clipRect, setClipRect] = useState<OverlayRect | null>(null);
+  const [selRect, setSelRect] = useState<RangeRect | null>(null);
+  const [clipRect, setClipRect] = useState<RangeRect | null>(null);
   const rafRef = useRef(0);
 
   const clipRange = copyRange ?? cutRange;
 
+  /** Measure the cells of a range that scroll. */
+  const measure = useCallback((container: HTMLElement, range: ISelectionRange | null): RangeRect | null => {
+    if (!range) return null;
+    let { startRow, startCol, endRow, endCol } = normalizeSelectionRange(range);
+    const isPinned = (col: number) => pinnedColumns?.[columns[col]?.columnId ?? ''] !== undefined;
+    startRow = Math.max(startRow, frozenRows);
+    while (startCol <= endCol && isPinned(startCol)) startCol++;
+    while (startCol <= endCol && isPinned(endCol)) endCol--;
+    return startRow <= endRow && startCol <= endCol ? measureRange(container, { startRow, startCol, endRow, endCol }, colOffset) : null;
+  }, [colOffset, columns, pinnedColumns, frozenRows]);
+
   const measureAll = useCallback(() => {
     const container = containerRef.current;
-    if (!container) {
-      setSelRect(null);
-      setClipRect(null);
-      return;
-    }
-
-    setSelRect(selectionRange ? measureRange(container, selectionRange, colOffset) : null);
-    setClipRect(clipRange ? measureRange(container, clipRange, colOffset) : null);
-  }, [selectionRange, clipRange, containerRef, colOffset]);
-
-  // Inject keyframes on mount
-  useEffect(() => {
-    injectGlobalStyles('ogrid-marching-ants-keyframes', '@keyframes ogrid-marching-ants{to{stroke-dashoffset:-8}}@media (prefers-reduced-motion:reduce){.ogrid-marching-ants{animation:none!important}}');
-  }, []);
+    setSelRect(container && measure(container, selectionRange));
+    setClipRect(container && measure(container, clipRange));
+  }, [selectionRange, clipRange, containerRef, measure]);
 
   // Measure when any range changes; re-measure on resize
-  // biome-ignore lint/correctness/useExhaustiveDependencies: items/visibleColumns/columnSizingOverrides/columnOrder are deliberate re-measure triggers — cell positions shift when data or column layout changes, which the ResizeObserver alone cannot detect
+  // biome-ignore lint/correctness/useExhaustiveDependencies: items/visibleColumns/columnSizingOverrides/columnOrder/visibleRange/columnRange are deliberate re-measure triggers — cell positions shift when data or column layout changes, and other cells are there when a virtual grid scrolls, which the ResizeObserver alone cannot detect
   useEffect(() => {
     if (!selectionRange && !clipRange) {
       setSelRect(null);
@@ -98,95 +112,29 @@ export function MarchingAntsOverlay({
       cancelAnimationFrame(rafRef.current);
       ro?.disconnect();
     };
-  }, [selectionRange, clipRange, measureAll, containerRef, items, visibleColumns, columnSizingOverrides, columnOrder]);
+  }, [selectionRange, clipRange, measureAll, containerRef, items, visibleColumns, columnSizingOverrides, columnOrder, visibleRange, columnRange]);
 
-  if (!selRect && !clipRect) return null;
-
-  // When clipboard range matches the selection range, hide the solid selection border
-  // so the marching ants animation is clearly visible (not obscured by solid stroke underneath).
-  const clipRangeMatchesSel =
-    selectionRange != null &&
-    clipRange != null &&
-    selectionRange.startRow === clipRange.startRow &&
-    selectionRange.startCol === clipRange.startCol &&
-    selectionRange.endRow === clipRange.endRow &&
-    selectionRange.endCol === clipRange.endCol;
-
-  // Round to integer pixels so the stroke aligns to the pixel grid and corners connect cleanly
-  const roundRect = (r: OverlayRect) => ({
-    top: Math.round(r.top),
-    left: Math.round(r.left),
-    width: Math.round(r.width),
-    height: Math.round(r.height),
-  });
-
-  const selR = selRect ? roundRect(selRect) : null;
-  const clipR = clipRect ? roundRect(clipRect) : null;
+  /** The border of `range` around the cells of it that were measured. The sides further on aren't rendered, or frozen. */
+  const border = (rect: RangeRect, range: ISelectionRange, zIndex: number, moving = false) => {
+    const { startRow, startCol, endRow, endCol } = normalizeSelectionRange(range);
+    // Whole pixels, for the lines to be on the pixel grid and to meet in the corners.
+    const box: React.CSSProperties = {
+      position: 'absolute', pointerEvents: 'none', zIndex,
+      top: Math.round(rect.top), left: Math.round(rect.left), width: Math.round(rect.width), height: Math.round(rect.height),
+    };
+    const sides = { top: rect.range.startRow <= startRow, start: rect.range.startCol <= startCol, bottom: rect.range.endRow >= endRow, end: rect.range.endCol >= endCol };
+    return <div style={box}><RangeBorder sides={sides} moving={moving} zIndex={zIndex} /></div>;
+  };
 
   return (
     <>
-      {/* Selection range: solid green border (hidden during drag, when clipboard range overlaps,
-          or when it's a single-cell selection  -  the CSS activeCellContent outline handles that) */}
-      {selR && !isDragging && !clipRangeMatchesSel && !(
-        selectionRange &&
-        selectionRange.startRow === selectionRange.endRow &&
-        selectionRange.startCol === selectionRange.endCol
-      ) && (
-        <svg
-          style={{
-            position: 'absolute',
-            top: selR.top,
-            left: selR.left,
-            width: selR.width,
-            height: selR.height,
-            pointerEvents: 'none',
-            zIndex: 4,
-            overflow: 'visible',
-          }}
-          aria-hidden="true"
-        >
-          <rect
-            x="1"
-            y="1"
-            width={Math.max(0, selR.width - 2)}
-            height={Math.max(0, selR.height - 2)}
-            fill="none"
-            stroke={SELECTION_STROKE}
-            strokeWidth="2"
-            style={CRISP_EDGES}
-          />
-        </svg>
-      )}
-
-      {/* Copy/Cut range: animated marching ants */}
-      {clipR && (
-        <svg
-          style={{
-            position: 'absolute',
-            top: clipR.top,
-            left: clipR.left,
-            width: clipR.width,
-            height: clipR.height,
-            pointerEvents: 'none',
-            zIndex: 5,
-            overflow: 'visible',
-          }}
-          aria-hidden="true"
-        >
-          <rect
-            x="1"
-            y="1"
-            width={Math.max(0, clipR.width - 2)}
-            height={Math.max(0, clipR.height - 2)}
-            fill="none"
-            stroke={SELECTION_STROKE}
-            strokeWidth="2"
-            strokeDasharray="4 4"
-            className="ogrid-marching-ants"
-            style={MARCHING_ANTS_RECT_STYLE}
-          />
-        </svg>
-      )}
+      {clipRange && <MarchingAntsStyle />}
+      {/* Not during a drag, which has an overlay of its own, not under the moving dashes, and not
+          for a single cell, which the CSS activeCellContent outline handles. */}
+      {selRect && selectionRange && !isDragging && !isSameRange(selectionRange, clipRange) && !(
+        selectionRange.startRow === selectionRange.endRow && selectionRange.startCol === selectionRange.endCol
+      ) && border(selRect, selectionRange, 4)}
+      {clipRect && clipRange && border(clipRect, clipRange, 4, true)}
     </>
   );
 }

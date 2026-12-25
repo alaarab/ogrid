@@ -121,7 +121,7 @@ export interface DataGridCellInteractionState {
     e: React.MouseEvent,
     rowIndex: number,
     globalColIndex: number
-  ) => void;
+  ) => boolean;
   handleSelectAllCells: () => void;
   /** Select a cell that a menu opens for, unless the selection has it. */
   selectForMenu: (rowIndex: number, globalColIndex: number) => void;
@@ -174,7 +174,7 @@ export interface DataGridContextMenuState {
   handleCellContextMenu: (e: { clientX: number; clientY: number; preventDefault?: () => void; currentTarget?: EventTarget | null }) => void;
   closeContextMenu: () => void;
   /** Long-press start handler for touch-based context menu. Attach to onPointerDown. */
-  handleLongPressStart: (e: React.PointerEvent) => void;
+  handleLongPressStart: (e: React.PointerEvent, onOpen?: () => void) => void;
   /** Long-press cancel handler. Attach to onPointerUp/onPointerCancel/onPointerLeave. */
   handleLongPressEnd: () => void;
 }
@@ -464,6 +464,16 @@ export function useDataGridState<T>(
     (rowIndex: number) => formulaRowMapRef.current?.toSheetRow(rowIndex) ?? rowIndex,
     [formulaRowMapRef]
   );
+  const getSheetItemsRef = useLatestRef(props.windowed ? undefined : props.getSheetItems);
+  const sheetRowsRef = useRef<{ items: readonly (T | undefined)[]; rows: Map<RowId, number> }>({ items: [], rows: new Map() });
+  /** The sheet row of an item that isn't on screen, or -1. */
+  const rowInSheet = useCallback((item: T) => {
+    const sheetItems = getSheetItemsRef.current?.() ?? [];
+    if (sheetRowsRef.current.items !== sheetItems) {
+      sheetRowsRef.current = { items: sheetItems, rows: new Map(sheetItems.flatMap((each, row) => each === undefined ? [] : [[getRowId(each), row] as const])) };
+    }
+    return sheetRowsRef.current.rows.get(getRowId(item)) ?? -1;
+  }, [getSheetItemsRef, getRowId]);
   // Every value change goes through the undo wrapper, which uses these to clear
   // a formula the value overwrites, record formula changes, and notify the engine.
   const { formulas: formulasOn, getFormula, setFormula, onFormulaCellChanged } = props;
@@ -472,14 +482,14 @@ export function useDataGridState<T>(
     return {
       cellOf: (event) => {
         const col = formulaCol(event.columnId);
-        const row = formulaRow(event.rowIndex);
+        const row = event.rowIndex < 0 ? rowInSheet(event.item) : formulaRow(event.rowIndex);
         return col >= 0 && row >= 0 ? { col, row } : null;
       },
       getFormula,
       setFormula,
       onCellChanged: onFormulaCellChanged,
     };
-  }, [formulasOn, getFormula, setFormula, onFormulaCellChanged, formulaCol, formulaRow]);
+  }, [formulasOn, getFormula, setFormula, onFormulaCellChanged, formulaCol, formulaRow, rowInSheet]);
 
   const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
   const validationOn = validationRules.rules.length > 0;
@@ -567,6 +577,8 @@ export function useDataGridState<T>(
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,
+    getRowsBelow: props.getRowsBelow,
+    rowInSheet,
     formulaNames: props.formulaNames,
     onCellsMoved: props.onCellsMoved,
     onCellsCopied: props.onCellsCopied,
@@ -952,10 +964,10 @@ export function useDataGridState<T>(
     [statusBar, rowItems.length, selectedRowIds.size, aggregation]
   );
 
-  // A windowed (lazy) data source keeps `items` empty by design — rows are read
-  // by index — so an empty `items` array there does not mean "no results".
+  // A windowed (lazy) data source keeps `items` empty by design: its rows are
+  // read by index, and its row count says whether there are any.
   const showEmptyInGrid =
-    items.length === 0 && !props.windowed && !!emptyState && !props.isLoading;
+    (props.windowed ? props.windowed.rowCount : items.length) === 0 && !!emptyState && !props.isLoading;
 
   // --- Memoize remaining sub-objects ---
 

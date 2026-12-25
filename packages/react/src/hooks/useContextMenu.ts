@@ -10,8 +10,11 @@ export interface UseContextMenuResult {
   setContextMenuPosition: (pos: ContextMenuPosition | null) => void;
   handleCellContextMenu: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
   closeContextMenu: () => void;
-  /** Attach to an element's onPointerDown to enable long-press context menu on touch. */
-  handleLongPressStart: (e: React.PointerEvent) => void;
+  /**
+   * Attach to an element's onPointerDown to enable long-press context menu on touch.
+   * `onOpen` runs when the menu opens.
+   */
+  handleLongPressStart: (e: React.PointerEvent, onOpen?: () => void) => void;
   /** Attach to an element's onPointerUp/onPointerCancel/onPointerLeave to cancel long press. */
   handleLongPressEnd: () => void;
 }
@@ -44,7 +47,7 @@ export function useContextMenu(): UseContextMenuResult {
     longPressPosRef.current = null;
   }, []);
 
-  const handleLongPressStart = useCallback((e: React.PointerEvent) => {
+  const handleLongPressStart = useCallback((e: React.PointerEvent, onOpen?: () => void) => {
     // Only activate long-press on touch (coarse pointer) to avoid interfering with mouse
     if (e.pointerType !== 'touch') return;
     cancelLongPress();
@@ -53,6 +56,7 @@ export function useContextMenu(): UseContextMenuResult {
     longPressTimerRef.current = setTimeout(() => {
       const savedPos = longPressPosRef.current;
       if (savedPos) {
+        onOpen?.();
         setContextMenuPosition(savedPos);
       }
       longPressTimerRef.current = null;

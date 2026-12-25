@@ -101,8 +101,6 @@ export function useCellSelection(params: UseCellSelectionParams): UseCellSelecti
         );
         if (!hasAnchor) setActiveCell({ rowIndex, columnIndex: globalColIndex });
       } else {
-        dragStartRef.current = { row: rowIndex, col: dataColIndex };
-        dragMovedRef.current = false;
         const initial: ISelectionRange = {
           startRow: rowIndex,
           startCol: dataColIndex,
@@ -110,8 +108,12 @@ export function useCellSelection(params: UseCellSelectionParams): UseCellSelecti
           endCol: dataColIndex,
         };
         setSelectionRange(initial);
-        liveDragRangeRef.current = initial;
         setActiveCell({ rowIndex, columnIndex: globalColIndex });
+        // A tap selects when the finger is up again: there is nothing to drag.
+        if (e.type === 'click') return;
+        dragStartRef.current = { row: rowIndex, col: dataColIndex };
+        dragMovedRef.current = false;
+        liveDragRangeRef.current = initial;
         // Mark drag as "started" but don't set isDragging state yet  - 
         // setIsDragging(true) is deferred to the first mousemove to avoid
         // a true to false toggle on simple clicks (which causes 2 extra renders).
@@ -188,8 +190,10 @@ export function useCellSelection(params: UseCellSelectionParams): UseCellSelecti
       const brRect = bottomRightTd.getBoundingClientRect();
 
       overlayEl.style.top = `${Math.round(tlRect.top - cRect.top)}px`;
-      overlayEl.style.left = `${Math.round(tlRect.left - cRect.left)}px`;
-      overlayEl.style.width = `${Math.round(brRect.right - tlRect.left)}px`;
+      // The first column is on the right where the page reads right to left.
+      const left = Math.min(tlRect.left, brRect.left);
+      overlayEl.style.left = `${Math.round(left - cRect.left)}px`;
+      overlayEl.style.width = `${Math.round(Math.max(tlRect.right, brRect.right) - left)}px`;
       overlayEl.style.height = `${Math.round(brRect.bottom - tlRect.top)}px`;
       overlayEl.style.display = 'block';
     };

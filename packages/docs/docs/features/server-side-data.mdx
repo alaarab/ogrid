@@ -108,7 +108,7 @@ interface IFetchParams {
   page: number;        // 1-indexed
   pageSize: number;
   sort?: { field: string; direction: 'asc' | 'desc' };
-  sortModel?: SortModel;  // every sort level; sort is the first one
+  sortModel?: SortModel;  // every sort level; sort is the first one, and left out when nothing is sorted
   filters: IFilters;   // See Types reference for FilterValue shapes
   quickFilter?: string;   // text of the search box
   signal?: AbortSignal;   // aborted when the page is no longer needed
@@ -165,6 +165,7 @@ function App() {
 
 - Give the grid a container with a height. It needs no `virtualScroll` prop and shows no page controls.
 - `getRowCount` runs when the filters or the sort change. The scrollbar uses its result, so it should be quick, such as a `COUNT` query.
+- Until the first `getRowCount` answers, the grid shows that it is loading. With a count of 0 it shows the `emptyState`.
 - `getRows` is called for blocks of 200 rows. `items[0]` is the row at `start`. It can also return `totalCount` when the number of rows changed.
 - Rows that are still loading show placeholders. The grid keeps up to 5,000 rows in memory and fetches rows again when the user scrolls back to them.
 - All rows have the same height. Merged cells, row dragging and hiding rows are not available.

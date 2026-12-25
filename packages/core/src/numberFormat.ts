@@ -285,6 +285,16 @@ function roundTo(n: number, decimals: number): number {
   return Number.isFinite(r) ? Math.sign(n) * r : n;
 }
 
+/** Like `toFixed`, but with zeros after the 15 digits that Excel has. */
+export function decimalText(value: number, decimals: number): string {
+  if (Math.abs(value) * 10 ** decimals < 1e15) return value.toFixed(decimals);
+  const [mantissa = '0', power = '0'] = Math.abs(value).toExponential(14).split('e');
+  const digits = '0'.repeat(Math.max(0, -Number(power))) + mantissa.replace('.', '');
+  const whole = Math.max(0, Number(power)) + 1;
+  const sign = value < 0 ? '-' : '';
+  return sign + digits.slice(0, whole).padEnd(whole, '0') + (decimals ? `.${digits.slice(whole, whole + decimals).padEnd(decimals, '0')}` : '');
+}
+
 /** Commas after the first place say how to write the number; they aren't written themselves. */
 function withoutCommas(tokens: readonly Token[], first = tokens.findIndex(isPlace)): Token[] {
   return first < 0 ? [...tokens] : tokens.filter((t, i) => i < first || t.kind !== 'comma');
@@ -401,6 +411,7 @@ function formatNumber(num: number, tokens: readonly Token[]): string {
     let exponent = Math.floor(Number(power) / step) * step;
     value = Number(`${mantissa}e${Number(power) - exponent}`);
     if (roundTo(value, count) >= 10 ** step) { exponent += step; value /= 10 ** step; }
+    // Excel writes 000.0E+0 for zero.
     if (num === 0) whole = whole.map((t) => isPlace(t) ? { ...t, ch: '0' } : t);
     const { letter, sign } = tokens[e] as Extract<Token, { kind: 'exp' }>;
     const rest = withoutCommas(tokens.slice(e + 1));
@@ -408,7 +419,7 @@ function formatNumber(num: number, tokens: readonly Token[]): string {
     suffix = letter + fill(rest, String(Math.abs(exponent)));
   }
   const rounded = roundTo(value, count);
-  const [integer = '0', fraction = ''] = (rounded < 1e21 ? rounded.toFixed(count) : String(BigInt(rounded))).split('.');
+  const [integer = '0', fraction = ''] = decimalText(rounded, count).split('.');
   const digits = integer === '0' ? '' : integer;
   return fill(withoutCommas(whole), digits, hasGroups) + (places.length ? '' : digits) + (point < 0 ? '' : `.${fillDecimals(withoutCommas(decimals, 0), fraction)}`) + suffix;
 }

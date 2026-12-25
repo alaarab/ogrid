@@ -4,7 +4,7 @@
  * Escape closes, Ctrl+F / Ctrl+H inside the panel switch mode instead of
  * opening the browser's find, and the find input takes focus on every open.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type * as React from 'react';
 import type { FindReplacePanelProps } from '../components/BaseDataGridTable.types';
@@ -26,19 +26,22 @@ export interface UseFindReplacePanelResult {
   onReplaceKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
-export function useFindReplacePanel({ find, onClose, focusRequest }: FindReplacePanelProps): UseFindReplacePanelResult {
+export function useFindReplacePanel({ find, onClose, focusRequest, isTyping }: FindReplacePanelProps): UseFindReplacePanelResult {
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [idPrefix] = useState(() => `ogrid-find-${++panelCounter}`);
   const { mode, setMode, next, prev, replace } = find;
 
-  // Focus and select the query on every open (Ctrl+F again re-selects it).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: focusRequest is the trigger
-  useEffect(() => {
+  const typingAt = useRef(isTyping ? focusRequest : undefined);
+
+  // Focus and select the query on every open (Ctrl+F again re-selects it). In a layout
+  // effect: React 17 runs others later, and the next letter would go to the grid.
+  useLayoutEffect(() => {
     const input = findInputRef.current;
     if (!input) return;
     input.focus();
-    input.select();
+    if (typingAt.current === focusRequest) input.setSelectionRange(input.value.length, input.value.length);
+    else input.select();
   }, [focusRequest]);
 
   const onPanelKeyDown = useCallback((e: React.KeyboardEvent) => {

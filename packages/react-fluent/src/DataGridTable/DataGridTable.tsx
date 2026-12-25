@@ -10,6 +10,7 @@ import {
   Checkbox,
   Popover,
   PopoverSurface,
+  useFocusFinders,
   type OpenPopoverEvents,
   type OnOpenChangeData,
 } from '@fluentui/react-components';
@@ -125,11 +126,22 @@ function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }:
         onDismiss();
       }}
     >
-      <PopoverSurface style={NOTE_SURFACE_STYLE}>
+      <PopoverSurface style={NOTE_SURFACE_STYLE} aria-label="Note">
         {content}
       </PopoverSurface>
     </Popover>
   );
+}
+
+/** Focus goes to the first control of an editor, unless the editor has given it to another one. */
+function FocusedEditor({ children }: { children: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const { findFirstFocusable } = useFocusFinders();
+  React.useEffect(() => {
+    const editor = ref.current;
+    if (editor && !editor.matches(':focus-within')) findFirstFocusable(editor)?.focus();
+  }, [findFirstFocusable]);
+  return <div ref={ref} style={{ display: 'contents' }}>{children}</div>;
 }
 
 /**
@@ -156,10 +168,11 @@ function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor
         }}
         mountNode={getPopoverContainer(target)}
         trapFocus
+        unstable_disableAutoFocus
         positioning={{ target: target ?? undefined, overflowBoundaryPadding: 8, autoSize: 'height' }}
       >
         <PopoverSurface className={styles.popoverEditor} aria-label={ariaLabel}>
-          {editor}
+          <FocusedEditor>{editor}</FocusedEditor>
         </PopoverSurface>
       </Popover>
     </>

@@ -9,6 +9,7 @@ import {
 import type { ColumnPinState } from '@alaarab/ogrid-core';
 import { isRightToLeft } from '../utils/columnSides';
 import { isElement, isNode, viewOf } from '../utils/domScope';
+import { cancelOnEscape } from '../utils/dragEscape';
 
 export interface UseColumnReorderParams<T> {
   /** All leaf columns, including hidden ones, so a reorder keeps their place. */
@@ -187,6 +188,7 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
         view.removeEventListener('pointerup', onUp, true);
         view.removeEventListener('pointercancel', onCancel, true);
         view.removeEventListener('blur', onCancel);
+        stopEscape();
         cleanupRef.current = null;
 
         // Restore user-select and cursor
@@ -215,8 +217,8 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
         setDropIndicatorX(null);
       };
 
-      // Pointer cancelled (touch pan takeover) or window lost: abort the drag
-      // without reordering.
+      // Escape, pointer cancelled (touch pan takeover) or window lost: abort the
+      // drag without reordering.
       const onCancel = () => {
         cleanup();
         setIsDragging(false);
@@ -227,6 +229,7 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
       view.addEventListener('pointerup', onUp, true);
       view.addEventListener('pointercancel', onCancel, true);
       view.addEventListener('blur', onCancel);
+      const stopEscape = cancelOnEscape(view, onCancel);
       cleanupRef.current = cleanup;
     },
     [enabled, wrapperRef]

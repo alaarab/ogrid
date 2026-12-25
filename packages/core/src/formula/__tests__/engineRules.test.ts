@@ -44,6 +44,60 @@ describe('spilled ranges', () => {
   });
 });
 
+describe('references found by calculating', () => {
+  it('can go up to the cell above their own', () => {
+    for (let row = 1; row <= 3; row++) for (const col of ['B', 'C', 'D']) enter(`${col}${row}`, row);
+    enter('B4', '=SUM(B1:OFFSET(B4,-1,0))'); enter('C4', '=SUM(C$1:INDEX(C:C,ROW()-1))'); enter('D4', '=SUM(OFFSET(D4,-2,0,2,1))');
+    expect(show('B4', 'C4', 'D4')).toEqual([6, 6, 5]);
+    enter('C2', 20);
+    expect(show('C4')).toEqual([24]);
+    // This one does read its own cell.
+    enter('F1', '=SUM(F1:INDEX(F1:F3,2))');
+    expect(show('F1')).toEqual(['#CIRC!']);
+  });
+
+  it('see changes in the middle of a range', () => {
+    for (let row = 1; row <= 3; row++) { enter(`A${row}`, `k${row}`); enter(`B${row}`, row); }
+    enter('D1', '=VLOOKUP("k2",A1:INDEX(B:B,COUNTA(A:A)),2,FALSE)');
+    enter('D2', '=COUNTA(A1:INDEX(B:B,3))');
+    enter('B2', 'new');
+    enter('B3', '');
+    expect(show('D1', 'D2')).toEqual(['new', 5]);
+  });
+
+  it('lead to formulas in any order', () => {
+    for (let row = 1; row <= 5; row++) enter(`A${row}`, row);
+    const formulas = { C1: '=INDIRECT("D1")', D1: '=COUNTIF(OFFSET(A1,0,0,5,1),">1")', C2: '=INDIRECT("D2")', D2: '=LET(r,OFFSET(A1,0,0,5,1),SUMIF(r,">2"))', C3: '=OFFSET(D3,0,0)+1', D3: '=SUM(A1:INDEX(A:A,3))' };
+    for (const refs of [Object.keys(formulas), Object.keys(formulas).reverse()]) {
+      engine = new FormulaEngine();
+      for (const ref of refs) enter(ref, formulas[ref as keyof typeof formulas]);
+      expect(show(...Object.keys(formulas))).toEqual([4, 4, 12, 12, 7, 6]);
+    }
+  });
+
+  it('can go down a whole column', () => {
+    const rows = 5000;
+    const long = { getCellValue: (col: number, row: number) => col ? undefined : row < rows ? 1 : undefined, getRowCount: () => rows + 1, getColumnCount: () => 2 };
+    engine.loadFormulas(Array.from({ length: rows }, (_, row) => ({ col: 1, row, formula: `=A${row + 1}+OFFSET(A${row + 1},1,1)` })), long);
+    expect([engine.getValue(1, 0), engine.getValue(1, rows - 1)]).toEqual([rows, 1]);
+    // The last one goes back to the first.
+    engine.setFormula(1, rows - 1, '=INDIRECT("B1")', long);
+    expect(show('B1', 'B77', 'B5000')).toEqual(['#CIRC!', '#CIRC!', '#CIRC!']);
+  });
+
+  it('can be several, for functions that take one', () => {
+    ['North', 'South', 'North', 'West', 'North'].forEach((name, i) => { enter(`A${i + 1}`, name); enter(`B${i + 1}`, (i + 1) * 10); });
+    enter('D1', '=SUM(N(OFFSET(B1,{0,2,4},0)))');
+    enter('D2', '=SUMPRODUCT(SUBTOTAL(103,OFFSET(A1,ROW(A1:A5)-ROW(A1),0)),--(A1:A5="North"))');
+    enter('D3', '=SUM(COUNTIF(INDIRECT({"A1:A2","A3:A5"}),{"North";"West"}))');
+    enter('D4', '=SUM(SUMIF(OFFSET(B1,{0,9},0,2),">10"))');
+    enter('D5', '=SUM(OFFSET(B1,{0,2},0))');
+    enter('D6', '=SUM(OFFSET(B1,{2},0))');
+    enter('D7', '=SUM(SUBTOTAL(9,OFFSET(B1,{0,-1},0)))');
+    expect(show('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7')).toEqual([90, 3, 4, 20, '#VALUE!', 30, '#REF!']);
+  });
+});
+
 describe('cycles', () => {
   it('are errors for all in them, also when INDIRECT or OFFSET reads them', () => {
     enter('A1', 10); enter('A2', 20);

@@ -330,12 +330,12 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
 
     const commitRows = (orderedRows: T[]) => {
       const { rows, gaps } = applyHiddenRows(orderedRows, hiddenRowIds, getRowIdRef.current);
-      const total = rows.length;
-      if (!paginate) {
-        setAsyncItems({ items: rows, totalCount: total, all: rows, gaps });
-        return;
-      }
-      setAsyncItems({ items: pageWindow(rows, page, pageSize), totalCount: total, all: rows, gaps });
+      const items = paginate ? pageWindow(rows, page, pageSize) : rows;
+      // The same rows again: `columns` or `data` made inline are new in every
+      // render, and new state here would render the host, without end.
+      setAsyncItems((prev) => prev && !gaps && !prev.gaps && prev.all.length === rows.length && prev.items.length === items.length
+        && rows.every((row, i) => row === prev.all[i]) && items.every((row, i) => row === prev.items[i])
+        ? prev : { items, totalCount: rows.length, all: rows, gaps });
     };
 
     // Preserve order: re-apply the snapshot to the current row objects (sync,
@@ -401,7 +401,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     new Promise<Awaited<ReturnType<typeof fetchPage>>>((resolve) => resolve(fetchPage({
         // IFetchParams is numeric; 'all' asks the source for everything.
         page, pageSize: pageSize === 'all' ? Number.MAX_SAFE_INTEGER : pageSize,
-        sort: { field: sort.field, direction: sort.direction },
+        sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
         sortModel: sortLevels.slice(),
         filters: stableFilters,
         ...(quickFilter ? { quickFilter } : {}),
@@ -435,6 +435,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const isWindowed = isServerSide && isWindowedDataSource(dataSource);
   const [windowedTick, setWindowedTick] = useState(0);
   const [windowedRowCount, setWindowedRowCount] = useState(0);
+  const [windowedCountPending, setWindowedCountPending] = useState(true);
   const windowedCacheRef = useRef<WindowedRowCache<T> | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: isWindowed and dataSourceVersion are deliberate triggers so the cache is re-created when the data-source mode or identity changes (see note below); the effect reads the source via dataSourceRef instead
@@ -453,6 +454,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
         // position) while the recount is in flight.
         const count = cache.getRowCount();
         if (count !== undefined) setWindowedRowCount(count);
+        setWindowedCountPending(count === undefined && cache.isRowCountPending());
         setWindowedTick((t) => t + 1);
       },
       onError: (error) => {
@@ -486,7 +488,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     const cache = windowedCacheRef.current;
     if (!cache) return;
     cache.setContext({
-      sort: { field: sort.field, direction: sort.direction },
+      sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
       sortModel: sortLevels.slice(),
       filters: stableFilters,
       quickFilter,
@@ -569,7 +571,8 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     displayItems,
     allFilteredItems,
     displayTotalCount,
-    serverLoading,
+    // Without a row count there is nothing to show the rows of a windowed source in.
+    serverLoading: isWindowed ? windowedCountPending && windowedRowCount === 0 : serverLoading,
     workerPending: isClientSide && useWorker && clientResult === null,
     refreshData,
     windowed,

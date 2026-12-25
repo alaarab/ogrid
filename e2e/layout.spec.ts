@@ -24,7 +24,7 @@ function shows(locator: Locator, x = 0.5, y = 0.5): Promise<boolean> {
 const showsEdges = async (locator: Locator) => (await shows(locator, 0.08)) && (await shows(locator, 0.92));
 
 /** A finger that moves from the middle of an element. Chromium only. */
-async function touchDrag(page: Page, from: Locator, dx: number): Promise<void> {
+async function touchDrag(page: Page, from: Locator, dx: number, dy = 0): Promise<void> {
   const box = await from.boundingBox();
   if (!box) throw new Error('nothing to drag');
   const session = await page.context().newCDPSession(page);
@@ -32,7 +32,7 @@ async function touchDrag(page: Page, from: Locator, dx: number): Promise<void> {
   const y = box.y + box.height / 2;
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   for (let i = 1; i <= 6; i++) {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (i * dx) / 6, y }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (i * dx) / 6, y: y + (i * dy) / 6 }] });
   }
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
@@ -171,6 +171,77 @@ test.describe('Cells next to pinned columns', () => {
   });
 });
 
+test.describe('Frozen rows and the border of a range', () => {
+  /** The box around the parts of the range border, and the boxes of its first and last cell. */
+  const measure = (page: Page, first: [number, string], last: [number, string]) => page.evaluate(([from, to]) => {
+    const around = (els: Element[]) => {
+      const boxes = els.map((el) => el.getBoundingClientRect());
+      return [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top)), Math.max(...boxes.map((b) => b.right)), Math.max(...boxes.map((b) => b.bottom))].map(Math.round);
+    };
+    const cells = [from, to].map(([row, columnId]) => document.querySelector(`tr[data-row-id="${row}"] td[data-column-id="${columnId}"]`) as Element);
+    return { border: around(Array.from(document.querySelectorAll('[data-ogrid-range-side]'))), cells: around(cells) };
+  }, [first, last] as const);
+
+  for (const query of ['', '&rtl']) {
+    test(`the border is around frozen, pinned and other cells, also after scrolling${query && ' right to left'}`, async ({ page }) => {
+      await open(page, `&frozen&virtual=30${query}`);
+      await cell(page, 1, 'name').click();
+      await cell(page, 5, 'choice').click({ modifiers: ['Shift'] });
+      const scroller = page.locator('[data-ogrid-scroll-container]');
+      const expectBorder = async () => {
+        await expect.poll(async () => {
+          const { border, cells } = await measure(page, [1, 'name'], [5, 'choice']);
+          return Math.max(...border.map((edge, i) => Math.abs(edge - (cells[i] ?? 0))));
+        }).toBeLessThanOrEqual(2);
+      };
+      await expectBorder();
+      await scroller.evaluate((el, x) => { el.scrollLeft = x; el.scrollTop = 25; }, query ? -40 : 40);
+      await expectBorder();
+      // The pinned and frozen cells are over the cells that scroll, and their border is on them.
+      for (const [row, columnId] of [[1, 'name'], [4, 'name'], [1, 'search']] as const) {
+        const content = page.locator(`tr[data-row-id="${row}"] td[data-column-id="${columnId}"]`);
+        expect(await content.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }), `${row}/${columnId}`).toBe(true);
+      }
+    });
+  }
+
+  test('nothing shows through a frozen row, also when it is hovered or selected', async ({ page }) => {
+    await open(page, '&frozen&virtual=30');
+    const alpha = (columnId: string) => page.locator(`tr[data-row-id="1"] td[data-column-id="${columnId}"]`).evaluate((el) => {
+      const canvas = document.createElement('canvas').getContext('2d');
+      if (!canvas) throw new Error('no canvas');
+      canvas.fillStyle = getComputedStyle(el).backgroundColor;
+      canvas.fillRect(0, 0, 1, 1);
+      return canvas.getImageData(0, 0, 1, 1).data[3];
+    });
+    const expectOpaque = async () => { for (const columnId of ['name', 'choice', 'c1']) await expect.poll(() => alpha(columnId), columnId).toBe(255); };
+    await page.locator('[data-ogrid-scroll-container]').evaluate((el) => { el.scrollTop = 100; });
+    await expectOpaque();
+    await cell(page, 1, 'search').hover();
+    await expectOpaque();
+    await page.locator('tr[data-row-id="1"]').getByRole('checkbox').check();
+    await expectOpaque();
+  });
+});
+
+test('a wide grid scrolls inside a flex row', async ({ page }) => {
+  await open(page, '&flex');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  expect(await page.locator('[data-ogrid-scroll-container]').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
+test('a slider editor takes numbers from the keyboard', async ({ page }) => {
+  await open(page);
+  await cell(page, 1, 'progress').dblclick();
+  await expect(page.getByRole('slider', { name: 'Slider' })).toBeVisible();
+  await page.keyboard.type('55');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 1, 'progress')).toHaveText('55');
+});
+
 test('virtual rows lower than their content keep the active cell in view', async ({ page }) => {
   await open(page, '&virtual=24');
   await cell(page, 0, 'choice').click();
@@ -283,6 +354,43 @@ test.describe('Touch', () => {
     await touchDrag(page, thumb, 60);
     await expect(cell(page, 1, 'progress')).not.toHaveText('40');
     await expect(thumb).toHaveCount(0);
+  });
+
+  test('a drag from the tapped cell selects, and one from another cell does not', async ({ page }) => {
+    await open(page, '&virtual=30');
+    const selected = page.locator('tbody td[aria-selected="true"]');
+    await cell(page, 1, 'choice').tap();
+    await touchDrag(page, cell(page, 1, 'choice'), 120, 80);
+    await expect.poll(() => selected.count()).toBeGreaterThanOrEqual(4);
+    const count = await selected.count();
+    const scrolled = () => page.locator('[data-ogrid-scroll-container]').evaluate((el) => el.scrollTop);
+    const before = await scrolled();
+    await touchDrag(page, cell(page, 6, 'search'), 0, -60);
+    await expect.poll(scrolled).toBeGreaterThan(before);
+    expect(await selected.count()).toBe(count);
+  });
+
+  test('a finger moves a column sideways', async ({ page }) => {
+    await open(page, '&reorder');
+    const order = () => page.locator('th[data-column-id]').evaluateAll((els) => els.slice(1, 4).map((el) => el.getAttribute('data-column-id')));
+    expect(await order()).toEqual(['choice', 'search', 'due']);
+    await touchDrag(page, page.locator('th[data-column-id="choice"] [data-header-label]'), 170);
+    await expect.poll(order).toEqual(['search', 'choice', 'due']);
+  });
+
+  test('the name of a narrow column can be read next to its buttons', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await open(page);
+    const header = page.locator('th[data-column-id="name"]');
+    const label = await header.locator('[data-header-label]').boundingBox();
+    expect(label?.width ?? 0).toBeGreaterThanOrEqual(28);
+    const inside = await header.boundingBox();
+    for (const button of await header.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      if (!box?.width) continue;
+      expect(box.width).toBeGreaterThanOrEqual(24);
+      expect(box.x + box.width).toBeLessThanOrEqual((inside?.x ?? 0) + (inside?.width ?? 0) + 1);
+    }
   });
 });
 

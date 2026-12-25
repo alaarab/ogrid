@@ -172,8 +172,17 @@
 
 .headerCellContent {
   display: flex;
+  flex: 1; // in Fluent's header button, where the name is cut off and not the buttons after it
+  min-width: 0;
   align-items: center;
   gap: 4px;
+
+  // The buttons are larger for touch where there is room. In a narrow column they
+  // shrink first, so that some of the name stays.
+  @media (pointer: coarse) {
+    > :first-child { flex: 1 1 2.5em; }
+    > :first-child:has(button) { flex-basis: calc(2.5em + 48px); }
+  }
 }
 
 .headerMenuTrigger {
@@ -198,9 +207,10 @@
 
   // Expand touch target on coarse-pointer (touch) devices
   @media (pointer: coarse) {
-    min-width: 44px;
+    flex: 0 1000 44px;
+    min-width: 24px;
     height: 44px;
-    padding: 4px 8px;
+    padding: 0;
   }
 
   &:hover {
@@ -473,6 +483,7 @@
   overflow: hidden;
   contain: none;
   background: var(--ogrid-active-cell-bg, rgba(0, 0, 0, 0.02));
+  touch-action: none; // a finger scrolls the other cells, and selects a range from this one
 }
 
 // Pointer selection keeps the outline on the active content. Keyboard focus
@@ -565,6 +576,12 @@
 .tableWrapper .activeCellContent.activeCellContent.inRange {
   outline: none;
   background: var(--ogrid-bg, #fff);
+}
+
+// A conditional format keeps its fill there: its text color is made for it.
+.tableWrapper :global([data-cf]) .activeCellContent.activeCellContent.inRange,
+.tableWrapper :global([data-cf] [data-drag-anchor]) {
+  background: transparent;
 }
 
 .tableWrapper .cellCut {

@@ -3,7 +3,7 @@
  * Each UI package calls createOGridTests(OGrid) to run these.
  */
 import * as React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { fixtureRows, fixtureColumns, getRowId } from './fixtures';
 import type { IOGridProps } from '../types';
 import type { FixtureRow } from './fixtures';
@@ -508,7 +508,41 @@ export function createOGridTests(OGrid: React.ComponentType<IOGridProps<FixtureR
     });
   });
 
+  describe('windowed dataSource', () => {
+    it('says that it is loading, and when nothing matches', async () => {
+      let answer: (count: number) => void = () => {};
+      const dataSource = { getRowCount: () => new Promise<number>((resolve) => { answer = resolve; }), getRows: async () => ({ items: [] }) };
+      const onFiltersChange = jest.fn();
+      const { container } = renderOGrid({ data: undefined, dataSource, filters: { name: { type: 'text', value: 'zzz' } }, onFiltersChange } as Partial<IOGridProps<FixtureRow>>);
+      expect(container.querySelector('[data-empty]')).toBeNull();
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      await act(async () => answer(0));
+      expect(screen.queryByText('Loading…')).toBeNull();
+      expect(screen.getByText(/No results found/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'clear all filters' }));
+      expect(onFiltersChange).toHaveBeenCalledWith({});
+    });
+  });
+
+  it('statusBar shows the number of rows', () => {
+    renderOGrid({ statusBar: true });
+    expect(screen.getByRole('status').textContent).toBe('Rows:3');
+  });
+
   describe('row selection events', () => {
+    it('rows that the app deletes are no longer selected', () => {
+      const onSelectionChange = jest.fn();
+      const props = { data: fixtureRows, columns: fixtureColumns, getRowId, rowSelection: 'multiple', onSelectionChange } as IOGridProps<FixtureRow>;
+      const { rerender } = render(<OGrid {...props} />);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select row 1' }));
+      rerender(<OGrid {...{ ...props, data: fixtureRows.slice(1) } as IOGridProps<FixtureRow>} />);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select row 2' }));
+      const last = onSelectionChange.mock.calls[1]?.[0];
+      expect(last.selectedItems).toHaveLength(1);
+      expect(last.selectedRowIds).toEqual(last.selectedItems.map(getRowId));
+      expect(last.selectedItems[0]).not.toBe(fixtureRows[0]);
+    });
+
     const lastEvent = (fn: jest.Mock) => fn.mock.calls[fn.mock.calls.length - 1]?.[0] as { selectedRowIds: string[]; selectedItems: FixtureRow[] };
 
     it('selectedItems lists every selected row, including rows on other pages', () => {

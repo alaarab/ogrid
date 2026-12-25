@@ -84,6 +84,12 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
     await waitFor(() => expect(order()).toEqual(['3', '1', '2']));
   });
 
+  it('sorts by the results of formulas also in StrictMode', async () => {
+    const { container } = render(<React.StrictMode><Harness overrides={{ defaultSortBy: 'total' }} /></React.StrictMode>);
+    const order = () => Array.from(container.querySelectorAll('tbody tr[data-row-id]')).map(r => r.getAttribute('data-row-id'));
+    await waitFor(() => expect(order()).toEqual(['2', '1', '3']));
+  });
+
   function td(container: HTMLElement, rowId: number, columnId: string): HTMLElement {
     const el = container.querySelector(`tr[data-row-id="${rowId}"] td[data-column-id="${columnId}"]`);
     if (!el) throw new Error(`No cell for row ${rowId}, column ${columnId}`);
@@ -500,6 +506,98 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
       act(() => { fireEvent.keyDown(input, { key: 'Escape' }); });
       expect(document.activeElement).toBe(td(container, 2, 'qty'));
       expect(text(container, 2, 'qty')).toBe('5');
+    });
+
+    const typeInBar = (container: HTMLElement, value: string): HTMLInputElement => {
+      const input = formulaInput(container);
+      fireEvent.click(input);
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value } });
+      input.setSelectionRange(value.length, value.length);
+      return input;
+    };
+
+    it('a click on a cell adds its reference where the formula needs one', async () => {
+      const { container } = renderGrid();
+      activate(container, 2, 'total');
+      const input = typeInBar(container, '=');
+      activate(container, 3, 'qty');
+      await waitFor(() => expect(input.value).toBe('=B3'));
+      // Another click takes the place of the reference that was just added.
+      activate(container, 1, 'qty');
+      await waitFor(() => expect(input.value).toBe('=B1'));
+      typeInBar(container, '=B1+');
+      activate(container, 3, 'price');
+      await waitFor(() => expect(input.value).toBe('=B1+C3'));
+      act(() => { fireEvent.keyDown(input, { key: 'Enter' }); });
+      await waitFor(() => expect(text(container, 2, 'total')).toBe('33'));
+    });
+
+    it.each([['=B2+C2*1', '21'], ['=SUM(B2:C2)', '21'], ['77', '77']])('a click on a cell enters what is finished: %s', async (typed, shown) => {
+      const { container } = renderGrid();
+      activate(container, 2, 'total');
+      typeInBar(container, typed);
+      activate(container, 3, 'name');
+      await waitFor(() => expect(text(container, 2, 'total')).toBe(shown));
+      expect(text(container, 3, 'name')).toBe('Banana');
+      // The keyboard is for the cell that was clicked.
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(document.activeElement).not.toBe(formulaInput(container));
+      expect(formulaInput(container).value).toBe('Banana');
+    });
+
+    it('what is typed stays with its record when rows move', async () => {
+      const onChange = jest.fn();
+      const { container, rerender } = renderGrid({ data: rows, initialFormulas: [] }, onChange);
+      activate(container, 2, 'price');
+      const input = typeInBar(container, '55');
+      // The app adds a row above, and takes away two.
+      rerender({ data: [{ id: 9, name: 'New', qty: 0, price: 0 }, ...rows], initialFormulas: [] });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      rerender({ data: rows.slice(1), initialFormulas: [] });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      act(() => { fireEvent.keyDown(input, { key: 'Enter' }); });
+      activate(container, 3, 'name');
+      expect(onChange.mock.calls.map(([e]) => [e.item.id, e.columnId, Number(e.newValue)])).toEqual([[2, 'price', 55]]);
+    });
+
+    it('what is typed is not for another sheet, nor for the row after a deleted one', async () => {
+      const onChange = jest.fn();
+      const base = { data: rows, initialFormulas: [], sheetDefs: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], activeSheet: 'a' };
+      const { container, rerender } = renderGrid(base, onChange);
+      activate(container, 2, 'price');
+      typeInBar(container, '55');
+      rerender({ ...base, activeSheet: 'b', data: rows.map((row) => ({ ...row, id: row.id + 10 })) });
+      await waitFor(() => expect(formulaInput(container).readOnly).toBe(true));
+      activate(container, 12, 'price');
+      const input = typeInBar(container, '66');
+      rerender({ ...base, activeSheet: 'b', data: [{ id: 11, name: 'One', qty: 0, price: 0 }, { id: 13, name: 'Three', qty: 0, price: 0 }] });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      act(() => { fireEvent.keyDown(input, { key: 'Enter' }); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('a click on a column letter or a row number adds the column or row', async () => {
+      const { container } = renderGrid({ cellReferences: true });
+      activate(container, 2, 'total');
+      const input = typeInBar(container, '=SUM(');
+      const press = (selector: string) => {
+        const el = container.querySelector(selector);
+        if (!el) throw new Error(`No ${selector}`);
+        fireEvent.pointerDown(el, { button: 0 });
+        fireEvent.pointerUp(el, { button: 0 });
+      };
+      press('[data-col-header-index="2"]');
+      await waitFor(() => expect(input.value).toBe('=SUM(C:C'));
+      // Sheet row 3 is the second one on screen.
+      press('[data-row-header-index="1"]');
+      await waitFor(() => expect(input.value).toBe('=SUM(3:3'));
+      expect(text(container, 2, 'total')).toBe('20');
+      // A finished formula is entered, and the header selects as usual.
+      typeInBar(container, '=SUM(B2:C2)');
+      press('[data-col-header-index="0"]');
+      await waitFor(() => expect(text(container, 2, 'total')).toBe('21'));
     });
 
     it('focus that leaves the bar some other way stays where it went', async () => {

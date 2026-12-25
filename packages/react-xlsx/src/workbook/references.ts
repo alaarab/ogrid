@@ -29,6 +29,8 @@ const TOKENS = new RegExp([
   // The one function whose name is also a cell.
   String.raw`LOG10\s*\(`,
   String.raw`(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  // A name of one sheet's own: Data!Rate.
+  `(?<owner>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!(?<name>${NAME})`,
   // Any other name, whole, so that nothing is found in the middle of it.
   "'(?:[^']|'')*'", String.raw`[\p{L}\p{N}_.\\$]+`,
 ].join('|'), 'giu');
@@ -50,10 +52,14 @@ function write(end: ReferenceEnd): string {
   return `${end.col === undefined ? '' : `${end.colFixed ? '$' : ''}${columnLetter(end.col)}`}${end.row === undefined ? '' : `${end.rowFixed ? '$' : ''}${end.row}`}`;
 }
 
-/** Rewrite each reference. Return it changed, other text to put there, or undefined for cells that are gone (`Sheet1!#REF!`). */
-export function mapReferences(formula: string, change: (reference: Reference) => Reference | string | undefined): string {
+/**
+ * Rewrite each reference. Return it changed, other text to put there, or undefined for cells that are gone (`Sheet1!#REF!`).
+ * `changeName` gets the names that belong to a sheet, such as `Sheet1!Rate`, and returns what to put there.
+ */
+export function mapReferences(formula: string, change: (reference: Reference) => Reference | string | undefined, changeName?: (sheet: string, name: string) => string | undefined): string {
   return formula.replace(TOKENS, (match: string, ...rest: unknown[]) => {
     const groups = rest[rest.length - 1] as Record<string, string | undefined>;
+    if (groups.name) return changeName?.(sheetNames(groups.owner)[0] ?? '', groups.name) ?? match;
     const first = groups.a ?? groups.c ?? groups.r;
     if (!first) return match;
     const second = groups.b ?? groups.d ?? groups.s;
@@ -170,5 +176,5 @@ export function retargetSheet(formula: string, from: string, to: string | undefi
     // The sheet's name can't stay: Excel won't open a file whose formulas name a sheet it doesn't have.
     if (to === undefined) return '#REF!';
     return { ...ref, ...(first ? { sheet: to } : {}), ...(last ? { lastSheet: to } : {}) };
-  });
+  }, (sheet, name) => sheet.toLowerCase() !== wanted ? undefined : to === undefined ? '#REF!' : `${quoteSheet(to)}!${name}`);
 }

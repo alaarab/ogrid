@@ -291,6 +291,7 @@ export {
 export type { BaseInlineCellEditorProps } from './components/BaseInlineCellEditor';
 export { GridContextMenu } from './components/GridContextMenu';
 export type { GridContextMenuProps, GridContextMenuClassNames, GridContextMenuStructure, GridContextMenuHiding, GridContextMenuFreeze } from './components/GridContextMenu';
+export { createFindReplacePanel } from './components/createFindReplacePanel';
 export { MarchingAntsOverlay } from './components/MarchingAntsOverlay';
 export type { MarchingAntsOverlayProps } from './components/MarchingAntsOverlay';
 export { FormulaBar } from './components/FormulaBar';

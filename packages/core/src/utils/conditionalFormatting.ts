@@ -665,9 +665,19 @@ export function conditionalFormatCellStyle(
   return style;
 }
 
-/** CSS for the cell's text: color, weight, style, decoration. Undefined when the format sets none. */
+/** Black or white, whichever is readable on a fill. Undefined for one that the theme shows through or that CSS resolves. */
+function textColorOn(fill: string): string | undefined {
+  const rgb = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$|^rgb\(/i.test(fill.trim()) ? parseCssColor(fill) : null;
+  return rgb ? (rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 140 ? 'rgba(0, 0, 0, 0.87)' : '#ffffff') : undefined;
+}
+
+/**
+ * CSS for the cell's text: color, weight, style, decoration. Undefined when the format sets none.
+ * On a fill without a text color of its own, the text is black or white in every theme.
+ */
 export function conditionalFormatTextStyle(cf: ICellConditionalFormat): Record<string, string> | undefined {
-  const { color, bold, italic, underline, strikethrough } = cf.style;
+  const { background, bold, italic, underline, strikethrough } = cf.style;
+  const color = cf.style.color ?? (background && !cf.scaled ? textColorOn(background) : undefined);
   const hideText = cf.dataBar?.barOnly || cf.icon?.iconOnly;
   if (color === undefined && bold === undefined && italic === undefined && underline === undefined && strikethrough === undefined && !hideText) return undefined;
   const style: Record<string, string> = {};

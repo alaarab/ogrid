@@ -41,6 +41,13 @@ describe('areGridRowPropsEqual', () => {
     expect(areGridRowPropsEqual(prev, next)).toBe(true);
   });
 
+  it('re-renders a row that starts or stops being the first one of the selection, whose pinned cells have its top border', () => {
+    const selected = (startRow: number) => rowProps({ selectionRange: { startRow, endRow: 5, startCol: 0, endCol: 1 }, activeCell: { rowIndex: 5, columnIndex: 0 } });
+    expect(areGridRowPropsEqual(selected(2), selected(1))).toBe(false);
+    expect(areGridRowPropsEqual(selected(1), selected(2))).toBe(false);
+    expect(areGridRowPropsEqual(selected(1), selected(0))).toBe(true);
+  });
+
   // K03: a formula recalc can change any cell's displayed value.
   it('re-renders every row when formulaVersion changes', () => {
     expect(areGridRowPropsEqual(rowProps({ formulaVersion: 1 }), rowProps({ formulaVersion: 2 }))).toBe(false);

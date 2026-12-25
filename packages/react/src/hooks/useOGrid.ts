@@ -113,7 +113,8 @@ export function useOGrid<T>(
   // it, so rows that a render sorted by old results are sorted once more.
   const formulaSort = useRef<((item: T, column: ICoreColumnDef<T>) => unknown) | null>(null);
   const sortedInRender = useRef<'no' | 'maybe' | 'yes'>('no');
-  sortedInRender.current = 'maybe';
+  // Not again after 'yes': StrictMode renders twice, and sorts only the first time.
+  if (sortedInRender.current === 'no') sortedInRender.current = 'maybe';
   const [formulaSortVersion, setFormulaSortVersion] = useState(0);
   const onSortedFormulaRecalc = useCallback((result: import('@alaarab/ogrid-core').IRecalcResult) => {
     if (sortedInRender.current === 'yes') setFormulaSortVersion((version) => version + 1);
@@ -212,6 +213,7 @@ export function useOGrid<T>(
     onSelectionChange: props.onSelectionChange,
     getRowId,
     knownItems: resolveSelectionKnownItems(isServerSide, windowed?.loadedRows, displayItems, displayData),
+    hasAllItems: !isServerSide,
   });
   const { effectiveSelectedRows, handleSelectionChange } = selection;
   const columnLayout = useOGridColumnLayout({
@@ -233,7 +235,7 @@ export function useOGrid<T>(
   // --- Per-sheet UI state (captured on leave, restored on return) ---
   useOGridSheetState(props, {
     visibleColumns, sort: sortingState.sort, sortModel: sortingState.sortModel, filters: filtersState.filters, page,
-    selectedRows: effectiveSelectedRows, columnOrder: effectiveColumnOrder,
+    selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
     columnWidths: columnWidthOverrides, pinned: pinnedOverrides, hiddenRowIds: hiddenRows.hiddenRowIds,
     frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, columnVisibility: visibilityModel?.state,
   }, defaultSortField, defaultSortDirection, {
@@ -284,6 +286,16 @@ export function useOGrid<T>(
   const { sheetItems, formulaRowMap } = useOGridSheetCoordinates(
     chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging, rowsAbove,
   );
+  const { allFilteredItems } = dataFetchingState;
+  const getRowsBelow = useMemo(() => isWindowed || fullyVirtualized || pageSize === 'all' ? undefined : (count: number) => {
+    if (!isServerSide) {
+      const last = displayItems[displayItems.length - 1];
+      const next = last === undefined ? 0 : allFilteredItems.indexOf(last) + 1;
+      return allFilteredItems.slice(next, next + count);
+    }
+    const left = displayTotalCount - (page - 1) * pageSize - displayItems.length;
+    return Array.from<undefined>({ length: Math.max(0, Math.min(count, left)) });
+  }, [isWindowed, fullyVirtualized, isServerSide, displayItems, allFilteredItems, displayTotalCount, page, pageSize]);
   const nameBox = useOGridNameBox(props.namedRanges);
   const { hiddenRowSet } = hiddenRows;
   const isSheetRowFiltered = useFilteredSheetRows({
@@ -445,7 +457,7 @@ export function useOGrid<T>(
   ]);
 
   const dataGridProps = useMemo<IOGridDataGridProps<T>>(() => ({
-    scrollToRowRef, viewSlot, items: displayItems, windowed, columns: columnsProp, getRowId,
+    scrollToRowRef, viewSlot, items: displayItems, windowed, getRowsBelow, columns: columnsProp, getRowId,
     sortBy: sortingState.sort.field, sortDirection: sortingState.sort.direction, sortModel: sortingState.sortModel,
     onColumnSort: sortingState.handleSort,
     visibleColumns, columnOrder: effectiveColumnOrder, onColumnOrderChange: handleColumnOrderChange,
@@ -476,7 +488,7 @@ export function useOGrid<T>(
     emptyState: dgEmptyState,
     ...dgFormulaProps,
   }), [
-    displayItems, windowed, columnsProp, getRowId, displayData, isServerSide,
+    displayItems, windowed, getRowsBelow, columnsProp, getRowId, displayData, isServerSide,
     sortingState.sort.field, sortingState.sort.direction, sortingState.sortModel, sortingState.handleSort,
     visibleColumns, effectiveColumnOrder, handleColumnOrderChange, handleColumnResized,
     handleColumnPinned, columnWidthOverrides,

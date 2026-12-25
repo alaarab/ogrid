@@ -40,6 +40,12 @@ export function createAccessibleNameTests(OGrid: unknown, axe: (html: Element) =
     for (const { name } of columns) expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
   });
 
+  it('names rows by the number they show, and the row number column', () => {
+    show({ rowSelection: 'multiple', showRowNumbers: true, defaultPageSize: 1, pageSizeOptions: [1], page: 2, onPageChange: () => {} });
+    expect(screen.getByRole('checkbox', { name: 'Select row 2' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Row number' })).toBeInTheDocument();
+  });
+
   it.each([['name', 'Project'], ['due', 'Due']])('names the %s editor after its column', async (columnId, name) => {
     const { container } = show();
     const column = columns.findIndex((col) => col.columnId === columnId);

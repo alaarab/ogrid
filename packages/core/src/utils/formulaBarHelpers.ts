@@ -5,6 +5,7 @@
  * Uses the formula tokenizer to parse CELL_REF and range tokens.
  */
 
+import { getFormulaCaretContext } from '../formula/formulaAutocomplete';
 import { findReferences } from '../formula/referenceRewriter';
 import { dateToEditText } from './dateFormatter';
 
@@ -77,44 +78,42 @@ export function deriveFormulaBarText(
 }
 
 /**
- * Check whether a formula text is in a position where a cell reference can be inserted
- * at the cursor. Returns true when the text starts with '=' and the character before the
- * cursor is an operator, paren, comma, colon, whitespace, or the cursor is right after '='.
+ * Whether a cell reference can go into a formula at the cursor: after `=`, an
+ * operator, a parenthesis or a comma, with or without spaces, and not in text.
  */
 export function canInsertReference(text: string, cursorPos: number): boolean {
   if (!text.startsWith('=')) return false;
   if (cursorPos <= 1) return true; // Right after '='
-  const before = text[cursorPos - 1];
-  if (before === undefined) return false;
-  return /[+\-*/^%&=<>(,:\s]/.test(before);
+  return /[-+*/^&=<>(,:@]\s*$/.test(text.slice(0, cursorPos)) && !getFormulaCaretContext(text, cursorPos).inString;
 }
 
+/** A reference (`A1`, `C:C`, `4:4`) at the end of a text, with the sheet it names. */
+const REFERENCE_BEFORE = /(?:(?:'(?:[^']|'')*'|[\p{L}_][\p{L}\d_.]*)!)?(?:\$?[a-z]{1,3}\$?\d+|\$?[a-z]{1,3}:\$?[a-z]{1,3}|\$?\d+:\$?\d+)$/iu;
+
 /**
- * Insert a cell reference into formula text at the given cursor position.
- * If `canInsertReference` returns false (cursor is adjacent to a token), the reference
- * replaces the preceding token back to the last operator/delimiter.
+ * Insert a cell reference into formula text at the given cursor position. The
+ * reference that the cursor is at is replaced, as is the letter or two of one
+ * inside a function's parentheses.
  *
- * @returns Updated text and new cursor position after the inserted reference.
+ * @returns The text and the cursor position after the reference, or null where
+ * a reference can't go: the formula is finished, as `=A1*1.5` or `=SUM(A1:A5)` is.
  */
 export function insertReferenceAtCursor(
   text: string,
   cursorPos: number,
   reference: string,
-): { text: string; cursorPos: number } {
-  if (canInsertReference(text, cursorPos)) {
-    // Simple insertion
-    const newText = text.substring(0, cursorPos) + reference + text.substring(cursorPos);
-    return { text: newText, cursorPos: cursorPos + reference.length };
-  }
-  // Replace the preceding token (e.g., a partial cell ref the user started typing)
-  let replaceStart = cursorPos;
-  while (replaceStart > 1) {
-    const ch = text[replaceStart - 1];
-    if (ch !== undefined && !/[A-Za-z0-9$]/.test(ch)) break;
-    replaceStart--;
-  }
-  const newText = text.substring(0, replaceStart) + reference + text.substring(cursorPos);
-  return { text: newText, cursorPos: replaceStart + reference.length };
+): { text: string; cursorPos: number } | null {
+  if (!text.startsWith('=')) return null;
+  const context = getFormulaCaretContext(text, cursorPos);
+  if (context.inString) return null;
+  // The rest of the reference that the cursor is in or before.
+  const end = Math.max(cursorPos, 1) + (/^[$\w]*/.exec(text.slice(Math.max(cursorPos, 1)))?.[0].length ?? 0);
+  const start = REFERENCE_BEFORE.exec(text.slice(0, end))?.index
+    ?? (context.call ? /\$?[a-z]{1,3}$/i.exec(text.slice(0, end))?.index : undefined);
+  const isReference = start !== undefined && start <= cursorPos && !/[\p{L}\d_.$]/u.test(text[start - 1] ?? '');
+  if (!isReference && !canInsertReference(text, cursorPos)) return null;
+  const from = isReference ? start : Math.max(cursorPos, 1);
+  return { text: text.slice(0, from) + reference + text.slice(isReference ? end : from), cursorPos: from + reference.length };
 }
 
 /**

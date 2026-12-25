@@ -95,6 +95,8 @@ export interface FindReplacePanelProps {
   onClose: () => void;
   /** Bumped on every Ctrl+F / Ctrl+H; focus and select the find input when it changes. */
   focusRequest: number;
+  /** The user was typing the query before the panel appeared: its text isn't selected then. */
+  isTyping?: boolean;
 }
 
 /** Props passed to an adapter's cell-note popover renderer. */

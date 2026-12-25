@@ -51,7 +51,7 @@ The same prop works on `@alaarab/ogrid-react-fluent`. Memoize the rules array: a
 | `dataBar` | In-cell bar proportional to the value | `color`, `negativeColor`, `gradient`, `min`, `max`, `barOnly` |
 | `iconSet` | One of three icons (`3Arrows`, `3TrafficLights`, `3Symbols`) | `thresholds`, `thresholdType`, `reverse`, `iconOnly` |
 
-Highlight rules take a `style`: `background`, `color`, `bold`, `italic`, `underline`, `strikethrough` and `border` (a color, drawn as a 1px line inside each edge). Colors are any CSS color, including `var(...)`.
+Highlight rules take a `style`: `background`, `color`, `bold`, `italic`, `underline`, `strikethrough` and `border` (a color, drawn as a 1px line inside each edge). Colors are any CSS color, including `var(...)`. Text on a `background` without a `color` is black or white, whichever can be read on it, in light and dark themes. On a `var(...)` or see-through background it keeps the color of the theme.
 
 Color scale stops and data bar ends are bounds: `{ type: 'min' | 'max' }`, `{ type: 'number', value }`, `{ type: 'percent', value }` (0-100 between min and max) or `{ type: 'percentile', value }`. Data bars default to Excel's automatic ends: bars start at 0, and negative values grow left from an axis.
 

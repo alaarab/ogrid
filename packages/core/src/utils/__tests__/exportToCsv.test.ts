@@ -255,6 +255,14 @@ describe('escapeCsvValue formula-injection guard', () => {
     expect(escapeCsvValue('-5')).toBe('-5');
     expect(escapeCsvValue('+1.5e3')).toBe('+1.5e3');
     expect(escapeCsvValue('hello')).toBe('hello');
+    for (const amount of ['-$1234.50', '-12.5%', '-1.234 €', '-CHF\xa012.50', '-R$\xa05', '-£5', '- 5', '-5 kr.', "-1'234.50", '-1\u202f234']) {
+      expect(escapeCsvValue(amount)).toBe(amount);
+    }
+    expect(escapeCsvValue('-$1,234.50')).toBe('"-$1,234.50"');
+    // With a second operator, a bracket or a cell reference there is something to calculate.
+    for (const text of ['-5-3', '-5+A1', '-R$5', '-A1', '-SUM(1)', '--5', '+1 (555) 123', '-$', '-5%*2', '+5|calc']) {
+      expect(escapeCsvValue(text)).toBe(`'${text}`);
+    }
   });
 
   it('can be disabled', () => {

@@ -99,7 +99,9 @@ A checkbox list — users pick one or more values, the grid shows only matching 
 
 1. `options`, when you set it. Items are strings or `{ value, label }` objects.
 2. `dataSource.fetchFilterOptions(field)`, when the data source has it.
-3. The values in the grid's `data`.
+3. The values in the grid's `data`, with the text that the cells show (`valueFormatter`, `dateFormat`).
+
+For `type: 'date'` columns there is one option for each day, and the filter value has days in UTC: `{ type: 'multiSelect', value: ['2024-03-04'] }`.
 
 #### Any of, None of, All of
 

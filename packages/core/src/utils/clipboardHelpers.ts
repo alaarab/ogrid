@@ -5,6 +5,7 @@
 import type { IColumnDef, ICellValueChangedEvent } from '../types/columnTypes';
 import type { ISelectionRange } from '../types/dataGridTypes';
 import { getCellValue, isColumnEditable } from './cellValue';
+import { cellEditText, formatCellValue } from './cellFormatting';
 import { dateToEditText } from './dateFormatter';
 import { parseValue, type ParseValueResult } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
@@ -90,7 +91,7 @@ export function formatSelectionAsTsv<T>(
         if (flatColIndex >= 0 && formulaOptions.hasFormula(flatColIndex, r)) {
           if (formulaOptions.valuesOnly) {
             const value = formulaOptions.getFormulaValue?.(flatColIndex, r);
-            cells.push(formatCellValueForTsv(value, col.valueFormatter ? col.valueFormatter(value, item) : value));
+            cells.push(formatCellValueForTsv(value, col.valueFormatter || col.type === 'date' ? formatCellValue(value, item, col) : value));
             continue;
           }
           const formulaStr = formulaOptions.getFormula(flatColIndex, r);
@@ -107,7 +108,7 @@ export function formatSelectionAsTsv<T>(
         cells.push(formatCellValueForTsv('', clipboard));
         continue;
       }
-      const formatted = col.valueFormatter ? col.valueFormatter(raw, item) : raw;
+      const formatted = col.valueFormatter || col.type === 'date' ? formatCellValue(raw, item, col) : raw;
       cells.push(formatCellValueForTsv(raw, formatted));
     }
     rows.push(cells.join('\t'));
@@ -162,6 +163,25 @@ export function copyCells<T>(
 /** What one types to get a value. */
 const typedText = (value: unknown): string => value == null ? '' : value instanceof Date ? dateToEditText(value) : String(value);
 
+/**
+ * Have the parser of a column read a value from another cell. It gets the text
+ * one would type for it. Where that makes another value or none, as with
+ * percents stored as 0.15 and typed as 15, it gets the text `shown` by the
+ * cell when that is better: valid, and of two numbers the nearer one, as the
+ * cell may show a rounded value.
+ */
+export function parseValueOfCell<T>(value: unknown, shown: unknown, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
+  if (value == null) return parseValue('', oldValue, item, column, null);
+  const isTyped = typeof value === 'string' || typeof value === 'number' || value instanceof Date;
+  const text = cellEditText(value, item, column) ?? (isTyped ? typedText(value) : shown);
+  const result = parseValue(text, oldValue, item, column, value);
+  const isSame = (parsed: unknown) => typedText(parsed) === typedText(value);
+  if (text === shown || (result.valid && isSame(result.value))) return result;
+  const fromShown = parseValue(shown, oldValue, item, column, value);
+  const distance = (parsed: unknown) => typeof value === 'number' && typeof parsed === 'number' ? Math.abs(parsed - value) : NaN;
+  return fromShown.valid && (!result.valid || isSame(fromShown.value) || distance(fromShown.value) < distance(result.value)) ? fromShown : result;
+}
+
 /** Parse what is put in a cell: the text on the clipboard, or the copied cell itself where the column can hold it. */
 export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefined, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
   if (!copied) return parseValue(text, oldValue, item, column);
@@ -171,7 +191,7 @@ export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefine
     return parseValue(value === null ? '' : text, oldValue, item, column, value);
   }
   if (column.valueParser) {
-    return parseValue(isDate || typeof value === 'number' ? typedText(value) : value, oldValue, item, column, value);
+    return parseValueOfCell(value, text, oldValue, item, column);
   }
   if (column.cellEditor === 'select') return parseValue(value, oldValue, item, column);
   const to = column.type ?? 'text';

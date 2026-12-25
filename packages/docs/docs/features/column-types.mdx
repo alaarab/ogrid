@@ -86,6 +86,7 @@ Typed and pasted text is read as a number: `1,234.5`, `$5`, `(5)` for -5 and `15
 Setting `type: 'date'` provides:
 
 - **Display**: Dates show as `YYYY-MM-DD`. Set `dateFormat` for another order, such as `'DD/MM/YYYY'`, or use `valueFormatter` or `renderCell`.
+- **Time zones**: The day of a `Date` or timestamp is its day in UTC, so that everybody sees the same one. Create dates with `new Date('2024-03-04')` or `new Date(Date.UTC(2024, 2, 4))`: `new Date(2024, 2, 4)` is still March 3 in UTC for people east of it. Text such as `'2024-03-04'` has no time zone.
 - **Sorting**: Dates are compared chronologically via `Date.getTime()`, not alphabetically.
 - **Cell editor**: A text input that takes a date in the column's format. Set `cellEditorParams: { editorType: 'native' }` for the browser's own date picker.
 - **Values**: An edited cell keeps the kind of value it has: a `Date` stays a `Date`, a timestamp a number, and ISO text stays ISO text. A blank cell gets `YYYY-MM-DD`.

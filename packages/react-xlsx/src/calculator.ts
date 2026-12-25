@@ -180,7 +180,9 @@ export class Calculator {
         const size = sizeOf(block);
         // Excel doesn't let people change some cells of the block. Here it gives them up when they do.
         for (let r = 0; r < size.rows; r++) for (let c = 0; c < size.cols; c++) {
-          if ((r || c) && (!isBlank(accessor.getCellValue(col + c, row + r)) || accessor.isCellMerged?.(col + c, row + r))) return { rows: 1, cols: 1 };
+          if (!r && !c) continue;
+          const place = { sheet: name, row: row + r, col: col + c };
+          if (!isBlank(accessor.getCellValue(place.col, place.row)) || accessor.isCellMerged?.(place.col, place.row) || this.typedFormula(place) !== undefined) return { rows: 1, cols: 1 };
         }
         return size;
       },
@@ -324,6 +326,8 @@ export class Calculator {
   private *settle(): Steps {
     yield* this.takeRead();
     this.catchUp();
+    // Formulas that were typed can read further sheets.
+    if (yield* this.takeRead()) this.catchUp();
   }
   private catchUp(): void {
     // What changed before a sheet came in is news to its formulas.
@@ -476,7 +480,7 @@ export class Calculator {
           if (isBlank(stored) || stored instanceof FormulaValue || (number === top && col === left)) continue;
           if (this.engine.getSpillRange(col - 1, number - 1, name) || this.engine.hasFormula(col - 1, number - 1, name) || !isBlank(accessor.getCellValue(col - 1, number - 1))) continue;
           const cell = this.target(workbook, name)?.findCell(number, col);
-          if (cell && !cell.isMerged) cell.value = null;
+          if (cell && cell.master === cell) cell.value = null;
         }
       }
     }

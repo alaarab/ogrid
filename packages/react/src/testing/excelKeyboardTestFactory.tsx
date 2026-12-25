@@ -193,6 +193,52 @@ export function createExcelKeyboardTests(OGrid: React.ComponentType<IOGridProps<
       await waitFor(() => expect(selectedCellCount(container)).toBe(6));
     });
 
+    it('a finger selects a cell or a row when it taps, and not when it scrolls', async () => {
+      const { container, grid, click } = renderGrid({ cellReferences: true });
+      const finger = { pointerType: 'touch', button: 0 };
+      click('r0', 'a');
+      click('r1', 'b', { shiftKey: true });
+      await waitFor(() => expect(selectedCellCount(container)).toBe(4));
+      const other = cellAt(container, 'r3', 'c');
+      const rowHeader = container.querySelector('tbody [data-row-header-index="2"]') as HTMLElement;
+      for (const target of [other, rowHeader]) {
+        fireEvent.pointerDown(target, finger);
+        fireEvent.pointerCancel(target, finger);
+      }
+      expect(fireCopy(grid)).toBe('a0\tb0\r\na1\tb1');
+
+      fireEvent.pointerDown(rowHeader, finger);
+      fireEvent.pointerUp(rowHeader, finger);
+      await waitFor(() => expect(fireCopy(grid)).toBe('a2\tb2\tc2'));
+      fireEvent.pointerDown(other, finger);
+      fireEvent.pointerUp(other, finger);
+      fireEvent.click(other);
+      await waitFor(() => expect(activeCellText(container)).toBe('c3'));
+      expect(fireCopy(grid)).toBe('c3');
+      // The tap is over: what moves now doesn't select.
+      fireEvent.pointerMove(window, { clientX: 1, clientY: 1 });
+      expect(fireCopy(grid)).toBe('c3');
+    });
+
+    it('a long press is about the cell under the finger, or the selection that it is in', async () => {
+      const { container, grid, click } = renderGrid();
+      const finger = { pointerType: 'touch', button: 0 };
+      const press = async (cell: HTMLElement) => {
+        fireEvent.pointerDown(cell, finger);
+        await waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+        fireEvent.pointerUp(cell, finger);
+        fireEvent.click(cell);
+        fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+        await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+      };
+      click('r0', 'a');
+      click('r1', 'b', { shiftKey: true });
+      await press(cellAt(container, 'r1', 'b'));
+      expect(fireCopy(grid)).toBe('a0\tb0\r\na1\tb1');
+      await press(cellAt(container, 'r3', 'c'));
+      expect(fireCopy(grid)).toBe('c3');
+    });
+
     it('Ctrl+Space selects the column and Shift+Space the row (no row selection)', async () => {
       const { container, grid, click } = renderGrid();
       click('r1', 'b');

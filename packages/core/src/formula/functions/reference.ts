@@ -11,14 +11,17 @@ import { indexToColumnLetter } from '../../utils/cellReference';
 export function registerReferenceFunctions(registry: Map<string, IFormulaFunction>): void {
   // INDIRECT(text, [a1=true])
   registry.set('INDIRECT', defineReference(1, 2, (args) => {
+    args.expectsOne = true;
     const text = args.text(0).trim();
-    const node = args.flag(1, true) ? args.context.parseReference?.(text, args.context.currentCell) ?? parsePlain(text) : parseR1C1(text, args.context.currentCell);
+    const { parseReference, currentCell } = args.context;
+    const node = !args.flag(1, true) ? parseR1C1(text, currentCell) : parseReference ? parseReference(text, currentCell) : parsePlain(text);
     if (!node) throw new FormulaError('#REF!', `INDIRECT: invalid reference "${text}"`);
     return resolveReference(node, args.context);
   }));
 
   // OFFSET(reference, rows, cols, [height], [width]). A negative size goes up or left.
   registry.set('OFFSET', defineReference(3, 5, (args) => {
+    args.expectsOne = true;
     const area = args.range(0);
     const height = args.whole(3, area.rows), width = args.whole(4, area.cols);
     if (height === 0 || width === 0) throw new FormulaError('#REF!', 'OFFSET without rows or columns');

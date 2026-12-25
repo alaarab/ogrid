@@ -29,7 +29,7 @@
  *   >
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   normalizeSelectionRange,
   formatSelectionAsTsv,
@@ -62,7 +62,8 @@ export interface UseCellClipboardParams<T> {
   columns: IColumnDef<T>[];
   /**
    * Called with cell-change events when a paste or cut commits. Apply each
-   * event to your data store.
+   * event to your data store. A cut cell whose row has left `rows` by then
+   * (another page, a filter) has `rowIndex: -1`: go by `item`, not by the index.
    */
   onCellEdit: (events: ICellValueChangedEvent<T>[]) => void;
   /**
@@ -212,7 +213,19 @@ export function useCellClipboard<T>(
   // paste clear the wrong cells.
   const markCut = useCallback((range: ISelectionRange, text: string) => {
     markCutSource(range, captureCutSource(range, rows, columns, rowKeyOf, text));
+    const { startRow, endRow } = normalizeSelectionRange(range);
+    cutCellsRef.current = { rows: new Map(rows.slice(startRow, endRow + 1).map((row) => [rowKeyOf(row), row])), columns };
   }, [rows, columns, rowKeyOf, markCutSource]);
+
+  // The rows and columns of the cut, for a paste after they have left the page.
+  // Rows that change until then stay up to date as long as they are on it.
+  const cutCellsRef = useRef<{ rows: Map<unknown, T>; columns: IColumnDef<T>[] } | null>(null);
+  const isCut = activeCutRange !== null;
+  useEffect(() => {
+    const cutRows = cutCellsRef.current?.rows;
+    if (!isCut || !cutRows) return;
+    for (const row of rows) if (cutRows.has(rowKeyOf(row))) cutRows.set(rowKeyOf(row), row);
+  }, [isCut, rows, rowKeyOf]);
 
   /** The text of a range, which a paste in a grid on this page takes for its cells. */
   const textOf = useCallback((range: ISelectionRange): string => {
@@ -281,8 +294,12 @@ export function useCellClipboard<T>(
     // (Excel); a cut moves its block once.
     const block = cut ? parsed : tilePastedRows(parsed, anchor);
     const events = applyPastedValues(block, anchor.startRow, anchor.startCol, rows, columns, undefined, undefined, copyOf(text)?.cells);
+    const cutCells = cutCellsRef.current;
+    cutCellsRef.current = null;
+    // Cells that are still here are found first; those that aren't come after them.
     const cutEvents = cut
-      ? resolveCutClear({ cut, text, pasteEvents: events, anchorRow: anchor.startRow, anchorCol: anchor.startCol, items: rows, visibleCols: columns, rowKeyOf })
+      ? resolveCutClear({ cut, text, pasteEvents: events, anchorRow: anchor.startRow, anchorCol: anchor.startCol, items: [...rows, ...cutCells?.rows.values() ?? []], visibleCols: [...columns, ...cutCells?.columns ?? []], rowKeyOf })
+        .map((event) => event.rowIndex < rows.length ? event : { ...event, rowIndex: -1 })
       : [];
     const combined = cutEvents.length > 0 ? [...events, ...cutEvents] : events;
     if (combined.length > 0) onCellEdit(combined);

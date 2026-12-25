@@ -71,7 +71,7 @@ The function:
 1. Builds a CSV header row from `columns[].name`.
 2. Iterates over each item and calls `getValue` for each column.
 3. Escapes values containing commas, quotes, or line breaks.
-4. Guards against CSV (formula) injection: text starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet opening the file shows it as text instead of running it. Plain numbers such as `-5` are left alone. Pass `{ preventFormulaInjection: false }` to turn this off, for example when a trusted consumer needs the raw text. Formulas written with `exportMode: 'formulas'` are never prefixed.
+4. Guards against CSV (formula) injection: text starting with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet opening the file shows it as text instead of running it. Numbers such as `-5`, `-$1,234.50` and `-15%` are left alone. Pass `{ preventFormulaInjection: false }` to turn this off, for example when a trusted consumer needs the raw text. Formulas written with `exportMode: 'formulas'` are never prefixed.
 5. Triggers a browser download with the specified filename.
 
 ### Context Menu Integration

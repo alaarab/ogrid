@@ -32,9 +32,10 @@
   --ogrid-hover-bg: var(--colorSubtleBackgroundHover, rgba(0, 0, 0, 0.04));
   --ogrid-selected-row-bg: var(--colorNeutralBackground1Selected, #e6f0fb);
   --ogrid-active-cell-bg: color-mix(in srgb, var(--colorNeutralForeground1, #000) 2%, transparent);
-  --ogrid-range-bg: rgba(33, 115, 70, 0.12);
+  --ogrid-range-bg: color-mix(in srgb, var(--ogrid-selection-color) 12%, transparent);
   --ogrid-accent: var(--colorBrandForeground1, #0078d4);
-  --ogrid-selection-color: #217346;
+  /* Lighter on a dark theme and a bit darker on a light one, to stand out from both. */
+  --ogrid-selection-color: color-mix(in srgb, #217346 78%, var(--colorNeutralForeground1, #217346));
   /* Tinted from the theme background so dark Fluent themes get a dark overlay. */
   --ogrid-loading-overlay: color-mix(in srgb, var(--colorNeutralBackground1, #ffffff) 70%, transparent);
   @include forced-colors;
@@ -166,6 +167,11 @@
   border-bottom: none;
 }
 
+/* Frozen rows cover the ones that scroll under them. Fluent's cells are transparent. */
+.dataTable :global(:where([data-frozen-row]) .fui-TableCell) {
+  background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
+}
+
 /* Row hover */
 .dataTable :global(.fui-TableBody .fui-TableRow:hover .fui-TableCell) {
   background-color: var(--colorSubtleBackgroundHover, var(--ogrid-hover-bg, rgba(0, 0, 0, 0.04)));
@@ -233,7 +239,7 @@
   color: var(--colorNeutralForeground3, #666);
   border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   user-select: none;
-  z-index: var(--ogrid-z-selection-cell, 7);
+  z-index: var(--ogrid-z-row-number, 5);
 }
 
 // Selected row highlight

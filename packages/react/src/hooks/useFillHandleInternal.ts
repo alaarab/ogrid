@@ -9,6 +9,7 @@ import { computeAutoFillEndRow, computeFillDragEdits } from '@alaarab/ogrid-core
 import type { IFillFormulaOptions } from '../utils';
 import { useLatestRef } from './useLatestRef';
 import { viewOf } from '../utils/domScope';
+import { cancelOnEscape } from '../utils/dragEscape';
 
 export interface UseFillHandleInternalParams<T> {
   items: T[];
@@ -199,8 +200,8 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       liveFillRangeRef.current = null;
     };
 
-    // Pointer cancelled (touch pan takeover) or window lost: abandon the fill
-    // without writing anything.
+    // Escape, pointer cancelled (touch pan takeover) or window lost: abandon the
+    // fill without writing anything.
     const onCancel = () => {
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current);
@@ -216,7 +217,9 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
     view.addEventListener('pointerup', onUp, true);
     view.addEventListener('pointercancel', onCancel, true);
     view.addEventListener('blur', onCancel);
+    const stopEscape = cancelOnEscape(view, onCancel);
     return () => {
+      stopEscape();
       view.removeEventListener('pointermove', onMove, true);
       view.removeEventListener('pointerup', onUp, true);
       view.removeEventListener('pointercancel', onCancel, true);

@@ -1,6 +1,6 @@
 /** Undo and redo over many structure edits, for which the document keeps only what was edited. */
 import { describe, expect, test } from 'bun:test';
-import { Workbook } from '../workbook';
+import { readXlsx, Workbook, writeXlsx } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 const COLUMNS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -110,5 +110,41 @@ describe('undo and redo', () => {
     expect(undone).toBe(100);
     expect(document.sheet('One')!.rows).toHaveLength(rows + 260 - 50);
     expect(document.sheet('One')!.rows[1]?.A).toBe(209);
+  });
+
+  test('sizes and frozen panes are not undone, and move with the rows and columns', async () => {
+    const document = new XlsxWorkbookDocument(book(), { headerRow: 'none' });
+    document.sheet('One');
+    document.insertRows('One', 1, 2);
+    document.setColumnWidth('One', 'B', 200);
+    document.setRowHeight('One', 0, 60);
+    document.setRowHeight('One', 2, 70);
+    document.setRowHeight('One', 5, 80);
+    document.setFreeze('One', 4, 1);
+    const width = document.sheet('One')!.columnWidths.B;
+    const look = () => {
+      const [state, sheet] = [document.sheet('One')!, readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('One')!];
+      const heights = [...state.rowHeights].sort(([a], [b]) => a - b);
+      // The file says the same.
+      expect(heights.map(([row]) => sheet.getRow(row + 1).height)).toEqual(heights.map(([, height]) => height));
+      expect(sheet.getColumn(2).width).toBe(state.columnWidths.B as number);
+      expect([sheet.views[0]?.ySplit ?? 0, sheet.views[0]?.xSplit ?? 0]).toEqual([state.frozen.rows, state.frozen.columns]);
+      return { width: state.columnWidths.B, heights: heights.map(([row]) => row), frozen: state.frozen };
+    };
+    document.undo('One');
+    expect(look()).toEqual({ width, heights: [0, 3], frozen: { rows: 2, columns: 1 } });
+    document.redo('One');
+    expect(look()).toEqual({ width, heights: [0, 5], frozen: { rows: 4, columns: 1 } });
+    // What is set between undoing and redoing stays too.
+    document.undo('One');
+    document.setFreeze('One', 0, 0);
+    document.redo('One');
+    expect(look().frozen).toEqual({ rows: 0, columns: 0 });
+    document.deleteColumns('One', 0);
+    document.setColumnWidth('One', 'A', 300);
+    document.setFreeze('One', 0, 1);
+    document.undo('One');
+    expect(document.sheet('One')!.columnWidths.B).toBeGreaterThan(width as number);
+    expect(look().frozen).toEqual({ rows: 0, columns: 2 });
   });
 });

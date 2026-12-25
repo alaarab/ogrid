@@ -168,6 +168,18 @@ const READ = 1 << 18;
 /** Text to unpack at a time, more or less. */
 const PIECE = 1 << 19;
 
+/** Reads text the way that its first bytes say. XML is UTF-8 unless a byte order mark or its first line says otherwise. */
+export function decoderFor(start: Uint8Array): TextDecoder {
+  if (start[0] === 0xff && start[1] === 0xfe) return new TextDecoder('utf-16le');
+  if (start[0] === 0xfe && start[1] === 0xff) return new TextDecoder('utf-16be');
+  const named = /^\s*<\?xml[^>]*?\sencoding\s*=\s*["']([\w.:-]+)["']/.exec(String.fromCharCode(...start.subarray(0, 200)))?.[1];
+  try {
+    return new TextDecoder(named && !/^utf-?16/i.test(named) ? named : 'utf-8');
+  } catch {
+    return new TextDecoder();
+  }
+}
+
 /** Unpacks an entry's text bit by bit. */
 class TextUnpacker {
   /** Compressed bytes to put in at a time. */
@@ -187,7 +199,7 @@ class TextUnpacker {
     this.size += chunk.length;
     // The declared sizes were checked against the limit, so a lying entry can't get past it.
     if (this.size > this.entry.size || (last && this.size < this.entry.size)) throw new Error(`Damaged XLSX entry: ${this.name}`);
-    this.decoder ??= new TextDecoder(chunk[0] === 0xff ? 'utf-16le' : chunk[0] === 0xfe ? 'utf-16be' : 'utf-8');
+    this.decoder ??= decoderFor(chunk);
     this.text += this.decoder.decode(chunk, { stream: !last });
   }
   push(data: Uint8Array, last: boolean): string {

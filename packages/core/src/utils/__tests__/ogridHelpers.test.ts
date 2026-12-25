@@ -1,4 +1,5 @@
 import { getFilterField, mergeFilter, deriveFilterOptionsFromData, getMultiSelectFilterFields } from '../ogridHelpers';
+import { processClientSideData } from '../clientSideData';
 import type { IColumnDef, IFilters } from '../../types';
 
 describe('ogridHelpers', () => {
@@ -224,6 +225,37 @@ describe('ogridHelpers', () => {
       ];
       const result = deriveFilterOptionsFromData(mockData, columns);
       expect(result).toEqual({});
+    });
+
+    it('labels options with the text that the cells show', () => {
+      const rows = [1200, 90, 1200.4, 5, null].map((price, i) => ({ price, code: ['b', 'a', 'a', null, 'c'][i], done: i % 2 === 0, tags: ['x', 'y'] }));
+      const options = deriveFilterOptionsFromData(rows, [
+        { columnId: 'price', name: 'Price', type: 'numeric', valueFormatter: (v) => (v == null ? '-' : `$${Math.round(Number(v))}`), filterable: { type: 'multiSelect' } },
+        { columnId: 'code', name: 'Code', valueFormatter: (v) => ({ a: 'Zeta', b: 'Beta' })[String(v)] ?? String(v), filterable: { type: 'multiSelect' } },
+        { columnId: 'done', name: 'Done', type: 'boolean', filterable: { type: 'multiSelect' } },
+        { columnId: 'tags', name: 'Tags', valueFormatter: (v) => (v as string[]).join('+'), filterable: { type: 'multiSelect', multiValue: true } },
+      ]);
+      // Numbers by value; two prices that look the same say which is which.
+      expect(options.price).toEqual(['', { value: '5', label: '$5' }, { value: '90', label: '$90' },
+        { value: '1200', label: '$1200 (1200)' }, { value: '1200.4', label: '$1200 (1200.4)' }]);
+      // Text by what is on screen.
+      expect(options.code).toEqual(['', { value: 'b', label: 'Beta' }, 'c', { value: 'a', label: 'Zeta' }]);
+      expect(options.done).toEqual([{ value: 'false', label: 'False' }, { value: 'true', label: 'True' }]);
+      expect(options.tags).toEqual(['x', 'y']);
+    });
+
+    it('lists each day of a date column once, and filters by it', () => {
+      const days = [new Date(Date.UTC(2024, 0, 15, 9)), new Date(Date.UTC(2024, 0, 15, 17)), '2024-01-15T02:00:00', '2024-02-01', new Date(NaN), null, 'soon'];
+      const rows = days.map((day) => ({ day }));
+      const column = { columnId: 'day', name: 'Day', type: 'date' as const, filterable: { type: 'multiSelect' as const } };
+      expect(deriveFilterOptionsFromData(rows, [column]).day).toEqual(['', '2024-01-15', '2024-02-01', 'soon']);
+      expect(deriveFilterOptionsFromData(rows, [{ ...column, dateFormat: 'DD/MM/YYYY' }]).day?.[1]).toEqual({ value: '2024-01-15', label: '15/01/2024' });
+      const picked = (value: string[], mode?: 'none') => processClientSideData(rows, [column], { day: { type: 'multiSelect', value, ...(mode && { mode }) } }).map((row) => rows.indexOf(row));
+      expect(picked(['2024-01-15'])).toEqual([0, 1, 2]);
+      expect(picked(['', 'soon'])).toEqual([4, 5, 6]);
+      expect(picked(['2024-01-15'], 'none')).toEqual([3, 4, 5, 6]);
+      // A filter that was saved before, as the text of a Date made in another time zone.
+      expect(picked(['Sun Jan 14 2024 19:00:00 GMT-0500 (Eastern Standard Time)'])).toEqual([0, 1, 2]);
     });
 
     it('handles empty data array', () => {

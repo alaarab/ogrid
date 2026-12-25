@@ -95,6 +95,7 @@ function RadixCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }: 
       <Popover.Anchor virtualRef={anchorRef} />
       <Popover.Portal container={getPopoverContainer(anchorEl)}>
         <Popover.Content
+          aria-label="Note"
           side="right"
           align="start"
           sideOffset={4}

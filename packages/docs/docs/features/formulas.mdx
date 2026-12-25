@@ -121,6 +121,8 @@ Type any value starting with `=` into an editable cell. The engine parses and ev
 
 Typing `=` on a selected cell starts the formula right away (type-to-replace). While you edit a formula, in the cell or in the formula bar, **F4** cycles the reference at the caret between relative and absolute: `A1` → `$A$1` → `A$1` → `$A1` → `A1`.
 
+While a formula is typed in the formula bar, a click or drag on cells adds their reference, and one on column letters or row numbers adds whole columns (`C:C`) or rows (`4:6`).
+
 ### Function autocomplete and argument hints
 
 Formula editing help works the same way in the cell editor and in the formula bar, as in Excel:

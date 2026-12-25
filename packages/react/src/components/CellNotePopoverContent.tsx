@@ -15,6 +15,8 @@ export interface CellNotePopoverProps {
   viewId: string;
   styles: DataGridStyles;
   primitives: DataGridPrimitives;
+  /** What was typed for the note while this loaded. */
+  draft?: string;
 }
 
 /** Fallback popover when the adapter has no `renderCellNotePopover`: a fixed box below the cell. */
@@ -106,7 +108,7 @@ function NoteEditor({
  * The cell-note popover: the note (author + text) on hover/focus, or the note
  * editor. Each kit draws the surface with its own popover primitive.
  */
-export function CellNotePopover({ notes, wrapperRef, viewId, styles, primitives }: CellNotePopoverProps): React.ReactElement | null {
+export function CellNotePopover({ notes, wrapperRef, viewId, styles, primitives, draft }: CellNotePopoverProps): React.ReactElement | null {
   const { popover, closePopover, commitNote, onPopoverPointerEnter, onPopoverPointerLeave } = notes;
   const theme = usePortalTheme(wrapperRef, popover != null);
   const editTextRef = React.useRef('');
@@ -119,7 +121,7 @@ export function CellNotePopover({ notes, wrapperRef, viewId, styles, primitives 
       <NoteEditor
         // A different cell starts a fresh editor.
         key={`${String(popover.rowId)}\u0000${popover.columnId}`}
-        initialText={note?.text ?? ''}
+        initialText={draft ?? note?.text ?? ''}
         isNew={!note}
         onSave={(text) => commitNote(text)}
         onCancel={() => closePopover(true)}

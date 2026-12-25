@@ -144,6 +144,20 @@ describe('useOGridDataFetching  -  worker sort', () => {
     expect(result.current.displayTotalCount).toBe(5);
   });
 
+  it.each(['columns', 'data'])('does not render without end when %s are made inline', async (inline) => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useOGridDataFetching(makeParams({
+        workerSort: true, sort: { field: 'age', direction: 'asc' }, stableFilters: noFilters,
+        ...(inline === 'columns' ? { columns: testColumns.map((column) => ({ ...column })) } : { displayData: testData.filter(() => true) }),
+      }));
+    });
+    await waitFor(() => expect(result.current.displayItems[0]?.name).toBe('Eve'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(renders).toBeLessThan(6);
+  });
+
   it('uses sync path when workerSort is false', () => {
     const { result } = renderHook(() =>
       useOGridDataFetching(makeParams({ workerSort: false }))
@@ -327,6 +341,39 @@ describe('useOGridDataFetching  -  windowed (lazy) data source', () => {
     });
     const slot = result.current.windowed?.getRow(10);
     expect(slot).toEqual({ status: 'loaded', row: { id: 10, name: 'Row 10', age: 10 } });
+  });
+
+  it('is loading until the first row count is there or has failed', async () => {
+    let answer: { resolve: (count: number) => void; reject: (error: Error) => void } | undefined;
+    const source = {
+      getRowCount: () => new Promise<number>((resolve, reject) => { answer = { resolve, reject }; }),
+      getRows: async () => ({ items: [] as TestRow[] }),
+    };
+    const onError = jest.fn();
+    const { result } = renderHook(() => useOGridDataFetching(makeParams({ isServerSide: true, dataSource: source, displayData: [], onError })));
+    expect(result.current.serverLoading).toBe(true);
+    await act(async () => { answer?.reject(new Error('offline')); });
+    expect([result.current.serverLoading, onError.mock.calls.length]).toEqual([false, 1]);
+    act(() => result.current.refreshData());
+    expect(result.current.serverLoading).toBe(true);
+    await act(async () => { answer?.resolve(3); });
+    expect([result.current.serverLoading, result.current.windowed?.rowCount]).toEqual([false, 3]);
+    // The rows stay on screen while they are counted again.
+    act(() => result.current.refreshData());
+    expect([result.current.serverLoading, result.current.windowed?.rowCount]).toEqual([false, 3]);
+  });
+
+  it('a source gets no sort when there is none', async () => {
+    const seen: unknown[] = [];
+    const see = <R,>(answer: R) => async (params: { sort?: unknown; sortModel?: unknown }) => { seen.push([params.sort, params.sortModel]); return answer; };
+    const lazy = { getRowCount: see(1), getRows: see({ items: [] as TestRow[] }) };
+    const paged = { fetchPage: see({ items: [] as TestRow[], totalCount: 0 }) };
+    for (const dataSource of [lazy, paged]) {
+      const { result, unmount } = renderHook(() => useOGridDataFetching(makeParams({ isServerSide: true, dataSource, displayData: [], stableFilters: noFilters })));
+      await act(async () => { result.current.windowed?.requestWindow(0, 10); });
+      unmount();
+    }
+    expect(seen).toEqual([[undefined, []], [undefined, []], [undefined, []]]);
   });
 
   it('refetches the row count when filters change', async () => {

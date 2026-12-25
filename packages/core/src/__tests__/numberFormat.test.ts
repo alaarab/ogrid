@@ -105,6 +105,15 @@ describe('formatWithNumFmt', () => {
     expect(formatGeneral(123456789012)).toBe('1.23457E+11');
   });
 
+  test('zeros follow after 15 digits', () => {
+    expect(fmt(0.1, `0.${'0'.repeat(20)}`)).toBe('0.10000000000000000000');
+    expect(fmt(1234567.89, '#,##0.0000000000')).toBe('1,234,567.8900000000');
+    expect(fmt(-1 / 3, `0.${'0'.repeat(18)}`)).toBe('-0.333333333333333000');
+    expect(fmt(1.5e21, '0.00')).toBe('1500000000000000000000.00');
+    expect(fmt(1.25e-7, `0.${'0'.repeat(24)}`)).toBe('0.000000125000000000000000');
+    expect(fmt(0, '##0.0E+0')).toBe('000.0E+0');
+  });
+
   test('isDateFormat', () => {
     expect(isDateFormat('yyyy-mm-dd')).toBe(true);
     expect(isDateFormat('h:mm')).toBe(true);

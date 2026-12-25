@@ -126,7 +126,8 @@ export interface IValueParserParams<T = unknown> {
   newValue: unknown;
   /**
    * The value itself when it comes from a cell of the grid (copy and paste,
-   * moving, filling), where `newValue` is the text one would type for it.
+   * moving, filling), where `newValue` is the text one would type for it, or
+   * the text the cell shows when that is what the parser reads.
    * Undefined for what was typed or came from outside; null for a blank cell.
    */
   sourceValue?: unknown;

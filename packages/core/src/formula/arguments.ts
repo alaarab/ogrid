@@ -27,9 +27,13 @@ export class Args {
     return resolveReference(this.nodes[index], this.context) ?? valueNode(undefined);
   }
 
+  /** Whether an array of several values in place of one is an error. If not, its first value counts. */
+  expectsOne = false;
+
   /** One value, dates as numbers. */
   value(index: number): unknown {
     const raw = this.raw(index);
+    if (this.expectsOne && Array.isArray(raw) && (raw.length > 1 || raw[0]?.length > 1)) throw new FormulaError('#VALUE!', 'One value is expected and not an array');
     const value = serialValue(Array.isArray(raw) ? raw[0]?.[0] : raw);
     if (value instanceof FormulaError) throw value;
     return value;
@@ -57,7 +61,9 @@ export class Args {
   area(index: number): ICellArea | undefined { return areaOf(this.node(index)); }
 
   range(index: number): ICellArea {
-    const area = this.area(index);
+    const node = this.node(index);
+    if (node.kind === 'error') throw node.error;
+    const area = areaOf(node);
     if (!area) throw new FormulaError('#VALUE!', 'A cell range is expected');
     return area;
   }
@@ -65,7 +71,12 @@ export class Args {
   table(index: number): ITable {
     const node = this.node(index);
     const area = areaOf(node);
-    if (area) return { values: this.context.getRangeValues(area), rows: area.rows, cols: area.cols, area };
+    if (area) {
+      // INDEX can do without the values, which can include the cell of the formula itself.
+      let values: unknown[][] | undefined;
+      const read = () => values ??= this.context.getRangeValues(area);
+      return { get values() { return read(); }, rows: area.rows, cols: area.cols, area };
+    }
     const values = this.arrayOf(node);
     return { values, rows: values.length, cols: values[0]?.length ?? 0 };
   }

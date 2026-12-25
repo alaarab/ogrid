@@ -24,6 +24,16 @@ describe('readCsv', () => {
     const text = ['007', '12345678901234567890', '2023-02-29', '1,5', '+', '-', '1e', 'Infinity', '3/4/2024', '12e456', '1e-999', '0001-01-01', '1850-05-05', '1899-12-31', '1900-01-01T00:00:00+02:00'];
     expect(values(text.join(';'), { delimiter: ';' })).toEqual(text);
   });
+  test('only whole numbers can have too many digits', () => {
+    expect(values('0.30000000000000004,14.285714285714286,-1.2345678901234567e-20,1234567890123456')).toEqual([0.30000000000000004, 14.285714285714286, -1.2345678901234567e-20, '1234567890123456']);
+  });
+  test('a title above the table has no say in what separates the fields', () => {
+    const rows = (text: string) => readCsv(text).worksheets[0]?.getSheetValues().slice(1).map((row) => (row as unknown[] | undefined)?.slice(1));
+    expect(rows('Sales 2024\n\nName;Amount\nA;1,5\nB;2,5')).toEqual([['Sales 2024'], undefined, ['Name', 'Amount'], ['A', '1,5'], ['B', '2,5']]);
+    expect(rows('Report\nName\tQty\nA\t1')).toEqual([['Report'], ['Name', 'Qty'], ['A', 1]]);
+    // Just text, with a semicolon somewhere.
+    expect(rows('One\nTwo; and more\nThree')).toEqual([['One'], ['Two; and more'], ['Three']]);
+  });
   test('formulas, as when Excel opens the file', () => {
     const sheet = readCsv('n,total\n3,=A2*2\n4," =SUM(A2,A3) "\n5,=> see below').worksheets[0];
     expect([2, 3, 4].map((row) => sheet?.getCell(row, 2).value)).toEqual([{ formula: 'A2*2' }, { formula: 'SUM(A2,A3)' }, '=> see below']);
@@ -75,6 +85,33 @@ describe('writeCsv', () => {
     workbook.addWorksheet('S').addRow(['=1+1', '-5', '@x', -5]);
     expect(writeCsv(workbook)).toBe("'=1+1,-5,'@x,-5\r\n");
     expect(writeCsv(workbook, { preventFormulaInjection: false })).toBe('=1+1,-5,@x,-5\r\n');
+  });
+  test('but amounts and percentages below zero are no text', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.addRow([-1234.5, -5, -0.15, '-5 kg', { formula: 'A1', result: -1234.5 }, { formula: 'D1', result: '-5 kg' }]);
+    ['#,##0.00', '"$"0.00', '0%', '', '#,##0.00', ''].forEach((numFmt, i) => { if (numFmt) sheet.getCell(1, i + 1).numFmt = numFmt; });
+    expect(writeCsv(workbook, { formatted: true })).toBe(`"-1,234.50",-$5.00,-15%,'-5 kg,"-1,234.50",'-5 kg\r\n`);
+  });
+  test('a time of no day, and counted hours, are written as such', () => {
+    for (const date1904 of [false, true]) {
+      const workbook = new Workbook();
+      workbook.properties.date1904 = date1904;
+      const sheet = workbook.addWorksheet('S');
+      const day = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 31);
+      sheet.addRow([9.5, 30.25, 24.5, 30.25].map((hours) => new Date(day + hours * 3_600_000)));
+      ['h:mm', '[h]:mm:ss', 'yyyy-mm-dd', 'yyyy-mm-dd hh:mm'].forEach((numFmt, i) => { sheet.getCell(1, i + 1).numFmt = numFmt; });
+      const days = date1904 ? '1904-01-02T00:30:00Z,1904-01-02T06:15:00Z' : '1900-01-01T00:30:00Z,1900-01-01T06:15:00Z';
+      expect(writeCsv(workbook)).toBe(`09:30:00,30:15:00,${days}\r\n`);
+    }
+  });
+  test('a merged block has its value once', () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('S');
+    sheet.addRows([['Total', null, 1], [null, null, 2]]);
+    sheet.mergeCells('A1:B2');
+    expect(writeCsv(workbook)).toBe('Total,,1\r\n,,2\r\n');
+    expect(writeCsv(workbook, { formatted: true })).toBe('Total,,1\r\n,,2\r\n');
   });
   test('comes back the same', () => {
     const text = 'a,"b\n""c""",1.5,TRUE,2024-02-29,007\r\n';

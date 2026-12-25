@@ -15,60 +15,71 @@ export interface OverlayRect {
   height: number;
 }
 
+/** Where a range is, and the cells of it that this goes around. */
+export interface RangeRect extends OverlayRect {
+  range: ISelectionRange;
+}
+
 /**
- * Measure the bounding rect of a cell range within a container.
+ * Measure a cell range relative to a container element, by the data-row-index
+ * and data-col-index attributes of its cells. Virtual scrolling can leave cells
+ * of a range out, corners too: the result is around those that are rendered.
  *
  * @param container - The grid container element with position: relative
- * @param range - The selection range to measure
+ * @param range - The selection range to measure, its start before its end
  * @param colOffset - Column offset (1 when checkbox column is present, else 0)
- * @returns Rectangle describing the range position and size, or null if cells not found
+ * @returns The position and size, or null if no cell of the range is rendered
  */
 export function measureRange(
   container: HTMLElement,
   range: ISelectionRange,
   colOffset: number
-): OverlayRect | null {
+): RangeRect | null {
   const startGlobalCol = range.startCol + colOffset;
   const endGlobalCol = range.endCol + colOffset;
 
-  const topLeft = container.querySelector(
+  const topLeft = container.querySelector<HTMLElement>(
     `[data-row-index="${range.startRow}"][data-col-index="${startGlobalCol}"]`
-  ) as HTMLElement | null;
+  );
   // A merged cell's covered corner isn't rendered: its anchor carries the end coordinates.
-  const bottomRight = (container.querySelector(
+  const bottomRight = container.querySelector<HTMLElement>(
     `[data-row-index="${range.endRow}"][data-col-index="${endGlobalCol}"]`
-  ) ?? container.querySelector(
+  ) ?? container.querySelector<HTMLElement>(
     `[data-merge-end-row="${range.endRow}"][data-merge-end-col="${endGlobalCol}"]`
-  )) as HTMLElement | null;
+  );
 
-  if (!topLeft || !bottomRight) return null;
+  let cells = topLeft && bottomRight ? [topLeft, bottomRight] : [];
+  let measured = range;
+  if (cells.length === 0) {
+    measured = { startRow: Infinity, startCol: Infinity, endRow: -1, endCol: -1 };
+    cells = Array.from(container.querySelectorAll<HTMLElement>('[data-row-index][data-col-index]')).filter(({ dataset }) => {
+      const row = Number(dataset.rowIndex);
+      const col = Number(dataset.colIndex) - colOffset;
+      const endRow = Number(dataset.mergeEndRow ?? row);
+      const endCol = Number(dataset.mergeEndCol ?? col + colOffset) - colOffset;
+      if (row > range.endRow || endRow < range.startRow || col > range.endCol || endCol < range.startCol) return false;
+      measured = {
+        startRow: Math.min(measured.startRow, row), startCol: Math.min(measured.startCol, col),
+        endRow: Math.max(measured.endRow, endRow), endCol: Math.max(measured.endCol, endCol),
+      };
+      return true;
+    });
+    if (cells.length === 0) return null;
+  }
 
+  // The first column is the one on the right where the page reads right to left.
   const cRect = container.getBoundingClientRect();
-  const tlRect = topLeft.getBoundingClientRect();
-  const brRect = bottomRight.getBoundingClientRect();
-
-  return {
-    top: tlRect.top - cRect.top,
-    left: tlRect.left - cRect.left,
-    width: brRect.right - tlRect.left,
-    height: brRect.bottom - tlRect.top,
-  };
+  let [top, left, bottom, right] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const cell of cells) {
+    const rect = cell.getBoundingClientRect();
+    top = Math.min(top, rect.top);
+    left = Math.min(left, rect.left);
+    bottom = Math.max(bottom, rect.bottom);
+    right = Math.max(right, rect.right);
+  }
+  return { top: top - cRect.top, left: left - cRect.left, width: right - left, height: bottom - top, range: measured };
 }
 
-/**
- * Inject a global CSS rule into the document head (once per page, deduplicated by ID).
- *
- * @param id - Unique ID for the style element (prevents duplicates)
- * @param css - CSS content to inject
- *
- * @example
- * ```ts
- * injectGlobalStyles(
- *   'ogrid-marching-ants-keyframes',
- *   '@keyframes ogrid-marching-ants{to{stroke-dashoffset:-8}}'
- * );
- * ```
- */
 /**
  * Stride for numeric cell index keys. Must exceed the maximum column count.
  * Power-of-2 enables fast JS engine optimisation of the multiplication.
@@ -106,13 +117,4 @@ export function buildCellIndex(container: HTMLElement | null): Map<number, HTMLE
     }
   }
   return index;
-}
-
-export function injectGlobalStyles(id: string, css: string): void {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById(id)) return;
-  const style = document.createElement('style');
-  style.id = id;
-  style.textContent = css;
-  document.head.appendChild(style);
 }

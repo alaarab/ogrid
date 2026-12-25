@@ -79,7 +79,7 @@ export function processClientSideData<T>(
         // share the empty-string blank option. Object-typed column values will produce
         // "[object Object]"  -  use valueGetter on the column def for a meaningful value.
         if (val.value.length > 0) {
-          const matches = createMultiSelectMatcher(val.value, val.mode);
+          const matches = createMultiSelectMatcher(val.value, val.mode, col.type);
           predicates.push((r) => matches(getCellValue(r, col)));
         }
         break;

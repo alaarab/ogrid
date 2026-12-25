@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { IActiveCell, IColumnDef, IGridCellNavigator, ISelectionRange } from '../types';
-import type { IFormulaRowMap, ISheetReferenceRange } from '@alaarab/ogrid-core';
+import { indexToColumnLetter, type IFormulaRowMap, type ISheetReferenceRange } from '@alaarab/ogrid-core';
 import { useLatestRef } from './useLatestRef';
 import { elementAt, viewOf } from '../utils/domScope';
 
@@ -17,6 +17,8 @@ export interface UseSheetSelectionParams<T> {
   formulaRowMap?: IFormulaRowMap;
   /** Sheet row of displayed row 0 when there is no row map (paging). */
   rowNumberOffset: number;
+  /** Puts a reference in the formula that is being typed. False when there is none that takes one. */
+  insertReference?: (reference: string) => boolean;
   /** Filled with the name box navigator. */
   cellNavigatorRef?: React.MutableRefObject<IGridCellNavigator | null>;
 }
@@ -82,13 +84,30 @@ export function useSheetSelection<T>(params: UseSheetSelectionParams<T>): UseShe
         ? { startRow: 0, endRow: lastRow, startCol: lo, endCol: hi }
         : { startRow: lo, endRow: hi, startCol: 0, endCol: lastCol });
     };
-    wrapperRef.current?.focus({ preventScroll: true });
-    select(index);
-    if (!extend) {
+    // `C:C` or `4:6`, by the letters and numbers in the headers.
+    const insert = (to: number): boolean => {
+      const { formulaCol, formulaRowMap, rowNumberOffset, insertReference } = p.current;
+      const places = [index, to].map((i) => axis === 'col'
+        ? formulaCol?.(visibleCols[i]?.columnId ?? '') ?? i
+        : formulaRowMap ? formulaRowMap.toSheetRow(i) : i + rowNumberOffset).sort((a, b) => a - b);
+      return places.every((place) => place >= 0)
+        && !!insertReference?.(places.map((place) => axis === 'col' ? indexToColumnLetter(place) : place + 1).join(':'));
+    };
+    let isInserting = false;
+    const start = () => {
+      // As a click on a cell does.
+      isInserting = insert(index);
+      if (isInserting) return;
+      wrapperRef.current?.focus({ preventScroll: true });
+      select(index);
+      if (extend) return;
       setActiveCell(axis === 'col'
         ? { rowIndex: firstVisibleRow(wrapperRef.current), columnIndex: index + colOffset }
         : { rowIndex: index, columnIndex: (activeDataCol >= 0 ? activeDataCol : 0) + colOffset });
-    }
+    };
+    // A finger selects when it taps, and not when it scrolls the grid.
+    const isTouch = e.pointerType === 'touch';
+    if (!isTouch) start();
 
     // Drag across headers extends the selection.
     dragCleanupRef.current?.();
@@ -99,16 +118,21 @@ export function useSheetSelection<T>(params: UseSheetSelectionParams<T>): UseShe
       const at = headerIndexAt(wrapperRef.current, ev.clientX, ev.clientY, attr);
       if (at == null || at === last) return;
       last = at;
-      select(at);
+      if (isInserting) insert(at);
+      else select(at);
+    };
+    const onUp = () => {
+      cleanup();
+      if (isTouch) start();
     };
     const cleanup = () => {
       view.removeEventListener('pointermove', onMove, true);
-      view.removeEventListener('pointerup', cleanup, true);
+      view.removeEventListener('pointerup', onUp, true);
       view.removeEventListener('pointercancel', cleanup, true);
       dragCleanupRef.current = null;
     };
-    view.addEventListener('pointermove', onMove, true);
-    view.addEventListener('pointerup', cleanup, true);
+    if (!isTouch) view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('pointerup', onUp, true);
     view.addEventListener('pointercancel', cleanup, true);
     dragCleanupRef.current = cleanup;
   }, [p]);

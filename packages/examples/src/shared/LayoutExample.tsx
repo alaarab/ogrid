@@ -29,6 +29,7 @@ const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [{ headerName: 'Item
 /**
  * The grid of e2e/layout.spec.ts, for what only a browser can check. The page
  * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>,
+ * &frozen (two frozen rows), &flex (next to something else in a flex row),
  * &groups (column letters and a row of column groups above the names), &reorder (columns can be dragged),
  * &embed=shadow|iframe (see embed.ts).
  */
@@ -41,10 +42,11 @@ export function LayoutExample({ Grid }: { Grid: ElementType }) {
     if (!dialogRef.current?.open) dialogRef.current?.showModal();
   }, []);
   const grid = (
-    <Grid columns={params.has('groups') ? grouped : columns} cellReferences={params.has('groups')} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser columnReorder={params.has('reorder')} cellNotesEditable
+    <Grid columns={params.has('groups') ? grouped : columns} cellReferences={params.has('groups')} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser columnReorder={params.has('reorder')} cellNotesEditable frozenRows={params.has('frozen') ? 2 : undefined}
       virtualScroll={rowHeight ? { enabled: true, paginate: false, rowHeight } : undefined}
       onCellValueChanged={(e: ICellValueChangedEvent<Row>) => setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)))} />
   );
   const box = <div style={rowHeight ? { height: 420, display: 'flex', flexDirection: 'column' } : undefined}>{grid}</div>;
+  if (params.has('flex')) return <div style={{ display: 'flex' }}><nav style={{ width: 120 }}>Menu</nav><main style={{ flex: 1 }}>{grid}</main></div>;
   return params.has('dialog') ? <dialog ref={dialogRef} style={{ width: '90vw' }}>{box}</dialog> : box;
 }

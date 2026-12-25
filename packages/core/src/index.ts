@@ -266,8 +266,8 @@ export type {
 
 // Utils  -  debounce, dom
 export { debounce } from './utils';
-export { measureRange, buildCellIndex, cellIndexKey, CELL_INDEX_STRIDE, injectGlobalStyles } from './utils';
-export type { OverlayRect } from './utils';
+export { measureRange, buildCellIndex, cellIndexKey, CELL_INDEX_STRIDE } from './utils';
+export type { OverlayRect, RangeRect } from './utils';
 
 // Utils  -  sortHelpers
 export { computeNextSortState, computeNextSortModel, normalizeSortModel, sortModelKey } from './utils';

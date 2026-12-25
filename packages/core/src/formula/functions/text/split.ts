@@ -1,45 +1,55 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../../types';
 import { FormulaError } from '../../types';
-import { checkArraySize } from '../../arrays';
+import { asArray, checkArraySize } from '../../arrays';
 import { isLeftOut } from '../../references';
 import { toNumber, toText, evalArg, logicalValue } from '../../evaluator';
 
 interface Match { start: number; end: number }
 
-/** Non-overlapping delimiter matches, scanning left to right (or right to left). */
-function findMatches(text: string, delimiter: string, ignoreCase: boolean, fromEnd: boolean): Match[] {
-  const haystack = ignoreCase ? text.toLowerCase() : text;
-  const needle = ignoreCase ? delimiter.toLowerCase() : delimiter;
+/** Where any of the delimiters is, from left to right (or from right to left). Of two at the same place the longer one counts, and none overlap. */
+function findMatches(text: string, delimiters: readonly string[], ignoreCase: boolean, fromEnd: boolean): Match[] {
+  const lower = (value: string) => ignoreCase ? value.toLowerCase() : value;
+  const haystack = lower(text);
   const matches: Match[] = [];
-  if (fromEnd) {
-    let pos = haystack.length;
-    while (pos >= needle.length) {
-      const idx = haystack.lastIndexOf(needle, pos - needle.length);
-      if (idx < 0) break;
-      matches.push({ start: idx, end: idx + needle.length });
-      pos = idx;
+  let pos = fromEnd ? haystack.length : 0;
+  /** The next match of a delimiter from `pos` on. */
+  const find = (needle: string): Match | undefined => {
+    const start = !fromEnd ? haystack.indexOf(needle, pos) : pos < needle.length ? -1 : haystack.lastIndexOf(needle, pos - needle.length);
+    return start < 0 ? undefined : { start, end: start + needle.length };
+  };
+  let next = delimiters.filter(Boolean).map((delimiter) => ({ needle: lower(delimiter), match: find(lower(delimiter)) }));
+  for (;;) {
+    next = next.filter(({ match }) => match);
+    let first: Match | undefined;
+    for (const { match } of next) {
+      if (!match) continue;
+      const order = !first ? -1 : fromEnd ? first.end - match.end : match.start - first.start;
+      if (!first || order < 0 || (order === 0 && match.end - match.start > first.end - first.start)) first = match;
     }
-  } else {
-    let pos = 0;
-    while (pos <= haystack.length - needle.length) {
-      const idx = haystack.indexOf(needle, pos);
-      if (idx < 0) break;
-      matches.push({ start: idx, end: idx + needle.length });
-      pos = idx + needle.length;
-    }
+    if (!first) return matches;
+    matches.push(first);
+    pos = fromEnd ? first.start : first.end;
+    for (const each of next) if (each.match && (fromEnd ? each.match.end > pos : each.match.start < pos)) each.match = find(each.needle);
   }
-  return matches;
 }
 
-function split(text: string, delimiter: string, ignoreCase: boolean): string[] {
+function split(text: string, delimiters: readonly string[], ignoreCase: boolean): string[] {
   const parts: string[] = [];
   let last = 0;
-  for (const match of findMatches(text, delimiter, ignoreCase, false)) {
+  for (const match of findMatches(text, delimiters, ignoreCase, false)) {
     parts.push(text.slice(last, match.start));
     last = match.end;
   }
   parts.push(text.slice(last));
   return parts;
+}
+
+/** Delimiters come one by one, or as an array or range. */
+function delimitersOf(value: unknown): string[] {
+  return asArray(value).flat().map((each) => {
+    if (each instanceof FormulaError) throw each;
+    return toText(each);
+  });
 }
 
 /** Evaluates optional numeric argument `index`, or returns `fallback` when absent. */
@@ -67,7 +77,7 @@ function textAround(after: boolean): IFormulaFunction {
       const text = toText(rawText);
       const rawDelimiter = evalArg(evaluator, args[1], context);
       if (rawDelimiter instanceof FormulaError) return rawDelimiter;
-      const delimiter = toText(rawDelimiter);
+      const delimiters = delimitersOf(rawDelimiter);
       const instance = optionalNumber(args, 2, 1, context, evaluator);
       if (instance instanceof FormulaError) return instance;
       const matchMode = optionalNumber(args, 3, 0, context, evaluator);
@@ -80,11 +90,11 @@ function textAround(after: boolean): IFormulaFunction {
 
       const fromEnd = instance < 0;
       let matches: Match[];
-      if (delimiter === '') {
+      if (delimiters.includes('')) {
         // An empty delimiter matches immediately: at the start, or at the end for negative instances.
         matches = [fromEnd ? { start: text.length, end: text.length } : { start: 0, end: 0 }];
       } else {
-        matches = findMatches(text, delimiter, matchMode === 1, fromEnd);
+        matches = findMatches(text, delimiters, matchMode === 1, fromEnd);
         if (matchEnd === 1) matches.push(fromEnd ? { start: 0, end: 0 } : { start: text.length, end: text.length });
       }
       const match = matches[Math.abs(instance) - 1];
@@ -116,20 +126,20 @@ export function registerTextSplitFunctions(registry: Map<string, IFormulaFunctio
         values.push(value);
       }
       const text = toText(values[0]);
-      const colDelimiter = toText(values[1]);
-      const rowDelimiter = values.length > 2 ? toText(values[2]) : '';
+      const colDelimiters = delimitersOf(values[1]).filter(Boolean);
+      const rowDelimiters = values.length > 2 ? delimitersOf(values[2]).filter(Boolean) : [];
       const ignoreEmpty = values[3] !== undefined ? logicalValue(values[3]) : false;
       if (ignoreEmpty instanceof FormulaError) return ignoreEmpty;
       const rawMode = values[4] !== undefined ? toNumber(values[4]) : 0;
       if (rawMode instanceof FormulaError) return rawMode;
       const matchMode = Math.trunc(rawMode);
       if (matchMode !== 0 && matchMode !== 1) return new FormulaError('#VALUE!', 'match_mode must be 0 or 1');
-      if (colDelimiter === '' && rowDelimiter === '') return new FormulaError('#VALUE!', 'TEXTSPLIT needs a delimiter');
+      if (!colDelimiters.length && !rowDelimiters.length) return new FormulaError('#VALUE!', 'TEXTSPLIT needs a delimiter');
       const ignoreCase = matchMode === 1;
 
       const keep = (part: string) => !ignoreEmpty || part !== '';
-      const rows = rowDelimiter === '' ? [text] : split(text, rowDelimiter, ignoreCase).filter(keep);
-      const cells = rows.map(row => colDelimiter === '' ? [row] : split(row, colDelimiter, ignoreCase).filter(keep));
+      const rows = !rowDelimiters.length ? [text] : split(text, rowDelimiters, ignoreCase).filter(keep);
+      const cells = rows.map(row => !colDelimiters.length ? [row] : split(row, colDelimiters, ignoreCase).filter(keep));
       const width = Math.max(0, ...cells.map(row => row.length));
       if (!cells.length || width === 0) return new FormulaError('#CALC!', 'Empty array');
       checkArraySize(cells.length, width, context);

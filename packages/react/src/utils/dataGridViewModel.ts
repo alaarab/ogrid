@@ -105,7 +105,7 @@ export interface CellInteractionHandlers {
   setEditingCell: (cell: { rowId: RowId; columnId: string } | null) => void;
   handleCellContextMenu: (e: React.MouseEvent) => void;
   /** Long-press start for touch context menu. */
-  handleLongPressStart?: (e: React.PointerEvent) => void;
+  handleLongPressStart?: (e: React.PointerEvent, onOpen?: () => void) => void;
   /** Long-press cancel. */
   handleLongPressEnd?: () => void;
 }

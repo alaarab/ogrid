@@ -178,7 +178,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
           {rowIdx === headerRows.length - 1 && hasRowNumbersCol && (() => {
             const rowNumWidth = columnSizingOverrides?.[ROW_NUMBER_COLUMN_ID]?.widthPx ?? ROW_NUMBER_COLUMN_WIDTH;
             return (
-              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" style={{ ...stickyPos, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
+              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" aria-label="Row number" style={{ ...stickyPos, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
                 <div className={styles.rowNumberHeaderCellInner}>
                   #
                 </div>
@@ -244,7 +244,8 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
                 className={columnMeta.hdrClasses[col.columnId] || undefined}
                 style={{
                   ...columnMeta.hdrStyles[col.columnId],
-                  ...(columnReorder ? { cursor: isReorderDragging ? 'grabbing' : 'grab' } : undefined),
+                  // A finger moves the column sideways, and doesn't scroll the grid then.
+                  ...(columnReorder ? { cursor: isReorderDragging ? 'grabbing' : 'grab', touchAction: 'pan-y' } : undefined),
                 }}
                 // Otherwise the name also reads out the filter, menu and resize buttons.
                 aria-label={col.name || undefined}
