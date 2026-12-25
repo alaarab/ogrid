@@ -209,7 +209,7 @@ export function useOGrid<T>(
   useRowIdValidation(displayItems, getRowId);
 
   const selection = useOGridRowSelection({
-    sourceGeneration, controlledSelectedRows: selectedRows,
+    sourceGeneration, activeSheet: props.activeSheet, controlledSelectedRows: selectedRows,
     onSelectionChange: props.onSelectionChange,
     getRowId,
     knownItems: resolveSelectionKnownItems(isServerSide, windowed?.loadedRows, displayItems, displayData),
@@ -311,7 +311,7 @@ export function useOGrid<T>(
     };
   }, [hiddenRowSet, props.formulas, sheetItems, getRowId, isSheetRowFiltered]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
-    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
+    useOGridFormulas({ ...props, sourceGeneration, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
   const formulaRowById = props.formulas ? sheetRowById : null;
   const formulaColById = useMemo(() => new Map(columns.map(({ columnId }, col) => [columnId, col])), [columns]);
   // By id: the next render sorts with it first, and can have other columns by then.

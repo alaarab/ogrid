@@ -1,10 +1,11 @@
-import { useState, useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useState, useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { useLatestRef } from './useLatestRef';
 import { keepKnownIds } from './ogridDerivations';
 import type { RowId, IRowSelectionChangeEvent } from '../types';
 
 export interface UseOGridRowSelectionParams<T> {
   sourceGeneration?: number;
+  activeSheet?: string;
   /** Controlled selected rows (the `selectedRows` prop), if provided. */
   controlledSelectedRows?: Set<RowId>;
   onSelectionChange?: (event: IRowSelectionChangeEvent<T>) => void;
@@ -67,12 +68,12 @@ export function useOGridRowSelection<T>(
 
   // Items of the last emitted selection, so a server-side row selected on a
   // page that is no longer loaded still appears in later events.
-  const lastSelectedItemsRef = useRef<Map<RowId, T>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another backend or sheet can reuse the ids for other records
+  const lastSelectedItemsRef = useMemo(() => ({ current: new Map<RowId, T>() }), [params.sourceGeneration, params.activeSheet]);
   const [source, setSource] = useState(params.sourceGeneration);
   if (source !== params.sourceGeneration) {
     setSource(params.sourceGeneration);
     setInternalSelectedRows(new Set());
-    lastSelectedItemsRef.current = new Map();
   }
 
   const resolveItems = useCallback(
@@ -97,7 +98,7 @@ export function useOGridRowSelection<T>(
       lastSelectedItemsRef.current = found;
       return Array.from(found.values());
     },
-    [getRowIdRef, knownItemsRef, hasAllItemsRef]
+    [getRowIdRef, knownItemsRef, hasAllItemsRef, lastSelectedItemsRef]
   );
 
   const isControlled = controlledSelectedRows !== undefined;

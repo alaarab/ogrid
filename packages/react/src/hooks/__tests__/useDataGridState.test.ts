@@ -68,6 +68,30 @@ describe('useDataGridState', () => {
     expect(onCellValueChanged.mock.calls.map(([e]) => [e.rowIndex, e.newValue])).toEqual([[1, 'Alice'], [0, '']]);
   });
 
+  it('cancels an editor and pending validation warning on backend replacement', () => {
+    const wrapperRef = { current: document.createElement('div') };
+    const apply = jest.fn();
+    const { result, rerender } = renderHook((sourceGeneration: number) => useDataGridState<Row>({
+      wrapperRef, props: {
+        ...defaultProps, sourceGeneration,
+        dataValidations: [{ type: 'list', columnIds: ['name'], values: ['Alice'], errorAlert: { style: 'warning' } }],
+      },
+    }), { initialProps: 0 });
+    act(() => {
+      result.current.editing.setEditingCell({ rowId: '1', columnId: 'name' });
+      result.current.validation.guard({
+        item: defaultProps.items[0]!, columnId: 'name', rowIndex: 0, oldValue: 'Alice', newValue: 'Other',
+      }, apply);
+    });
+    const old = result.current.validation;
+    expect(old.alert?.style).toBe('warning');
+    rerender(1);
+    expect(result.current.editing.editingCell).toBeNull();
+    expect(result.current.validation.alert).toBeNull();
+    act(() => old.respond(true));
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('returns all expected state and handlers', () => {
     const wrapperRef = { current: document.createElement('div') };
     const { result } = renderHook(

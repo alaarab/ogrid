@@ -74,6 +74,8 @@ export interface UseFormulaEngineParams<T> {
   isCellMerged?: (col: number, row: number) => boolean;
   /** The sheet the items are of. Each one has formulas of its own. */
   activeSheet?: string;
+  /** Switching backends discards the formulas typed over the previous one's rows. */
+  sourceGeneration?: number;
   /** Rows of the sheet above the data, which are holes in `items`. The last one has the column names. */
   rowsAbove?: number;
 }
@@ -338,6 +340,11 @@ export function useFormulaEngine<T>(
 
   // One engine for each sheet that was shown, made when it is needed.
   const enginesRef = useRef(new Map<string, SheetEngine>());
+  const sourceRef = useRef(params.sourceGeneration);
+  if (sourceRef.current !== params.sourceGeneration) {
+    sourceRef.current = params.sourceGeneration;
+    enginesRef.current.clear();
+  }
   const currentRef = useRef<SheetEngine | null>(null);
   const engineRef = useRef<GridFormulaEngine | null>(null);
   if (!formulas) {

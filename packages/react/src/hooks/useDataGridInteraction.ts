@@ -530,7 +530,7 @@ export function useDataGridInteraction<T>(
     setFormula: viewFormulas?.setFormula,
     getFormulaValue: viewFormulas?.getFormulaValue,
     formulaRow: formulaRowForClipboard,
-    sheetKey: JSON.stringify([params.sourceGeneration, params.sheetKey]),
+    sheetKey: params.sheetKey,
     formulaNames,
     isCoveredCell: isCoveredMergeCell,
   });

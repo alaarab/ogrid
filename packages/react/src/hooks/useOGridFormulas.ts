@@ -146,7 +146,7 @@ export function useOGridFormulas<T>(
     IOGridProps<T>,
     'formulas' | 'initialFormulas' | 'onFormulaRecalc' | 'formulaFunctions' | 'namedRanges' | 'formulaLimits' | 'sheets' | 'onUndo' | 'mergedCells' | 'getRowId' | 'formulaDataAccessor'
     | 'formulaEngine' | 'onError' | 'onCellsMoved' | 'onCellsCopied' | 'onPasteOverflow' | 'activeSheet' | 'sheetName' | 'sheetDefs'
-  >,
+  > & { sourceGeneration?: number },
   sheetItems: T[],
   columns: IColumnDef<T>[],
   formulaRowMap: IFormulaRowMap | undefined,
@@ -191,6 +191,7 @@ export function useOGridFormulas<T>(
     isCellMerged,
     formulaDataAccessor: props.formulaDataAccessor,
     activeSheet: props.activeSheet,
+    sourceGeneration: props.sourceGeneration,
     rowsAbove,
   });
   const formulaVersion = host?.version ?? ownVersion + (ownEngine.revision ?? 0);
@@ -212,7 +213,9 @@ export function useOGridFormulas<T>(
   const sheetName = props.sheetName ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
   const activeCell = useOGridActiveCell();
   const { formulaBarState, formulaCellWriterRef, formulaBarEl } = useOGridFormulaBar(
-    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName, props,
+    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName,
+    // The bar lives outside the table. Its pending edit must follow the backend too.
+    { getRowId, activeSheet: JSON.stringify([props.sourceGeneration, props.activeSheet]) },
   );
 
   const dgFormulaProps = useMemo(() => ({

@@ -47,7 +47,7 @@ interface ValidationBatch<T> {
 
 /** Central mutation gate. Rejected values never enter the undo stack or formula engine. */
 export function useDataValidation<T>(params: {
-  sheetKey?: string;
+  editKey?: string;
   rules: IDataValidationRule<T>[] | undefined;
   context: IDataValidationContext<T>;
   sheetRow: (item: T, displayRow: number) => number;
@@ -58,14 +58,14 @@ export function useDataValidation<T>(params: {
   const [notice, setNotice] = useState<Notice<T> | null>(null);
   const queue = useRef<Notice<T>[]>([]);
   const batch = useRef<ValidationBatch<T> | null>(null);
-  // A pending warning belongs to the sheet that proposed the edits. Discard
+  // A pending warning belongs to the sheet and backend that proposed the edits. Discard
   // the whole proposal, including any source erasures waiting for approval.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a sheet switch invalidates the queue
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a switch invalidates the queue
   useLayoutEffect(() => {
     queue.current = [];
     batch.current = null;
-    setAlert(null);
-  }, [params.sheetKey]);
+    setNotice(null);
+  }, [params.editKey]);
   const checkRef = useRef<(operation: ValidationBatch<T>) => void>(() => {});
   const finish = useCallback((operation: ValidationBatch<T>) => {
     if (!operation.closed || operation.pending) return;
@@ -181,10 +181,12 @@ export function useDataValidation<T>(params: {
     apply(); return true;
   }, [latest, decide]);
   const respond = useCallback((accept: boolean) => {
+    // A late click from a dismissed dialog must not answer a newer warning.
+    if (!notice || queue.current[0] !== notice) return;
     const pending = queue.current.shift();
     pending?.respond?.(accept);
     setNotice(queue.current[0] ?? null);
-  }, []);
+  }, [notice]);
   const cancelWarnings = useCallback(() => {
     const operation = queue.current[0]?.operation;
     if (!operation) return;
