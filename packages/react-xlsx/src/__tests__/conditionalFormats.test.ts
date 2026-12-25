@@ -118,10 +118,11 @@ describe('conditionalFormatsOf', () => {
     ws.addConditionalFormatting({ ref: 'A2:A4 C3:C4', rules: [{ type: 'expression', formulae: ['A2>5'], style: RED, priority: 1 } as unknown as ConditionalFormattingRule] });
     const loaded = (await reload(wb)).getWorksheet('Data') as Worksheet;
     const rules = conditionalFormatsOf(loaded, { firstRowNumber: 2, columnCount: 3, rowCount: 3 });
-    expect(rules.map((rule) => [rule.columnIds, rule.rows, (rule as { formula?: string }).formula])).toEqual([
-      [['A'], { start: 1, end: 3 }, '=A2>5'],
-      [['C'], { start: 2, end: 3 }, '=C3>5'],
-    ]);
+    expect(rules).toMatchObject([{ columnIds: ['A'], rows: { start: 1, end: 3 }, moreRanges: [{ columnIds: ['C'], rows: { start: 2, end: 3 } }], formula: '=A2>5' }]);
+    // The upper left cell counts, also when its range isn't the first, or not in the grid.
+    ws.addConditionalFormatting({ ref: 'C2:C4 A1:A1', rules: [{ type: 'expression', formulae: ['A1>5'], style: RED, priority: 2 } as unknown as ConditionalFormattingRule] });
+    const [, moved] = conditionalFormatsOf(ws, { firstRowNumber: 2, columnCount: 3, rowCount: 3 });
+    expect(moved).toMatchObject({ columnIds: ['C'], formula: '=C2>5' });
   });
 });
 
@@ -135,4 +136,11 @@ test('ends without a number, and numbers where none is needed', () => {
   add({ type: 'colorScale', priority: 4, cfvo: [{ type: 'formula', value: 'A1' }, { type: 'max' }], color: [{ argb: 'FFF8696B' }, { argb: 'FF63BE7B' }] });
   const rules = conditionalFormatsOf(ws, { firstRowNumber: 2, columnCount: 1, rowCount: 3 });
   expect(rules).toMatchObject([{ type: 'iconSet', thresholds: [33, 67] }, { type: 'iconSet', thresholds: [0, 50] }, { type: 'colorScale' }]);
+});
+
+test('averages with standard deviations, and with those equal to them', () => {
+  const ws = new Workbook().addWorksheet('S');
+  ws.addRows([['A'], [1], [2]]);
+  for (const more of [{ stdDev: 1 }, { equalAverage: true }]) ws.addConditionalFormatting({ ref: 'A2:A3', rules: [{ type: 'aboveAverage', priority: 1, style: RED, ...more } as unknown as ConditionalFormattingRule] });
+  expect(conditionalFormatsOf(ws, { firstRowNumber: 2, columnCount: 1, rowCount: 2 })).toMatchObject([{ type: 'average', stdDev: 1 }, { type: 'average', orEqual: true }]);
 });

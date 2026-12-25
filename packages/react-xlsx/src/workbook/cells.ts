@@ -314,14 +314,19 @@ export class Row {
     const existing = this.cells[col - 1];
     if (existing) return existing;
     const cell = new Cell(this, col);
-    const { content, workbook } = this.worksheet;
-    const columnStyle = content.columns.at(col)?.styleId ?? 0;
-    cell.styleId = this.styleId && columnStyle && this.styleId !== columnStyle
-      ? workbook.styles.add({ ...workbook.styles.get(columnStyle), ...workbook.styles.get(this.styleId) })
-      : this.styleId || columnStyle;
+    const { content } = this.worksheet;
+    cell.styleId = this.styleIdAt(col);
     this.cells[col - 1] = cell;
     if (col > content.width) content.width = col;
     return cell;
+  }
+  /** @internal The look of a cell, or the one it would get from the row and the column. */
+  styleIdAt(col: number): number {
+    const cell = this.cells[col - 1];
+    if (cell) return cell.styleId;
+    const { content, workbook: { styles } } = this.worksheet;
+    const columnStyle = content.columns.at(col)?.styleId ?? 0;
+    return this.styleId && columnStyle && this.styleId !== columnStyle ? styles.add({ ...styles.get(columnStyle), ...styles.get(this.styleId) }) : this.styleId || columnStyle;
   }
   /** The cell if the row has one; never creates it. */
   findCell(column: number | string): Cell | undefined {

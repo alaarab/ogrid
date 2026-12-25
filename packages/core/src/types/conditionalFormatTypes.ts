@@ -78,6 +78,8 @@ export interface IConditionalFormatRuleBase<T = unknown> {
    * Serializable alternative to `rowFilter`. Statistics only count these rows.
    */
   rows?: { start?: number; end?: number };
+  /** Further cells the rule applies to, as one with the others: a "top 10" is the top 10 of them all. */
+  moreRanges?: ReadonlyArray<{ columnIds: readonly string[]; rows?: { start?: number; end?: number } }>;
   /** Further restrict the rule to rows for which this returns true. Not serializable. */
   rowFilter?: (item: T, sheetRow: number) => boolean;
   /** Lower runs first. Rules without one keep their array order after those with one. */

@@ -248,3 +248,18 @@ describe('conditional format CSS', () => {
     expect(conditionalFormatTextStyle({ style: { background: 'x' } })).toBeUndefined();
   });
 });
+
+describe('a rule for several ranges', () => {
+  const items: Row[] = [1, 2, 3, 5, 100].map((v, id) => ({ id, v, w: id === 0 ? 100 : -id }));
+  const hits = (rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>) => {
+    const format = createConditionalFormatter([{ columnIds: ['v'], rows: { start: 0, end: 2 }, moreRanges: [{ columnIds: ['v'], rows: { start: 2, end: 4 } }, { columnIds: ['w'], rows: { start: 0, end: 1 } }], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS });
+    return items.flatMap((item) => ['v', 'w'].filter((id) => format?.getCellFormat(item, id)?.style.background === '#ff0').map((id) => `${id}${item.id}`));
+  };
+  it('sees them as one', () => {
+    expect(hits({ type: 'topBottom', direction: 'top', rank: 3, style: HIT })).toEqual(['w0', 'v3', 'v4']);
+    expect(hits({ type: 'duplicateValues', style: HIT })).toEqual(['w0', 'v4']);
+    // The 3 is in two of the ranges, but there once.
+    expect(hits({ type: 'duplicateValues', unique: true, style: HIT })).toEqual(['v0', 'v1', 'w1', 'v2', 'v3']);
+    expect(hits({ type: 'cellValue', operator: 'lessThan', value: 0, style: HIT })).toEqual(['w1']);
+  });
+});

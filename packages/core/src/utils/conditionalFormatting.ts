@@ -237,8 +237,11 @@ interface RuleStats {
   counts: Map<string, number>;
 }
 
+interface RuleRange { columnIds: ReadonlySet<string>; start: number; end: number; isWhole: boolean }
+
 interface RuleState<T> {
   rule: IConditionalFormatRule<T>;
+  ranges: RuleRange[];
   anchorCol: number;
   anchorRow: number;
   stats?: RuleStats;
@@ -305,8 +308,9 @@ export function createConditionalFormatter<T>(
   const ordered = rules.map((rule, index) => ({ rule, index })).sort(compareRulePriority);
   for (const { rule } of ordered) {
     const anchorCol = rule.columnIds.reduce((m, id) => Math.min(m, colIndex.get(id) ?? Number.POSITIVE_INFINITY), Number.POSITIVE_INFINITY);
-    const state: RuleState<T> = { rule, anchorCol: Number.isFinite(anchorCol) ? anchorCol : 0, anchorRow: rule.rows?.start ?? 0 };
-    for (const id of new Set(rule.columnIds)) {
+    const ranges = [rule, ...(rule.moreRanges ?? [])].map(({ columnIds, rows }) => ({ columnIds: new Set(columnIds), start: Math.max(0, rows?.start ?? 0), end: rows?.end ?? Number.POSITIVE_INFINITY, isWhole: !rows }));
+    const state: RuleState<T> = { rule, ranges, anchorCol: Number.isFinite(anchorCol) ? anchorCol : 0, anchorRow: rule.rows?.start ?? 0 };
+    for (const id of new Set(ranges.flatMap(({ columnIds }) => [...columnIds]))) {
       if (!colIndex.has(id)) continue;
       let list = byColumn.get(id);
       if (!list) { list = []; byColumn.set(id, list); }
@@ -328,37 +332,34 @@ export function createConditionalFormatter<T>(
     return rowOf.get(item) ?? -1;
   };
 
-  const rowApplies = (rule: IConditionalFormatRule<T>, item: T, row: number): boolean => {
-    if (rule.rows) {
-      if (row < 0) return false;
-      if (rule.rows.start != null && row < rule.rows.start) return false;
-      if (rule.rows.end != null && row > rule.rows.end) return false;
-    }
-    return !rule.rowFilter || rule.rowFilter(item, row);
-  };
+  const isIn = ({ columnIds, start, end, isWhole }: RuleRange, row: number, columnId: string) => columnIds.has(columnId) && (isWhole || (row >= start && row <= end));
+  const cellApplies = ({ rule, ranges }: RuleState<T>, item: T, row: number, columnId: string): boolean =>
+    ranges.some((range) => isIn(range, row, columnId)) && (!rule.rowFilter || rule.rowFilter(item, row));
 
   const statsOf = (state: RuleState<T>): RuleStats => {
     if (state.stats) return state.stats;
     const { rule } = state;
     const numbers: number[] = [];
     const counts = new Map<string, number>();
-    const cols = rule.columnIds.map((id) => colIndex.get(id)).filter((i): i is number => i !== undefined);
     const wantsCounts = rule.type === 'duplicateValues';
-    const start = Math.max(0, rule.rows?.start ?? 0);
-    const end = Math.min(items.length - 1, rule.rows?.end ?? items.length - 1);
-    for (let r = start; r <= end; r++) {
-      const item = items[r];
-      // Server-side sheets hold only the current page; earlier rows are holes.
-      if (item === undefined) continue;
-      if (rule.rowFilter && !rule.rowFilter(item, r)) continue;
-      for (const c of cols) {
-        const v = readValue(item, columns[c] as IColumnDef<T>, r, c);
-        if (wantsCounts) {
-          const key = duplicateKey(v);
-          if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
-        } else {
-          const n = toNumber(v);
-          if (n !== undefined) numbers.push(n);
+    for (const [at, { columnIds, start, end }] of state.ranges.entries()) {
+      const before = state.ranges.slice(0, at);
+      for (let r = start; r <= Math.min(end, items.length - 1); r++) {
+        const item = items[r];
+        // Server-side sheets hold only the current page; earlier rows are holes.
+        if (item === undefined || (rule.rowFilter && !rule.rowFilter(item, r))) continue;
+        for (const id of columnIds) {
+          const c = colIndex.get(id);
+          // A cell in two of the ranges counts once.
+          if (c === undefined || before.some((range) => isIn(range, r, id))) continue;
+          const v = readValue(item, columns[c] as IColumnDef<T>, r, c);
+          if (wantsCounts) {
+            const key = duplicateKey(v);
+            if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+          } else {
+            const n = toNumber(v);
+            if (n !== undefined) numbers.push(n);
+          }
         }
       }
     }
@@ -557,7 +558,7 @@ export function createConditionalFormatter<T>(
     let hasValue = false;
     let result: ICellConditionalFormat | undefined;
     for (const state of list) {
-      if (!rowApplies(state.rule, item, row)) continue;
+      if (!cellApplies(state, item, row, columnId)) continue;
       if (!hasValue) { value = readValue(item, columns[col] as IColumnDef<T>, row, col); hasValue = true; }
       const hit = evaluate(state, value, item, row, col);
       if (!hit) continue;

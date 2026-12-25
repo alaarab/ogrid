@@ -46,13 +46,17 @@ export function colorToCss(color: ColorValue | undefined, palette: ThemePalette 
   return hex && color.tint ? applyTint(hex, color.tint) : hex;
 }
 
+/** Excel changes how light a color is, and keeps its hue and saturation. */
 function applyTint(hex: string, tint: number): string {
-  const channel = (i: number) => {
-    const c = Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-    const v = tint < 0 ? c * (1 + tint) : c + (255 - c) * tint;
-    return Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
-  };
-  return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
+  const [most, least] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const [spread, before] = [most - least, (most + least) / 2];
+  const saturation = spread === 0 ? 0 : spread / (1 - Math.abs(2 * before - 1));
+  const lightness = Math.max(0, Math.min(1, tint < 0 ? before * (1 + tint) : before + (1 - before) * tint));
+  const chroma = saturation * (1 - Math.abs(2 * lightness - 1));
+  // Each channel keeps its place between the darkest and the brightest.
+  const channel = (value: number) => lightness - chroma / 2 + (spread === 0 ? 0 : ((value - least) / spread) * chroma);
+  return `#${[r, g, b].map((value) => Math.round(Math.max(0, Math.min(1, channel(value))) * 255).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 }
 
 /** Converts a CSS hex color from a color input to Excel's argb. */

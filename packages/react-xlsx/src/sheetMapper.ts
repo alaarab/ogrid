@@ -219,14 +219,17 @@ function usedExtent({ content }: Worksheet): { rowCount: number; columnCount: nu
     if (last > columnCount) columnCount = last;
     if (number > rowCount && (last > 0 && hasValue(cells[last - 1]?.stored) || cells.some((cell) => hasValue(cell?.stored)))) rowCount = number;
   }
-  // A value in a merged block takes all of it.
+  // A value in a merged block takes all of it, unless that is far more than the sheet has.
+  const room = { rowCount: rowCount + BLOCK_ROOM, columnCount: columnCount + BLOCK_ROOM };
   for (const { top, left, bottom, right } of content.merges.list) {
     if (!hasValue(content.rows.get(top)?.cells[left - 1]?.stored)) continue;
-    if (bottom > rowCount) rowCount = bottom;
-    if (right > columnCount) columnCount = right;
+    rowCount = Math.max(rowCount, Math.min(bottom, room.rowCount));
+    columnCount = Math.max(columnCount, Math.min(right, room.columnCount));
   }
   return { rowCount, columnCount };
 }
+/** Rows or columns that a merged block can add to a sheet. Files have been seen with one over all of a sheet. */
+const BLOCK_ROOM = 200;
 const hasValue = (stored: Stored | undefined) => stored !== null && stored !== undefined;
 
 type ColumnType = 'text' | 'numeric' | 'date' | 'boolean';

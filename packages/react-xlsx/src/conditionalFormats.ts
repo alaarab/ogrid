@@ -110,48 +110,39 @@ function literalOf(f: string | number | undefined): number | string | null {
   return m ? (m[1] as string).replace(/""/g, '"') : null;
 }
 
-/**
- * Excel conditional formats of `sheet` as OGrid rules, in Excel's priority
- * order. Multi-range rules ("A2:A9 C2:C9") become one OGrid rule per range.
- */
+/** Excel conditional formats of `sheet` as OGrid rules, in Excel's priority order. */
 export function conditionalFormatsOf(
   sheet: Worksheet | undefined,
-  layout: ConditionalFormatLayout,
+  { firstRowNumber, columnCount, rowCount }: ConditionalFormatLayout,
   palette: ThemePalette = DEFAULT_THEME_PALETTE,
 ): IConditionalFormatRule<SheetRow>[] {
-  if (!sheet || layout.columnCount === 0) return [];
-  const { firstRowNumber } = layout;
+  if (!sheet || columnCount === 0) return [];
   const date1904 = sheet.workbook.properties.date1904 === true;
   const out: IConditionalFormatRule<SheetRow>[] = [];
 
   for (const cf of sheet.conditionalFormattings) {
     const boxes = parseRanges(cf.ref);
-    const [first] = boxes;
-    for (const box of boxes) {
-      if (!first) continue;
-      // Grid rows / columns the range covers.
-      const right = Math.min(box.right, layout.columnCount);
-      const start = Math.max(firstRowNumber, box.top) - 1;
-      const end = Math.min(firstRowNumber + layout.rowCount - 1, box.bottom) - 1;
-      if (box.left > right || end < start) continue;
-      const columnIds: string[] = [];
-      for (let c = box.left; c <= right; c++) columnIds.push(indexToColumnLetter(c - 1));
-      const target = { columnIds, rows: { start, end } };
+    // What the grid shows of each range.
+    const shown = boxes.map(({ top, left, bottom, right }) => ({ top: Math.max(firstRowNumber, top), left, bottom: Math.min(firstRowNumber + rowCount - 1, bottom), right: Math.min(right, columnCount) }))
+      .filter(({ top, left, bottom, right }) => top <= bottom && left <= right);
+    const [first] = shown;
+    if (!first) continue;
+    const [target, ...moreRanges] = shown.map(({ top, left, bottom, right }) => ({ columnIds: Array.from({ length: right - left + 1 }, (_, i) => indexToColumnLetter(left - 1 + i)), rows: { start: top - 1, end: bottom - 1 } }));
+    // Formulas are written for the upper left cell. Move them to the first one the rule has in the grid.
+    const base = boxes.reduce((least, box) => box.left < least.left || (box.left === least.left && box.top < least.top) ? box : least);
+    const toGrid = (formula: string) => adjustFormulaReferences(normalizeFormula(formula), first.left - base.left, first.top - base.top);
+    const anchor = `${indexToColumnLetter(base.left - 1)}${base.top}`;
 
-      // Rule formulas are written for the top-left cell of the first range. Move them to this range and the first row the grid has of it.
-      const toGrid = (formula: string) => adjustFormulaReferences(normalizeFormula(formula), box.left - first.left, start + 1 - first.top);
-      const anchor = `${indexToColumnLetter(first.left - 1)}${first.top}`;
-
-      for (const raw of cf.rules) {
-        const rule = mapRule(raw, anchor, toGrid, palette, date1904);
-        if (!rule) continue;
-        out.push({
-          ...target,
-          ...rule,
-          ...(raw.priority != null ? { priority: raw.priority } : {}),
-          ...(raw.stopIfTrue ? { stopIfTrue: true } : {}),
-        } as IConditionalFormatRule<SheetRow>);
-      }
+    for (const raw of cf.rules) {
+      const rule = mapRule(raw, anchor, toGrid, palette, date1904);
+      if (!rule) continue;
+      out.push({
+        ...target,
+        ...(moreRanges.length ? { moreRanges } : {}),
+        ...rule,
+        ...(raw.priority != null ? { priority: raw.priority } : {}),
+        ...(raw.stopIfTrue ? { stopIfTrue: true } : {}),
+      } as IConditionalFormatRule<SheetRow>);
     }
   }
   return out;
@@ -206,7 +197,7 @@ function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formul
     case 'top10':
       return { type: 'topBottom', direction: raw.bottom ? 'bottom' : 'top', rank: raw.rank ?? 10, percent: !!raw.percent, style: style() };
     case 'aboveAverage':
-      return { type: 'average', direction: raw.aboveAverage === false ? 'below' : 'above', style: style() };
+      return { type: 'average', direction: raw.aboveAverage === false ? 'below' : 'above', ...(raw.stdDev ? { stdDev: raw.stdDev } : {}), ...(raw.equalAverage ? { orEqual: true } : {}), style: style() };
     case 'expression': {
       const f = raw.formulae?.[0];
       return f == null ? null : { type: 'formula', formula: toGrid(String(f)), style: style() };

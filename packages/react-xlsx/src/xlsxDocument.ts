@@ -340,20 +340,16 @@ export class XlsxWorkbookDocument {
     if (!state || !selection.rowIds.length || !selection.columnIds.length) return;
     let resolved = edit as StyleEdit;
     if ((edit.kind === 'bold' || edit.kind === 'italic' || edit.kind === 'underline' || edit.kind === 'strike') && edit.value === undefined) {
-      const first = state.styles.get(cellKey(selection.rowIds[0] as RowId, selection.columnIds[0] as string));
+      const first = state.styleAt(selection.rowIds[0] as RowId, selection.columnIds[0] as string);
       resolved = { kind: edit.kind, value: !styleHas(first, edit.kind) };
     }
-    const ops: Op[] = [];
-    for (const rowId of selection.rowIds) {
-      for (const columnId of selection.columnIds) {
-        const key = cellKey(rowId, columnId);
-        const before = state.styles.get(key);
-        const after = applyStyleEdit(before, resolved);
-        if (before === after) continue;
-        ops.push({ t: 'style', key, before, after });
-      }
-    }
-    this.commit(state, ops);
+    this.commit(state, selection.rowIds.flatMap((rowId) => selection.columnIds.flatMap((columnId) => this.restyle(state, rowId, columnId, (style) => applyStyleEdit(style, resolved)))));
+  }
+  private restyle(state: SheetState, rowId: RowId, columnId: string, edit: (style: XlsxCellStyle | undefined) => XlsxCellStyle | undefined): Op[] {
+    const key = cellKey(rowId, columnId);
+    const before = state.styles.get(key);
+    const after = state.ownStyle(rowId, columnId, edit(state.styleAt(rowId, columnId)));
+    return before === after ? [] : [{ t: 'style', key, before, after }];
   }
 
   /**
@@ -366,12 +362,8 @@ export class XlsxWorkbookDocument {
     if (!state) return;
     const rows = rowIds.filter((id) => state.rowIndexOf(id) >= 0);
     const columns = columnIds.filter((id) => state.columnIndex.has(id));
-    const ops = rows.flatMap((rowId, r) => columns.flatMap((columnId, c): Op[] => {
-      const before = state.styleAt(rowId, columnId);
-      const after = applyBorderSides(before, borderSidesForCell(opts, { top: r === 0, bottom: r === rows.length - 1, left: c === 0, right: c === columns.length - 1 }));
-      return before === after ? [] : [{ t: 'style', key: cellKey(rowId, columnId), before, after }];
-    }));
-    this.commit(state, ops);
+    this.commit(state, rows.flatMap((rowId, r) => columns.flatMap((columnId, c) => this.restyle(state, rowId, columnId, (style) =>
+      applyBorderSides(style, borderSidesForCell(opts, { top: r === 0, bottom: r === rows.length - 1, left: c === 0, right: c === columns.length - 1 }))))));
   }
 
   /**

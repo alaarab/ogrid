@@ -20,6 +20,9 @@ import type { Workbook } from './workbook';
 import { kids, type XmlElement } from './xml';
 
 type RangeArguments = [RangeInput] | [string, string] | [number, number, number, number];
+/** Most cells that merging makes, where there were none. */
+const STYLED_BLOCK = 100_000;
+
 export type RowInput = readonly CellInput[] | { readonly [key: string]: CellInput };
 /** Where a new row takes its look from. */
 export type RowStyleSource = 'none' | 'above' | 'below';
@@ -378,11 +381,16 @@ export class Worksheet {
     if (area.top === area.bottom && area.left === area.right) return;
     if (merges.crosses(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
     const master = this.getCell(area.top, area.left);
-    for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) {
-      const cell = master.styleId ? this.getCell(r, c) : this.findCell(r, c);
-      if (!cell || cell === master) continue;
-      cell.value = null;
-      cell.styleId = master.styleId;
+    // Borders are drawn from the cells of the block, so each has the look. A block can also be a whole sheet, with billions of them.
+    if (master.styleId && (area.bottom - area.top + 1) * (area.right - area.left + 1) <= STYLED_BLOCK) {
+      for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) this.getCell(r, c);
+    }
+    for (const { cells } of this.content.rows.within(area.top, area.bottom)) {
+      for (const cell of cells.slice(area.left - 1, area.right)) {
+        if (!cell || cell === master) continue;
+        cell.value = null;
+        cell.styleId = master.styleId;
+      }
     }
     merges.add(area);
   }

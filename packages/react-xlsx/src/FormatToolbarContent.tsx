@@ -7,7 +7,6 @@ import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyn
 import { colorToCss, cssToArgb, styleHas, NUMBER_FORMAT_PRESETS, themePaletteOf, COMMON_FONTS, type BorderLineStyle, type BorderOptions, type BorderScope, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { FORMAT_TOOLBAR_CSS } from './formatToolbarStyles';
 import type { XlsxSelection } from './gridAdapter';
-import { cellKey } from './sheetMapper';
 import type { XlsxWorkbookDocument } from './xlsxDocument';
 
 export interface FormatToolbarProps {
@@ -129,7 +128,7 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
   const selection = () => getSelection() ?? captured.current;
   const noSelection = !current;
   const activeStyle: XlsxCellStyle | undefined = current
-    ? doc.sheet(sheetName)?.styles.get(cellKey(current.rowIds[0] as string | number, current.columnIds[0] as string))
+    ? doc.sheet(sheetName)?.styleAt(current.rowIds[0] as string | number, current.columnIds[0] as string)
     : undefined;
   const { name: fontName, size: fontSize } = activeStyle?.font ?? {};
   const fontChoices = useMemo(() => [...new Set([...COMMON_FONTS, ...doc.workbook.styles.fontNames])], [doc]);
@@ -205,7 +204,7 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
       case 'borders': return <BorderMenu {...menuProps('borders')} onPick={applyBorder} />;
       case 'numFmt': return <NumberFormatMenu {...menuProps('numFmt')} current={preset?.id} currentLabel={formatLabel} onPick={(value) => style({ kind: 'numFmt', value })} />;
       case 'merge': return <>
-        {iconButton('Merge cells', <MergeIcon />, () => { const sel = selection(); if (sel) doc.mergeCells(sheetName, sel); }, { disabled: noSelection })}
+        {iconButton('Merge cells', <MergeIcon />, () => { const sel = selection(); if (sel) doc.mergeCells(sheetName, sel); }, { disabled: !current || !doc.canMerge(sheetName, current) })}
         {iconButton('Unmerge cells', <UnmergeIcon />, () => { const sel = selection(); if (sel) doc.unmergeCells(sheetName, sel); }, { disabled: noSelection })}
       </>;
       case 'export': return <button

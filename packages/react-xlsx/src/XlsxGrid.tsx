@@ -16,7 +16,7 @@ import { FormatToolbar } from './FormatToolbar';
 import { gridLayoutProps, readSelection } from './gridAdapter';
 import { formatWithNumFmt, isDateFormat } from '@alaarab/ogrid-core/number-format';
 import type { WorkbookLoadOptions } from './loadWorkbook';
-import { cellKey, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import { type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
 import type { Workbook } from './workbook';
 import { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
 
@@ -139,6 +139,7 @@ function openSheet(doc: XlsxWorkbookDocument, name: string): { state?: XlsxSheet
 function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean): IColumnDef<SheetRow>[] {
   return useMemo(() => {
     if (!state) return [];
+    const date1904 = doc.workbook.properties.date1904 === true;
     const cssCache = new WeakMap<XlsxCellStyle, Map<string, CssStyle | undefined>>();
     const cssFor = (style: XlsxCellStyle | undefined, kind: ReturnType<typeof valueKind>, color: string | undefined) => {
       if (!style) return color ? styleToCss(undefined, palette, kind, { color }) : undefined;
@@ -159,8 +160,7 @@ function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | und
         // keeps its time, and `onCellValueChanged` turns it back into a Date.
         ...(col.type === 'date' ? { cellEditor: 'text' as const, valueParser: ({ newValue }: { newValue: unknown }) => newValue } : {}),
         valueFormatter: (value: unknown, item: SheetRow) => {
-          const style = state.styles.get(cellKey(item.__rowIdx, columnId));
-          const formatted = formatWithNumFmt(value, displayFormat(style?.numFmt));
+          const formatted = formatWithNumFmt(value, displayFormat(state.styleAt(item.__rowIdx, columnId)?.numFmt), date1904);
           return formatted ? formatted.text : value == null ? '' : String(value);
         },
         // Copy/paste carries the stored value, not the display text, so pasting
@@ -168,10 +168,10 @@ function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | und
         clipboardFormatter: (value: unknown) =>
           value instanceof Date ? dateToEditText(value) : value == null ? '' : String(value),
         cellStyle: (item: SheetRow) => {
-          const style = state.styles.get(cellKey(item.__rowIdx, columnId));
+          const style = state.styleAt(item.__rowIdx, columnId);
           const value = cellValueOf(item);
           if (!style) return undefined as unknown as React.CSSProperties;
-          const color = style.numFmt ? formatWithNumFmt(value, displayFormat(style.numFmt))?.color : undefined;
+          const color = style.numFmt ? formatWithNumFmt(value, displayFormat(style.numFmt), date1904)?.color : undefined;
           return cssFor(style, valueKind(value), color) as React.CSSProperties;
         },
       } as IColumnDef<SheetRow>;
@@ -271,14 +271,14 @@ export function XlsxGrid({
   const onCellValueChanged = useCallback((e: ICellValueChangedEvent<SheetRow>) => {
     const rowId = e.item.__rowIdx;
     const sheet = doc.sheet(sheetName);
-    const numFmt = sheet?.styles.get(cellKey(rowId, e.columnId))?.numFmt;
+    const numFmt = sheet?.styleAt(rowId, e.columnId)?.numFmt;
     const holdsDates = e.item[e.columnId] instanceof Date || isDateFormat(numFmt)
       || sheet?.columns.find((col) => col.columnId === e.columnId)?.type === 'date';
     doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: coerceTyped(e.newValue, { numFmt, holdsDates }) }]);
     // A line break typed into a cell (Alt+Enter) turns on Wrap Text, as in Excel.
     // Same task as the value change, so one undo step reverts both.
     if (typeof e.newValue === 'string' && e.newValue.includes('\n')
-      && !doc.sheet(sheetName)?.styles.get(cellKey(rowId, e.columnId))?.alignment?.wrapText) {
+      && !doc.sheet(sheetName)?.styleAt(rowId, e.columnId)?.alignment?.wrapText) {
       doc.applyStyle(sheetName, { rowIds: [rowId], columnIds: [e.columnId] }, { kind: 'wrapText', value: true });
     }
   }, [doc, sheetName]);

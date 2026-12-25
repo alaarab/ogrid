@@ -8,7 +8,7 @@ import { readSheetNotes } from './cellNotes';
 import type { XlsxCellStyle } from './cellStyles';
 import { isBlank, isFormulaText } from './cellValues';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
-import { cellKey, type SheetGridData, type SheetRow } from './sheetMapper';
+import { cellKey, isDefaultStyle, type SheetGridData, type SheetRow } from './sheetMapper';
 import type { Worksheet } from './workbook';
 import type { Range } from './workbook/address';
 import { isFormula } from './workbook/formulaSyntax';
@@ -22,8 +22,10 @@ export interface XlsxSheetState {
   readonly source: SheetGridData;
   /** Current rows. Formula cells hold their formula text ("=SUM(A1:A3)"); `document.getValue` has what they come to. */
   readonly rows: SheetRow[];
-  /** Current per-cell styles by cellKey(rowId, columnId). */
+  /** Current styles by cellKey(rowId, columnId), of cells that have one of their own. */
   readonly styles: ReadonlyMap<string, XlsxCellStyle>;
+  /** The style of a cell, which an empty one can have from its row or column. */
+  styleAt(rowId: RowId, columnId: string): XlsxCellStyle | undefined;
   /** Current merged blocks. */
   readonly merges: IMergedCell[];
   /** Current frozen panes (data rows below the header, leading columns). */
@@ -78,6 +80,8 @@ export class SheetState implements XlsxSheetState {
   initialNotes: ICellNote[];
   columnWidths: Record<string, number>;
   rowHeights: Map<number, number>;
+  /** Styles of rows and columns by number, without those that look like nothing. */
+  private readonly looks = new Map<number, XlsxCellStyle | undefined>();
   private blocks: { of: IMergedCell[]; index: RangeIndex<Range> } | undefined;
 
   private constructor(readonly worksheet: Worksheet, public source: SheetGridData, readonly initialRows: SheetRow[]) {
@@ -204,6 +208,21 @@ export class SheetState implements XlsxSheetState {
     for (const [key, style] of styles) setOrDelete(this.styles, key, style);
   }
   styleAt(rowId: RowId, columnId: string): XlsxCellStyle | undefined {
-    return this.styles.get(cellKey(rowId, columnId));
+    return this.styles.get(cellKey(rowId, columnId)) ?? this.inheritedStyle(rowId, columnId);
+  }
+  private inheritedStyle(rowId: RowId, columnId: string): XlsxCellStyle | undefined {
+    const [index, col] = [this.rowIndexOf(rowId), (this.columnIndex.get(columnId) ?? -1) + 1];
+    if (index < 0 || !col) return undefined;
+    const { content, workbook } = this.worksheet;
+    const row = content.rows.get(index + 1 + this.offset);
+    if (row?.cells[col - 1]) return undefined;
+    const id = row ? row.styleIdAt(col) : content.columns.at(col)?.styleId ?? 0;
+    if (!id) return undefined;
+    if (!this.looks.has(id)) this.looks.set(id, isDefaultStyle(workbook.styles.get(id)) ? undefined : workbook.styles.get(id));
+    return this.looks.get(id);
+  }
+  /** What to keep for a cell after an edit: no style at all, or an empty one that hides that of its row or column. */
+  ownStyle(rowId: RowId, columnId: string, style: XlsxCellStyle | undefined): XlsxCellStyle | undefined {
+    return style ?? (this.inheritedStyle(rowId, columnId) && {});
   }
 }
