@@ -27,6 +27,9 @@ const defaultProps: IOGridDataGridProps<Row> = {
 };
 
 // ResizeObserver is not in jsdom
+const OriginalResizeObserver = globalThis.ResizeObserver;
+// Files share one page: a mock left behind breaks the ones after it.
+afterAll(() => { globalThis.ResizeObserver = OriginalResizeObserver; });
 const mockResizeObserver = jest.fn().mockImplementation((cb: () => void) => {
   return {
     observe: jest.fn(() => {

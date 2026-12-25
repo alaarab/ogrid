@@ -43,6 +43,9 @@ const wrapper = ({ children }: { children: React.ReactNode }) =>
   React.createElement(React.Fragment, null, children);
 
 // ResizeObserver mock for useDataGridState
+const OriginalResizeObserver = globalThis.ResizeObserver;
+// Files share one page: a mock left behind breaks the ones after it.
+afterAll(() => { globalThis.ResizeObserver = OriginalResizeObserver; });
 const mockResizeObserver = jest.fn().mockImplementation((cb: () => void) => ({
   observe: jest.fn(() => cb()),
   disconnect: jest.fn(),
