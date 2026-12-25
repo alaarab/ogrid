@@ -16,7 +16,8 @@ export interface UseActiveCellOptions {
 
 export interface UseActiveCellResult {
   activeCell: IActiveCell | null;
-  setActiveCell: (cell: IActiveCell | null) => void;
+  /** `scroll: false` leaves the grid where it is, for a cell that moved by itself. */
+  setActiveCell: (cell: IActiveCell | null, options?: { scroll?: boolean }) => void;
 }
 
 /**
@@ -38,10 +39,12 @@ export function useActiveCell(
   // Deduplicating setter  -  skips state update (and all downstream effects) when
   // the cell coordinates haven't actually changed. This prevents re-renders when
   // rapidly clicking the same cell.
-  const setActiveCell = useCallback((cell: IActiveCell | null) => {
+  const staysPutRef = useRef(false);
+  const setActiveCell = useCallback((cell: IActiveCell | null, options?: { scroll?: boolean }) => {
     const prev = activeCellRef.current;
     if (prev === cell) return;
     if (prev && cell && prev.rowIndex === cell.rowIndex && prev.columnIndex === cell.columnIndex) return;
+    staysPutRef.current = options?.scroll === false;
     _setActiveCell(cell);
   }, []);
 
@@ -60,7 +63,9 @@ export function useActiveCell(
     const { rowIndex, columnIndex } = activeCell;
     const selector = `[data-row-index="${rowIndex}"][data-col-index="${columnIndex}"]`;
     const cell = wrapper.querySelector(selector) as HTMLElement | null;
-    scrollToIndexRef?.current?.(rowIndex, 'auto');
+    const staysPut = staysPutRef.current;
+    staysPutRef.current = false;
+    if (!staysPut) scrollToIndexRef?.current?.(rowIndex, 'auto');
     pendingFocusRef.current = shouldFocus && cell == null;
 
     // Synchronous focus
@@ -70,6 +75,7 @@ export function useActiveCell(
 
     // Async scroll-into-view (batched via RAF)
     cancelAnimationFrame(scrollRafRef.current);
+    if (staysPut) return;
     scrollRafRef.current = requestAnimationFrame(() => {
       // Rows of a virtual grid were already scrolled by index above (a no-op
       // scroller here keeps the helper off the DOM for the vertical axis).

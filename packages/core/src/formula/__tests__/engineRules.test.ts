@@ -139,8 +139,12 @@ describe('references in formulas', () => {
 
   it('follow cells that were cut and pasted', () => {
     // A2:B3 to D5:E6
-    const move = ({ col, row }: { col: number; row: number }) => col <= 1 && row >= 1 && row <= 2 ? { col: col + 3, row: row + 3 } : undefined;
-    expect(moveFormulaReferences('=SUM(A2:B3)+$A$2*A1+SUM(A1:A3)+Data!A2+A:A', move)).toBe('=SUM(D5:E6)+$D$5*A1+SUM(A1:A3)+Data!A2+A:A');
+    const moveOn = (moved?: string) => ({ col, row }: { col: number; row: number }, sheet?: string) =>
+      sheet === moved && col <= 1 && row >= 1 && row <= 2 ? { col: col + 3, row: row + 3 } : undefined;
+    const formula = '=SUM(A2:B3)+$A$2*A1+SUM(A1:A3)+Data!A2+A:A';
+    expect(moveFormulaReferences(formula, moveOn())).toBe('=SUM(D5:E6)+$D$5*A1+SUM(A1:A3)+Data!A2+A:A');
+    // Cells that moved on the sheet Data
+    expect(moveFormulaReferences(formula, moveOn('Data'))).toBe('=SUM(A2:B3)+$A$2*A1+SUM(A1:A3)+Data!D5+A:A');
   });
 
   it('are outlined while typing, on the sheet that is shown', () => {

@@ -3,9 +3,9 @@
  * the headless `useCellClipboard`, so the two cannot drift apart. Internal:
  * not exported from the package.
  */
-import { useCallback, useRef, useState } from 'react';
-import { htmlClipboardToTsv } from '@alaarab/ogrid-core';
-import type { ICutSource, ISelectionRange } from '@alaarab/ogrid-core';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { htmlClipboardToTsv, isSameClipboardText } from '@alaarab/ogrid-core';
+import type { ICopiedCell, ICutSource, IPasteFormulaSource, ISelectionRange } from '@alaarab/ogrid-core';
 
 /** Text-entry controls whose keystrokes and clipboard events never belong to the grid. */
 export const TEXT_ENTRY_SELECTOR =
@@ -20,6 +20,35 @@ export function getPastedText(data: Pick<DataTransfer, 'getData'> | null | undef
   if (text) return text;
   const html = data?.getData('text/html');
   return html ? htmlClipboardToTsv(html) : '';
+}
+
+/** What was copied last in a grid on this page. */
+export interface GridClipboard {
+  /** The text it put on the clipboard. */
+  text: string;
+  /** The same with the results of formulas. */
+  valuesText: string;
+  cells: (ICopiedCell | undefined)[][];
+  /** Where the formulas were, to shift their references. */
+  source?: IPasteFormulaSource;
+}
+
+// One for the page, like the clipboard itself, so that a copy keeps its values
+// from one grid or sheet to another.
+let lastCopy: GridClipboard | null = null;
+
+export function rememberCopy(copy: GridClipboard): void {
+  lastCopy = copy;
+}
+
+/** The last copy, if `text` is still what it put on the clipboard. */
+export function copyOf(text: string): GridClipboard | null {
+  return lastCopy && isSameClipboardText(lastCopy.text, text) ? lastCopy : null;
+}
+
+/** Text of the last copy, for pages that cannot read the clipboard (plain http). */
+export function lastCopiedText(): string {
+  return lastCopy?.text ?? '';
 }
 
 export interface ClipboardMarks {
@@ -38,9 +67,11 @@ export interface ClipboardMarks {
 }
 
 /**
- * Copy/cut marks and the pending cut. Every callback is stable.
+ * Copy/cut marks and the pending cut. Every callback is stable. On another
+ * sheet they are gone: its rows are not the ones that were cut, so a paste
+ * there is of a copy.
  */
-export function useClipboardMarks(): ClipboardMarks {
+export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
   const [cutRange, setCutRange] = useState<ISelectionRange | null>(null);
   const [copyRange, setCopyRange] = useState<ISelectionRange | null>(null);
   const pendingCutRef = useRef<ICutSource | null>(null);
@@ -68,6 +99,9 @@ export function useClipboardMarks(): ClipboardMarks {
   const clearMarks = useCallback(() => {
     takePendingCut();
   }, [takePendingCut]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another sheet is what clears the marks
+  useLayoutEffect(() => clearMarks(), [clearMarks, sheetKey]);
 
   return { cutRange, copyRange, markCopied, markCut, takePendingCut, clearMarks };
 }

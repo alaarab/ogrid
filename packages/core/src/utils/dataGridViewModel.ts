@@ -667,6 +667,8 @@ export interface ICellEditCommitOptions {
   /** Keep the active cell where it is (checkbox toggles, formula bar writes). */
   skipAdvance?: boolean;
   move?: 'down' | 'up';
+  /** The editor still has the text it opened with, and the cell got another value since: that one stays. */
+  unchanged?: boolean;
 }
 
 /**
@@ -688,7 +690,7 @@ export function buildInlineEditorProps<T>(
     column: col,
     rowIndex: descriptor.rowIndex,
     editorType,
-    onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move'>) =>
+    onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move' | 'unchanged'>) =>
       callbacks.commitCellEdit(item, col.columnId, descriptor.value, newValue, descriptor.rowIndex, descriptor.globalColIndex, editorType === 'checkbox' ? { skipAdvance: true } : options),
     onCancel: () => callbacks.setEditingCell(null),
   };

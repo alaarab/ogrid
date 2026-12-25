@@ -7,6 +7,7 @@ import {
 import type { IMergeLayout, RangeCycleDirection } from '@alaarab/ogrid-core';
 import { getCellValue, computeTabNavigation, computeArrowNavigation, applyCellDeletion, getScrollTopForRow, getOppositeCorner, booleanParser, parseValue } from '../utils';
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
+import { toColumnOrderKey } from '../utils/columnSides';
 import { scrollCellIntoView, type ScrollToRowIndex } from '../utils/scrollCellIntoView';
 import { normalizeSelectionRange } from '../types';
 import type {
@@ -203,6 +204,19 @@ export function useKeyboardNavigation<T>(
       // Space/Enter activate the focused in-cell control (row or boolean checkbox).
       if (targetKind === 'control' && (e.key === ' ' || e.key === 'Enter')) return;
 
+      // Undo and redo are for the whole grid: they work without an active cell
+      // (a deleted row cleared the selection) and without any rows left.
+      if (targetKind !== 'editor' && editingCell == null && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const letter = e.key.toLowerCase();
+        const isRedo = letter === 'y' || (letter === 'z' && e.shiftKey);
+        const action = isRedo ? onRedo : letter === 'z' ? onUndo : undefined;
+        if (action) {
+          e.preventDefault();
+          action();
+          return;
+        }
+      }
+
       const maxRowIndex = items.length - 1;
       const maxColIndex = visibleColumnCount - 1 + colOffset;
 
@@ -272,18 +286,6 @@ export function useKeyboardNavigation<T>(
         ) {
           setActiveCell({ rowIndex: 0, columnIndex: colOffset });
           e.preventDefault();
-        } else if ((e.ctrlKey || e.metaKey) && editingCell == null) {
-          // Undo/redo apply to the whole grid (e.g. a row deleted from the
-          // menu cleared the selection), so they work without an active cell.
-          const k = e.key.toLowerCase();
-          const redoKey = k === 'y' || (k === 'z' && e.shiftKey);
-          if (redoKey && onRedo) {
-            e.preventDefault();
-            onRedo();
-          } else if (k === 'z' && !e.shiftKey && onUndo) {
-            e.preventDefault();
-            onUndo();
-          }
         }
         return;
       }
@@ -305,7 +307,7 @@ export function useKeyboardNavigation<T>(
       };
       if (onCheckboxCol && editingCell == null) {
         const ctrl = e.ctrlKey || e.metaKey;
-        switch (e.key) {
+        switch (toColumnOrderKey(e.key, wrapperRef.current)) {
           case 'ArrowUp':
           case 'ArrowDown': {
             e.preventDefault();
@@ -385,7 +387,7 @@ export function useKeyboardNavigation<T>(
 
       // Letter shortcuts compare lowercase: with Shift or Caps Lock held the
       // browser reports 'Z' not 'z', which broke Ctrl+Shift+Z (redo).
-      const key = (e.ctrlKey || e.metaKey) && e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const key = (e.ctrlKey || e.metaKey) && e.key.length === 1 ? e.key.toLowerCase() : toColumnOrderKey(e.key, wrapperRef.current);
 
       // Ctrl+; enters today's date, Ctrl+Shift+; (Ctrl+:) the current time into
       // the active cell, through the column's value parser (Excel).
@@ -427,7 +429,7 @@ export function useKeyboardNavigation<T>(
         case 'ArrowLeft': {
           if (editingCell != null) break;
           e.preventDefault();
-          if (e.key === 'ArrowLeft' && hasCheckboxCol && !shift && !(e.ctrlKey || e.metaKey) && columnIndex === colOffset) {
+          if (key === 'ArrowLeft' && hasCheckboxCol && !shift && !(e.ctrlKey || e.metaKey) && columnIndex === colOffset) {
             moveToCheckboxCell(rowIndex);
             break;
           }
@@ -435,7 +437,7 @@ export function useKeyboardNavigation<T>(
           // the far corner of the range is the end that moves.
           const extent = shift ? getOppositeCorner(selectionRange, rowIndex, dataColIndex) : null;
           const step = (fromRow: number, fromCol: number) => computeArrowNavigation({
-            direction: e.key as 'ArrowDown' | 'ArrowUp' | 'ArrowLeft' | 'ArrowRight',
+            direction: key as 'ArrowDown' | 'ArrowUp' | 'ArrowLeft' | 'ArrowRight',
             rowIndex: fromRow,
             columnIndex: fromCol + colOffset,
             dataColIndex: fromCol,
@@ -654,27 +656,6 @@ export function useKeyboardNavigation<T>(
           if (result.valid) onCellValueChanged({ item, columnId: col.columnId, oldValue, newValue: result.value, rowIndex });
           break;
         }
-        case 'z':
-          if (e.ctrlKey || e.metaKey) {
-            if (editingCell == null) {
-              if (e.shiftKey && onRedo) {
-                e.preventDefault();
-                onRedo();
-              } else if (!e.shiftKey && onUndo) {
-                e.preventDefault();
-                onUndo();
-              }
-            }
-          }
-          break;
-        case 'y':
-          if (e.ctrlKey || e.metaKey) {
-            if (editingCell == null && onRedo) {
-              e.preventDefault();
-              onRedo();
-            }
-          }
-          break;
         case 'a':
           if (e.ctrlKey || e.metaKey) {
             if (editingCell != null) break; // let the input handle select-all
@@ -724,7 +705,7 @@ export function useKeyboardNavigation<T>(
               : null);
           if (range == null) break;
           e.preventDefault();
-          const deleteEvents = applyCellDeletion(range, items, visibleCols);
+          const deleteEvents = applyCellDeletion(range, items, visibleCols, (row, col) => isCoveredCell(mergeLayout, row, col));
           beginBatch?.();
           try {
             for (const evt of deleteEvents) onCellValueChanged(evt);

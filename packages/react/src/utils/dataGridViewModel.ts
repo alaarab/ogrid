@@ -72,7 +72,7 @@ export function buildInlineEditorProps<T>(
   column: IColumnDef<T>;
   rowIndex: number;
   editorType: 'text' | 'select' | 'checkbox' | 'richSelect' | 'date';
-  onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move'>) => void;
+  onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move' | 'unchanged'>) => void;
   onCancel: () => void;
 } {
   const result = coreBuildInlineEditorProps(item, col, descriptor, callbacks);

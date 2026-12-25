@@ -226,13 +226,15 @@ export function computeArrowNavigation(ctx: ArrowNavigationContext): ArrowNaviga
 export function applyCellDeletion<T>(
   range: ISelectionRange,
   items: T[],
-  visibleCols: IColumnDef<T>[]
+  visibleCols: IColumnDef<T>[],
+  /** Cells covered by a merged cell keep what they hold. */
+  isCoveredCell?: (row: number, col: number) => boolean,
 ): ICellValueChangedEvent<T>[] {
   const norm = normalizeSelectionRange(range);
   const events: ICellValueChangedEvent<T>[] = [];
   for (let r = norm.startRow; r <= norm.endRow; r++) {
     for (let c = norm.startCol; c <= norm.endCol; c++) {
-      if (r >= items.length || c >= visibleCols.length) continue;
+      if (r >= items.length || c >= visibleCols.length || isCoveredCell?.(r, c)) continue;
       const item = items[r];
       const col = visibleCols[c];
       if (item === undefined || col === undefined) continue;

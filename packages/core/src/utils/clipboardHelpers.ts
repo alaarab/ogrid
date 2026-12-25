@@ -9,6 +9,7 @@ import { dateToEditText } from './dateFormatter';
 import { parseValue, type ParseValueResult } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
 import { adjustFormulaReferences, type IReferenceOptions } from '../formula/referenceRewriter';
+import { FormulaError } from '../formula/types';
 
 /**
  * Format a single cell value for inclusion in a TSV clipboard string.
@@ -136,7 +137,7 @@ export interface ICopiedCell {
 /**
  * The cells of a range as they are stored, for pasting them in the grid without
  * loss: `$79,000` on the clipboard is 79000 here. Undefined for cells that
- * only have text: those with a `clipboardFormatter`, and formulas.
+ * only have text: a `clipboardFormatter` can hide the value of a cell.
  */
 export function copyCells<T>(
   items: T[],
@@ -151,10 +152,15 @@ export function copyCells<T>(
     if (isCoveredCell?.(norm.startRow + r, norm.startCol + c)) return undefined;
     const result = getFormulaValue?.(norm.startRow + r, column);
     const value = result === undefined ? getCellValue(item, column) : result;
-    if (result === undefined && column.clipboardFormatter?.(value, item) != null) return undefined;
+    if (value instanceof FormulaError) return undefined;
+    const text = result === undefined ? column.clipboardFormatter?.(value, item) : undefined;
+    if (text != null && text !== typedText(value)) return undefined;
     return { value: value ?? null, columnId: column.columnId, type: column.type };
   }));
 }
+
+/** What one types to get a value. */
+const typedText = (value: unknown): string => value == null ? '' : value instanceof Date ? dateToEditText(value) : String(value);
 
 /** Parse what is put in a cell: the text on the clipboard, or the copied cell itself where the column can hold it. */
 export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefined, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
@@ -165,8 +171,7 @@ export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefine
     return parseValue(value === null ? '' : text, oldValue, item, column, value);
   }
   if (column.valueParser) {
-    const typed = isDate ? dateToEditText(value) : typeof value === 'number' ? String(value) : value;
-    return parseValue(typed, oldValue, item, column, value);
+    return parseValue(isDate || typeof value === 'number' ? typedText(value) : value, oldValue, item, column, value);
   }
   if (column.cellEditor === 'select') return parseValue(value, oldValue, item, column);
   const to = column.type ?? 'text';
@@ -430,40 +435,51 @@ export interface ResolveCutClearParams<T> {
   visibleCols: IColumnDef<T>[];
   /** Row identity used when the cut was captured. */
   rowKeyOf: (item: T) => unknown;
+  /** Cells covered by a merged cell keep what they hold: it was not copied either. */
+  isCoveredCell?: (row: number, col: number) => boolean;
+}
+
+/** A cell that was cut or dragged to another place, by displayed row and visible column. */
+export interface IMovedCell {
+  fromRow: number;
+  fromCol: number;
+  toRow: number;
+  toCol: number;
+}
+
+/**
+ * The cells of a cut that have been pasted, where they are now. Nothing when
+ * the pasted text is not what the cut put on the clipboard. Cells are left out
+ * when their destination did not accept the paste (read-only, invalid, or
+ * clipped at the grid edge).
+ */
+export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell[] {
+  const { cut, text, pasteEvents, pastedFormulaCells, anchorRow, anchorCol, items, visibleCols, rowKeyOf } = params;
+  if (!isSameClipboardText(text, cut.text)) return [];
+  const pasted = new Set(pastedFormulaCells);
+  for (const event of pasteEvents) pasted.add(`${event.rowIndex}|${event.columnId}`);
+  const rowIndexByKey = new Map<unknown, number>();
+  items.forEach((item, i) => { rowIndexByKey.set(rowKeyOf(item), i); });
+  const colIndexById = new Map(visibleCols.map((col, i) => [col.columnId, i]));
+  return cut.rowKeys.flatMap((key, r) => cut.columnIds.flatMap((columnId, c) => {
+    const [fromRow, fromCol, toRow, toCol] = [rowIndexByKey.get(key), colIndexById.get(columnId), anchorRow + r, anchorCol + c];
+    if (fromRow === undefined || fromCol === undefined || !pasted.has(`${toRow}|${visibleCols[toCol]?.columnId}`)) return [];
+    return [{ fromRow, fromCol, toRow, toCol }];
+  }));
 }
 
 /**
  * The events that empty the source cells of a cut once it has been pasted.
  *
- * Returns nothing when the pasted text is not what the cut put on the
- * clipboard (something was copied elsewhere in the meantime). Source cells
- * are found by identity, so they are cleared where they are now. A source cell
- * stays intact when its destination did not accept the paste (read-only,
- * invalid, or clipped at the grid edge), and a cell the paste itself wrote is
- * never cleared (cut and paste overlapping: the paste wins).
+ * Source cells are found by identity, so they are cleared where they are now,
+ * and only those that moved (see `resolveCutMoves`). A cell the paste itself
+ * wrote is never cleared (cut and paste overlapping: the paste wins).
  */
 export function resolveCutClear<T>(params: ResolveCutClearParams<T>): ICellValueChangedEvent<T>[] {
-  const { cut, text, pasteEvents, pastedFormulaCells, anchorRow, anchorCol, items, visibleCols, rowKeyOf } = params;
-  if (!isSameClipboardText(text, cut.text)) return [];
-  const pasted = new Set(pasteEvents.map((e) => `${e.rowIndex}|${e.columnId}`));
-  for (const key of pastedFormulaCells ?? []) pasted.add(key);
-  const rowIndexByKey = new Map<unknown, number>();
-  items.forEach((item, i) => { rowIndexByKey.set(rowKeyOf(item), i); });
-  const events: ICellValueChangedEvent<T>[] = [];
-  for (const [sourceRow, key] of cut.rowKeys.entries()) {
-    const r = rowIndexByKey.get(key);
-    if (r === undefined) continue;
-    for (const [sourceCol, columnId] of cut.columnIds.entries()) {
-      const targetColumn = visibleCols[anchorCol + sourceCol];
-      if (!targetColumn || !pasted.has(`${anchorRow + sourceRow}|${targetColumn.columnId}`)) continue;
-      const c = visibleCols.findIndex((col) => col.columnId === columnId);
-      if (c < 0) continue;
-      for (const e of applyCutClear({ startRow: r, endRow: r, startCol: c, endCol: c }, items, visibleCols)) {
-        if (!pasted.has(`${e.rowIndex}|${e.columnId}`)) events.push(e);
-      }
-    }
-  }
-  return events;
+  const moves = resolveCutMoves(params);
+  const written = new Set(moves.map(({ toRow, toCol }) => `${toRow}|${toCol}`));
+  return moves.flatMap(({ fromRow: row, fromCol: col }) => written.has(`${row}|${col}`) || params.isCoveredCell?.(row, col) ? []
+    : applyCutClear({ startRow: row, endRow: row, startCol: col, endCol: col }, params.items, params.visibleCols));
 }
 
 /**

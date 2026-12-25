@@ -1,4 +1,5 @@
 import type { IDataValidationRule, IDataValidationContext, OnValidationFail } from '@alaarab/ogrid-core';
+import type { FormulaEngine } from '@alaarab/ogrid-core/formula';
 import type { FilterOption, ICellConditionalFormat, IConditionalFormatRule } from '@alaarab/ogrid-core';
 import type { ReactNode } from 'react';
 import type { IColumnDef, IColumnGroupDef, ICellValueChangedEvent } from './columnTypes';
@@ -158,6 +159,20 @@ export interface IGridFreezeActions {
   frozenColumns: number;
   /** Freeze `rows` rows and `columns` columns (`0, 0` unfreezes). */
   setFreeze: (rows: number, columns: number) => void;
+}
+
+/** A formula engine that the host runs, see `formulaEngine`. */
+export interface IHostFormulaEngine {
+  engine: FormulaEngine;
+  /** The data of the sheet, for conditional formats and validation with formulas. */
+  accessor: IGridDataAccessor;
+  /** Change it when results changed, so that the grid shows them. */
+  version: number;
+}
+
+/** Cells that got another place, by column in `columns` and row in `data`. */
+export interface ICellsMovedEvent {
+  cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
 }
 
 /** @internal The grid's edit path and undo history, handed to OGrid's imperative API. */
@@ -516,6 +531,19 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   sheets?: Record<string, IGridDataAccessor>;
   /** Full local worksheet access in formula coordinates, including cells outside the loaded grid. */
   formulaDataAccessor?: IGridDataAccessor;
+  /**
+   * A formula engine that you run yourself, for example one that calculates a
+   * whole workbook. The grid only reads it. Needs `formulas` and `onUndo`:
+   * formulas arrive in `onCellValueChanged` as text. `namedRanges` is still
+   * used, for editing; the other formula props are not.
+   */
+  formulaEngine?: IHostFormulaEngine;
+  /**
+   * Called when cells were cut and pasted, or dragged elsewhere, after their
+   * values were reported. Update the references to them in your formulas; the
+   * grid does so by itself without this handler.
+   */
+  onCellsMoved?: (event: ICellsMovedEvent) => void;
 
   /**
    * Spreadsheet-style structure editing from the UI: the cell context menu gets
@@ -597,6 +625,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
 
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** ID of an element that describes the grid. */
+  'aria-describedby'?: string;
   /**
    * Texts read out by screen readers after sorting, editing, paging and
    * selecting rows, for example to translate them. Any left out keep their
@@ -837,6 +867,12 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   freezeActions?: IGridFreezeActions;
   /** Header corner menu, extra column menu items and the fullscreen shortcut (from OGrid). */
   gridMenus?: IGridMenusConfig;
+  /** Which sheet the rows are of. Undo history, a pending cut and a dropped row order are kept per sheet. */
+  sheetKey?: string;
+  /** The name by which formulas refer to the sheet that the rows are of. */
+  sheetName?: string;
+  /** @internal Changes when rows were added, removed or moved from outside, for the selection to stay on its records. */
+  rowsVersion?: unknown;
   /** @internal Filled by the grid with its edit path and undo history (OGrid's cell API uses it). */
   gridEditBridgeRef?: React.MutableRefObject<IGridEditBridge<T> | null>;
   /** Cell spacing/density preset. Controls cell padding throughout the grid. Default: 'normal'. */
@@ -847,6 +883,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   onClipboardError?: (error: unknown) => void;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** ID of an element that describes the grid. */
+  'aria-describedby'?: string;
   /**
    * Texts read out by screen readers after sorting, editing, paging and
    * selecting rows, for example to translate them. Any left out keep their
@@ -870,6 +908,14 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   setFormula?: (col: number, row: number, formula: string | null) => void;
   /** Notify the formula engine that a non-formula cell changed. */
   onFormulaCellChanged?: (col: number, row: number) => void;
+  /** Every formula, for references to follow the cells that move. */
+  getAllFormulas?: () => Array<{ col: number; row: number; formula: string }>;
+  /** The record of a sheet row, also when it is not displayed. */
+  getSheetItem?: (sheetRow: number) => T | undefined;
+  /** Names of ranges, in capitals: `Q1` is not a cell when it is a name. */
+  formulaNames?: ReadonlySet<string>;
+  /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */
+  onCellsMoved?: (event: ICellsMovedEvent) => void;
   /** Get all cells that a cell depends on (deep, transitive). */
   getPrecedents?: (col: number, row: number) => IAuditEntry[];
   /** Get all cells that depend on a cell (deep, transitive). */

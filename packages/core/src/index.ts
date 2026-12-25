@@ -358,12 +358,15 @@ export {
   applyCutClear,
   captureCutSource,
   resolveCutClear,
+  resolveCutMoves,
+  copyCells,
+  isSameClipboardText,
   tilePastedRows,
   formatTsvAsHtmlTable,
   parseHtmlClipboard,
   htmlClipboardToTsv,
 } from './utils';
-export type { ICutSource, ResolveCutClearParams, IPasteFormulaSource } from './utils';
+export type { ICutSource, ICopiedCell, IMovedCell, ResolveCutClearParams, IPasteFormulaSource } from './utils';
 
 // Utils  -  fillHelpers
 export { applyFillValues, areFillCompatible, computeFillRange, computeFillDragEdits, computeAutoFillEndRow, detectFillSeries } from './utils';

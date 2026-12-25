@@ -285,13 +285,15 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
         itemsRef.current,
         visibleColsRef.current,
         formulaOptionsRef.current,
-        { ...norm, endRow: norm.startRow }
+        { ...norm, endRow: norm.startRow },
+        undefined,
+        isCoveredCellRef.current,
       );
       for (const evt of fillEvents) onCellValueChangedRef.current(evt);
     } finally {
       endBatch?.();
     }
-  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef]);
+  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef, isCoveredCellRef]);
 
   const fillRight = useCallback(() => {
     const range = selectionRangeRef.current;
@@ -307,13 +309,15 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
         itemsRef.current,
         visibleColsRef.current,
         formulaOptionsRef.current,
-        { ...norm, endCol: norm.startCol }
+        { ...norm, endCol: norm.startCol },
+        undefined,
+        isCoveredCellRef.current,
       );
       for (const evt of fillEvents) onCellValueChangedRef.current(evt);
     } finally {
       endBatch?.();
     }
-  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef]);
+  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef, isCoveredCellRef]);
 
   return { fillDrag, setFillDrag, handleFillHandleMouseDown, handleFillHandleDoubleClick, fillDown, fillRight };
 }

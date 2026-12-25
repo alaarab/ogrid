@@ -1,7 +1,7 @@
 import { useDataValidation, validationContextFor } from './useDataValidation';
 import type { DataValidationState } from './useDataValidation';
 import { useValidationRules } from './useValidationRules';
-import { useMemo, useCallback, useEffect } from 'react';
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { getDataGridStatusBarConfig, computeAggregations, getCellValue, parseValue, resolveMergedCells } from '../utils';
 import type { IMergeLayout, IHiddenGaps } from '../utils';
@@ -122,6 +122,8 @@ export interface DataGridCellInteractionState {
     globalColIndex: number
   ) => void;
   handleSelectAllCells: () => void;
+  /** Select a cell that a menu opens for, unless the selection has it. */
+  selectForMenu: (rowIndex: number, globalColIndex: number) => void;
   hasCellSelection: boolean;
   handleGridKeyDown: (e: React.KeyboardEvent) => void;
   /** Native `paste` handler for the grid wrapper (Ctrl/Cmd+V, Shift+Insert). */
@@ -167,7 +169,8 @@ export interface DataGridCellInteractionState {
 export interface DataGridContextMenuState {
   menuPosition: { x: number; y: number } | null;
   setMenuPosition: (pos: { x: number; y: number } | null) => void;
-  handleCellContextMenu: (e: { clientX: number; clientY: number; preventDefault?: () => void }) => void;
+  /** `currentTarget` is the content of the cell that the menu is for. */
+  handleCellContextMenu: (e: { clientX: number; clientY: number; preventDefault?: () => void; currentTarget?: EventTarget | null }) => void;
   closeContextMenu: () => void;
   /** Long-press start handler for touch-based context menu. Attach to onPointerDown. */
   handleLongPressStart: (e: React.PointerEvent) => void;
@@ -425,17 +428,17 @@ export function useDataGridState<T>(
   const mergeLayoutRef = useLatestRef(mergeLayout);
   const colOffsetRef = useLatestRef(colOffset);
   // The active cell of a merged block is always its anchor (top-left) cell.
-  const setActiveCell = useCallback((cell: { rowIndex: number; columnIndex: number } | null) => {
+  const setActiveCell = useCallback((cell: { rowIndex: number; columnIndex: number } | null, options?: { scroll?: boolean }) => {
     const layout = mergeLayoutRef.current;
     const off = colOffsetRef.current;
     if (cell && layout && cell.columnIndex >= off) {
       const m = layout.mergeAt(cell.rowIndex, cell.columnIndex - off);
       if (m && (m.startRow !== cell.rowIndex || m.startCol + off !== cell.columnIndex)) {
-        setActiveCellRaw({ rowIndex: m.startRow, columnIndex: m.startCol + off });
+        setActiveCellRaw({ rowIndex: m.startRow, columnIndex: m.startCol + off }, options);
         return;
       }
     }
-    setActiveCellRaw(cell);
+    setActiveCellRaw(cell, options);
   }, [mergeLayoutRef, colOffsetRef, setActiveCellRaw]);
   // Enter-commit moves below the whole merged block.
   const rowBelow = useCallback((rowIndex: number, dataCol: number) => {
@@ -559,6 +562,12 @@ export function useDataGridState<T>(
     hasFormula: props.hasFormula,
     setFormula: props.setFormula,
     getFormulaValue: props.getFormulaValue,
+    sheetKey: props.sheetKey,
+    sheetName: props.sheetName,
+    getAllFormulas: props.getAllFormulas,
+    getSheetItem: props.getSheetItem,
+    formulaNames: props.formulaNames,
+    onCellsMoved: props.onCellsMoved,
     onFormulaInsertReference: props.onFormulaInsertReference,
     formulaCol,
     formulaRow,
@@ -639,16 +648,51 @@ export function useDataGridState<T>(
     setSelectionRange(cell && col >= 0 ? { startRow: cell.rowIndex, startCol: col, endRow: cell.rowIndex, endCol: col } : null);
   }, [activeOut, rangeOut, activeCell, lastRow, lastCol, colOffset, wrapperRef, setActiveCell, setSelectionRange]);
 
-  // The edited row left the grid (deleted, or another page): close the editor
-  // that went with it, so the grid takes focus and keys again.
+  // The edited cell left the grid (its row was deleted, its column hidden) or
+  // is read-only now: close the editor that went with it, so the grid takes
+  // focus and keys again.
   const { cancelPopoverEdit: closeEditor } = editingResult.editing;
-  const editedRowGone = useMemo(
-    () => editingCell != null && !props.windowed && !items.some((item) => getRowId(item) === editingCell.rowId),
-    [editingCell, props.windowed, items, getRowId]
-  );
+  const canEditCells = editable !== false && onCellValueChanged != null;
+  const editedCell = useMemo<'none' | 'gone' | 'editable' | 'readOnly'>(() => {
+    if (editingCell == null) return 'none';
+    const column = visibleCols.find(({ columnId }) => columnId === editingCell.columnId);
+    // The loaded rows of a windowed source are sparse; Object.values skips the holes.
+    const rows = props.windowed ? Object.values(rowItems) : rowItems;
+    const item = rows.find((row) => getRowId(row) === editingCell.rowId);
+    if (!column) return 'gone';
+    // A windowed source drops rows that are scrolled away and brings them back.
+    if (item === undefined) return props.windowed ? 'none' : 'gone';
+    return canEditCells && isColumnEditable<T>(column, item) ? 'editable' : 'readOnly';
+  }, [editingCell, props.windowed, rowItems, visibleCols, canEditCells, getRowId]);
+  const editableCellRef = useRef<typeof editingCell>(null);
   useEffect(() => {
-    if (editedRowGone) closeEditor();
-  }, [editedRowGone, closeEditor]);
+    if (editedCell === 'editable') editableCellRef.current = editingCell;
+    // An editor that a host opened in a read-only cell is its own business.
+    else if (editedCell === 'gone' || (editedCell === 'readOnly' && editableCellRef.current === editingCell)) closeEditor();
+  }, [editedCell, editingCell, closeEditor]);
+
+  // Rows that others added or removed above the selection: it stays on its records.
+  const placeRef = useRef<{ version: unknown; rows: T[]; activeCell: typeof activeCell; range: typeof selectionRange } | null>(null);
+  useLayoutEffect(() => {
+    const before = placeRef.current;
+    placeRef.current = { version: props.rowsVersion, rows: rowItems, activeCell, range: selectionRange };
+    const rowIndex = activeCell?.rowIndex ?? -1;
+    if (!before || !activeCell || before.version === props.rowsVersion || before.activeCell !== activeCell || before.range !== selectionRange) return;
+    const record = before.rows[rowIndex];
+    if (record === undefined) return;
+    const id = getRowId(record);
+    const now = rowItems[rowIndex];
+    if (now !== undefined && getRowId(now) === id) return;
+    const moved = rowItems.findIndex((item) => item !== undefined && getRowId(item) === id) - rowIndex;
+    if (moved < -rowIndex) return;
+    setActiveCell({ ...activeCell, rowIndex: rowIndex + moved }, { scroll: false });
+    if (selectionRange) {
+      setSelectionRange({
+        ...selectionRange,
+        startRow: Math.max(0, selectionRange.startRow + moved), endRow: Math.min(rowItems.length - 1, selectionRange.endRow + moved),
+      });
+    }
+  }, [props.rowsVersion, rowItems, activeCell, selectionRange, getRowId, setActiveCell, setSelectionRange]);
 
   // --- Find & Replace (Ctrl+F / Ctrl+H) ---
   const findReplace = useDataGridFindReplace<T>({

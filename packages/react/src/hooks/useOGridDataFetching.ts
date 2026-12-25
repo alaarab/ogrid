@@ -10,7 +10,7 @@ import {
 import { useLatestRef } from './useLatestRef';
 import { useDataSourceVersion } from './useDataSourceVersion';
 import { applySnapshot, createResortTracker, createSnapshot, trackResort } from './rowOrderSnapshot';
-import type { ResortInputs, ResortTracker, RowOrderSnapshot } from './rowOrderSnapshot';
+import type { InsertPlace, ResortInputs, ResortTracker, RowOrderSnapshot } from './rowOrderSnapshot';
 import type { IFilters, IDataSource, WindowedDataState, RowId } from '../types';
 import type { IColumnDef as ICoreColumnDef, WindowedRow, PageSize, IHiddenGaps } from '@alaarab/ogrid-core';
 import { normalizeSortModel, sortModelKey } from '@alaarab/ogrid-core';
@@ -86,6 +86,8 @@ export interface UseOGridDataFetchingParams<T> {
    * neighbor in the data instead of at the end, so inserted rows show in place.
    */
   structureVersionRef?: { readonly current: number };
+  /** The row that those rows were inserted next to, when it was picked in the grid. */
+  insertPlaceRef?: { readonly current: InsertPlace | null };
   columns: ICoreColumnDef<T>[];
   stableFilters: IFilters;
   sort: { field: string; direction: 'asc' | 'desc' };
@@ -173,7 +175,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const {
     isServerSide, dataSource, dataSourceKey, displayData, getRowId, columns, stableFilters,
     sort, sortModel: sortModelParam, sortVersion, page, pageSize, paginate = true, onError, onFirstDataRendered, workerSort,
-    editVersionRef, structureVersionRef, hiddenRowIds, quickFilterColumns, getQuickFilterText,
+    editVersionRef, structureVersionRef, insertPlaceRef, hiddenRowIds, quickFilterColumns, getQuickFilterText,
   } = params;
   // Trimmed; blank means no quick filter. Data sources get it as `quickFilter`.
   const quickFilter = params.quickFilter?.trim() || undefined;
@@ -227,6 +229,14 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // rebuilt from a full re-sort. Rows only move when the user explicitly sorts.
   const snapshotRef = useRef<RowOrderSnapshot<T> | null>(null);
   const resortTrackerRef = useRef<ResortTracker<T>>(createResortTracker<T>());
+  // The same for rows that the worker sorts; the order goes along when that is switched on or off.
+  const asyncSnapshotRef = useRef<RowOrderSnapshot<T> | null>(null);
+  const asyncResortTrackerRef = useRef<ResortTracker<T>>(createResortTracker<T>());
+  if (!useWorker && asyncSnapshotRef.current) {
+    snapshotRef.current = asyncSnapshotRef.current;
+    resortTrackerRef.current = asyncResortTrackerRef.current;
+    asyncSnapshotRef.current = null;
+  }
   const resortInputs: ResortInputs = [sortVersion, resortFilters, columns, sortKey, sort.direction];
   // A structure edit the host has applied (new data since the edit): full re-sort.
   const structureChanged =
@@ -258,7 +268,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // replaced dataset) and a full re-sort is due.
     const snapshot = snapshotRef.current;
     const applied = snapshot
-      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep')
+      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current)
       : null;
     let orderedRows: T[];
     if (applied) {
@@ -295,14 +305,20 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // --- Client-side filtering & sorting (async worker path) ---
   const [asyncItems, setAsyncItems] = useState<{ items: T[]; totalCount: number; all: T[]; gaps: IHiddenGaps<RowId> | null } | null>(null);
   const asyncIdRef = useRef(0);
-  const asyncSnapshotRef = useRef<RowOrderSnapshot<T> | null>(null);
-  const asyncResortTrackerRef = useRef<ResortTracker<T>>(createResortTracker<T>());
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: getRowIdRef.current and editVersionRef.current are latest-value refs read on purpose; depending on them would re-run the worker effect for inline getRowId functions and on every edit
   useEffect(() => {
     if (!isClientSide || !useWorker) {
       setAsyncItems(null);
       return;
+    }
+
+    // The rows were sorted without the worker until now: go on from there.
+    if (!asyncSnapshotRef.current && snapshotRef.current) {
+      asyncSnapshotRef.current = snapshotRef.current;
+      asyncResortTrackerRef.current = resortTrackerRef.current;
+      snapshotRef.current = null;
+      resortTrackerRef.current = createResortTracker<T>();
     }
 
     const asyncInputs: ResortInputs = [sortVersion, stableFilters, columns, sortKey, sort.direction];
@@ -326,7 +342,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // O(n) by id or position - no worker round trip needed). `null` means a
     // full re-sort is due (invalidated above, duplicate ids, replaced dataset).
     const snapshot = asyncSnapshotRef.current;
-    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : 'keep') : null;
+    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current) : null;
     if (applied) {
       asyncSnapshotRef.current = applied.snapshot;
       commitRows(applied.rows);
@@ -522,7 +538,10 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     () => applyHiddenRows(serverItems, isWindowed ? null : hiddenRowIds, getRowIdRef.current),
     [serverItems, isWindowed, hiddenRowIds, getRowIdRef],
   );
-  const clientResult = clientItemsAndTotal ?? asyncItems;
+  const lastResultRef = useRef<typeof asyncItems>(null);
+  // The last rows stay until the worker has the new ones.
+  const clientResult = clientItemsAndTotal ?? asyncItems ?? (useWorker ? lastResultRef.current : null);
+  lastResultRef.current = clientResult;
   const displayItems = isClientSide && clientResult ? clientResult.items : serverShown.rows;
   const hiddenRowGaps = isClientSide ? (clientResult?.gaps ?? null) : serverShown.gaps;
   const allFilteredItems = isClientSide && clientResult ? clientResult.all : EMPTY_ROWS as T[];

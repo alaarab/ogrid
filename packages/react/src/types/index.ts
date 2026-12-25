@@ -65,6 +65,8 @@ export type {
   IGridHidingActions,
   IGridFreezeActions,
   IGridEditBridge,
+  IHostFormulaEngine,
+  ICellsMovedEvent,
   IGridCellNavigator,
   ICellDropEvent,
   IRowOrderChange,

@@ -115,10 +115,11 @@ export function useOGridImperativeHandle<T>(params: UseOGridImperativeHandlePara
         sort: sortRef.current,
         // Only multi-level sorts add `sortModel`; `sort` alone describes a single level.
         ...(sortModelRef.current.length > 1 ? { sortModel: sortModelRef.current } : {}),
-        columnOrder: columnOrderRef.current ?? undefined,
-        columnWidths: Object.keys(columnWidthOverridesRef.current).length > 0 ? columnWidthOverridesRef.current : undefined,
-        filters: Object.keys(filtersRef.current).length > 0 ? filtersRef.current : undefined,
-        pinnedColumns: Object.keys(pinnedOverridesRef.current).length > 0 ? pinnedOverridesRef.current : undefined,
+        // Empty parts are there too, so that applying the state clears what was set since.
+        columnOrder: columnOrderRef.current ?? columnsRef.current.map((c) => c.columnId),
+        columnWidths: columnWidthOverridesRef.current,
+        filters: filtersRef.current,
+        pinnedColumns: pinnedOverridesRef.current,
       }),
       applyColumnState: (state: Partial<import('../types').IGridColumnState>) => {
         const visibilityModel = visibilityModelRef.current;

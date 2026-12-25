@@ -13,6 +13,7 @@ import {
 } from '@alaarab/ogrid-core';
 import { shiftFormulaCells, shiftFormulaReferences, adjustFormulaReferences, type StructureAxis } from '@alaarab/ogrid-core/formula';
 import { useLatestRef } from './useLatestRef';
+import type { InsertPlace } from './rowOrderSnapshot';
 import type { UseFormulaEngineResult } from './useFormulaEngine';
 import type {
   IColumnDef,
@@ -42,12 +43,16 @@ export interface UseOGridStructureEditsParams<T> {
   editVersionRef: { current: number };
   /** Bumped before rows are inserted or deleted, so the next data change re-sorts and new rows show in place. */
   structureVersionRef: { current: number };
+  /** Set to the row that new rows go next to, or null when only their place in the data is known. */
+  insertPlaceRef: { current: InsertPlace | null };
+  /** Selected rows, which deleted ones leave. */
+  selection: { selectedRows: ReadonlySet<RowId>; commit: (rowIds: Iterable<RowId>) => void };
   /** Controlled `columnOrder` prop, the effective order, and its writers. */
   columnOrder: string[] | undefined;
   effectiveColumnOrder: string[] | undefined;
   setInternalColumnOrder: Dispatch<SetStateAction<string[] | undefined>>;
   onColumnOrderChange?: (order: string[]) => void;
-  formulaEngine: Pick<UseFormulaEngineResult, 'enabled' | 'getAllFormulas' | 'loadFormulas'>;
+  formulaEngine: Pick<UseFormulaEngineResult, 'enabled' | 'getAllFormulas' | 'loadFormulas' | 'names'>;
   /** Engine follows formula text in the data (host-owned undo): leave its formulas alone. */
   formulasFollowData: boolean;
   validationRules: { rules: IDataValidationRule<T>[]; change: (rules: IDataValidationRule<T>[]) => void };
@@ -77,7 +82,7 @@ function warn(message: string): void {
  */
 export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T>): UseOGridStructureEditsResult<T> {
   const {
-    props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef,
+    props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef, selection,
     columnOrder, effectiveColumnOrder, setInternalColumnOrder, onColumnOrderChange,
     formulaEngine, formulasFollowData, bridgeRef, validationRules,
   } = params;
@@ -113,6 +118,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     columnOrder, onColumnOrderChange, formulaEngine, formulasFollowData,
   });
 
+  const selectionRef = useLatestRef(selection);
   const validationRef = useLatestRef(validationRules.rules);
   const validationChangeRef = useLatestRef(validationRules.change);
   // --- Formulas and validation ---
@@ -123,10 +129,10 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       let rules = before.validations, formulas = before.formulas;
       const columns = flattenColumns(columnsRef.current).map(c => c.columnId);
       for (const shift of shifts) {
-        if (formulas) formulas = shiftFormulaCells(formulas, shift.axis, shift.at, shift.count);
+        if (formulas) formulas = shiftFormulaCells(formulas, shift.axis, shift.at, shift.count, { names: engine.names });
         // A host whose formulas follow data owns the workbook metadata and
         // structural undo too. It shifts validations in the same transaction.
-        if (!followData) rules = shiftValidationRules(rules, columns, shift.axis, shift.at, shift.count);
+        if (!followData) rules = shiftValidationRules(rules, columns, shift.axis, shift.at, shift.count, engine.names);
         if (shift.axis === 'col') {
           if (shift.count < 0) columns.splice(shift.at, -shift.count);
           else columns.splice(shift.at, 0, ...Array.from({ length: shift.count }, (_, i) => `__inserted_${i}`));
@@ -175,10 +181,11 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     return removed;
   }, [emitRows, latest]);
 
-  const insertRowsInternal = useCallback((index: number, rows: T[]) => {
+  const insertRowsInternal = useCallback((index: number, rows: T[], place: InsertPlace | null) => {
     const at = Math.max(0, Math.min(dataRef.current.length, Math.trunc(index) || 0));
     const ids = rows.map((r) => latest.current.getRowId(r));
     const formulas = shiftMetadata([{ axis: 'row', at, count: rows.length }]);
+    insertPlaceRef.current = place;
     putRows(at, rows);
     // Undo removes the rows as they are then (edits included), so redo restores those.
     let removed: IRemovedRow<T>[] = rows.map((row, i) => ({ index: at + i, row }));
@@ -188,13 +195,14 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
         restoreMetadata(formulas.before);
       },
       () => {
+        insertPlaceRef.current = place;
         restoreRows(removed);
         restoreMetadata(formulas.after);
       },
     );
-  }, [latest, shiftMetadata, putRows, record, takeRows, restoreRows, restoreMetadata]);
+  }, [latest, shiftMetadata, insertPlaceRef, putRows, record, takeRows, restoreRows, restoreMetadata]);
 
-  const insertRows = useCallback((index: number, rows?: T[]) => {
+  const insertRowsAtPlace = useCallback((index: number, rows: T[] | undefined, place: InsertPlace | null) => {
     const st = latest.current;
     if (!st.canEditRows) {
       warn(isServerSide ? 'insertRows needs client-side data.' : 'insertRows needs an onRowsChange handler when you pass data.');
@@ -209,8 +217,9 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       newRows = [st.createRow(Math.max(0, Math.min(dataRef.current.length, index)))];
     }
     if (newRows.length === 0) return;
-    insertRowsInternal(index, newRows);
+    insertRowsInternal(index, newRows, place);
   }, [latest, isServerSide, insertRowsInternal]);
+  const insertRows = useCallback((index: number, rows?: T[]) => insertRowsAtPlace(index, rows, null), [insertRowsAtPlace]);
 
   const deleteRows = useCallback((rowIds: RowId[]) => {
     if (!latest.current.canEditRows) {
@@ -226,18 +235,28 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     if (indexes.length === 0) return;
     // Delete from the bottom up so each shift sees the rows above it unmoved.
     const formulas = shiftMetadata(indexes.slice().reverse().map((at) => ({ axis: 'row' as const, at, count: -1 })));
+    const selected = [...selectionRef.current.selectedRows].filter((id) => ids.has(id));
+    const setSelected = (isSelected: boolean) => {
+      if (selected.length === 0) return;
+      const others = [...selectionRef.current.selectedRows].filter((id) => !ids.has(id));
+      selectionRef.current.commit(isSelected ? [...others, ...selected] : others);
+    };
     let removed = takeRows(rowIds);
+    setSelected(false);
     record(
       () => {
+        insertPlaceRef.current = null;
         restoreRows(removed);
         restoreMetadata(formulas.before);
+        setSelected(true);
       },
       () => {
         removed = takeRows(rowIds);
         restoreMetadata(formulas.after);
+        setSelected(false);
       },
     );
-  }, [latest, isServerSide, shiftMetadata, takeRows, record, restoreRows, restoreMetadata]);
+  }, [latest, isServerSide, shiftMetadata, takeRows, record, restoreRows, restoreMetadata, insertPlaceRef, selectionRef]);
 
   // --- Columns ---
   const setOrder = useCallback((next: string[]) => {
@@ -391,8 +410,8 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     if (idx < 0) return;
     const at = position === 'above' ? idx : idx + 1;
     const create = st.createRow;
-    insertRows(at, Array.from({ length: count }, (_, i) => create(at + i)));
-  }, [latest, insertRows]);
+    insertRowsAtPlace(at, Array.from({ length: count }, (_, i) => create(at + i)), { rowId: st.getRowId(item), position });
+  }, [latest, insertRowsAtPlace]);
 
   const insertColumnsNear = useCallback((columnId: string, side: 'left' | 'right', count: number) => {
     if (!latest.current.canEditColumns || count < 1) return;
@@ -419,7 +438,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
 }
 
 /** Shift each rule from its surviving anchor, just as a cell formula moves on a structure edit. */
-function shiftValidationRules<T>(rules: IDataValidationRule<T>[], columns: string[], axis: StructureAxis, at: number, count: number): IDataValidationRule<T>[] {
+function shiftValidationRules<T>(rules: IDataValidationRule<T>[], columns: string[], axis: StructureAxis, at: number, count: number, names?: ReadonlySet<string>): IDataValidationRule<T>[] {
   if (!rules.length) return rules;
   const endDeleted = at - count;
   const move = (n: number) => n < at ? n : count > 0 ? n + count : Math.max(at, n + count);
@@ -434,7 +453,10 @@ function shiftValidationRules<T>(rules: IDataValidationRule<T>[], columns: strin
     // When the original anchor is removed, copy its formula to the first survivor before shifting references.
     const survivorCol = deleted.includes(anchor.columnId) ? columnIds[0] ?? '' : anchor.columnId;
     const survivorRow = axis === 'row' && count < 0 && anchor.row >= at && anchor.row < endDeleted ? Math.max(start, endDeleted) : anchor.row;
-    const shift = (formula: string) => shiftFormulaReferences(adjustFormulaReferences(formula, columns.indexOf(survivorCol) - columns.indexOf(anchor.columnId), survivorRow - anchor.row), axis, at, count);
+    const shift = (formula: string) => shiftFormulaReferences(
+      adjustFormulaReferences(formula, columns.indexOf(survivorCol) - columns.indexOf(anchor.columnId), survivorRow - anchor.row, { names }),
+      axis, at, count, { names },
+    );
     const next = { ...rule, columnIds, anchor: { columnId: survivorCol, row: axis === 'row' ? move(survivorRow) : survivorRow },
       ...(rule.rows || axis === 'row' ? { rows: { start: nextStart, ...(Number.isFinite(nextEnd) ? { end: nextEnd } : {}) } } : {}) };
     if (next.type === 'custom') next.formula = shift(next.formula);

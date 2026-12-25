@@ -208,13 +208,18 @@ export function shiftFormulaCells(
 /**
  * Rewrites the references to cells that were cut and pasted elsewhere, which
  * formulas follow: `$A$1` and `A1` alike. `move` gives the new place of a cell,
- * or undefined when it stayed. A range follows when all of it moved.
+ * or undefined when it stayed; `sheet` is the one the reference names, if any.
+ * A range follows when all of it moved.
  */
-export function moveFormulaReferences(formula: string, move: (cell: { col: number; row: number }) => { col: number; row: number } | undefined, options?: IReferenceOptions): string {
+export function moveFormulaReferences(
+  formula: string,
+  move: (cell: { col: number; row: number }, sheet: string | undefined) => { col: number; row: number } | undefined,
+  options?: IReferenceOptions,
+): string {
   return replaceReferences(formula, (reference) => {
     const { kind, sheet, start, end } = reference;
-    const first = sheet === undefined && (kind === 'cell' || kind === 'range') ? move(start) : undefined;
-    const last = first && move(end);
+    const first = kind === 'cell' || kind === 'range' ? move(start, sheet) : undefined;
+    const last = first && move(end, sheet);
     if (!first || !last || first.col - start.col !== last.col - end.col || first.row - start.row !== last.row - end.row) return reference;
     return { ...reference, start: { ...start, ...first }, end: { ...end, ...last } };
   }, options);

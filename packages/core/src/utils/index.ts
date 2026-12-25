@@ -174,6 +174,7 @@ export {
   applyCutClear,
   captureCutSource,
   resolveCutClear,
+  resolveCutMoves,
   tilePastedRows,
   formatTsvAsHtmlTable,
   parseHtmlClipboard,
@@ -182,7 +183,7 @@ export {
   copyCells,
   parseCopiedCell,
 } from './clipboardHelpers';
-export type { ICutSource, ICopiedCell, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
+export type { ICutSource, ICopiedCell, IMovedCell, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
 export { applyFillValues, areFillCompatible, computeFillRange, computeFillDragEdits, computeAutoFillEndRow } from './fillHelpers';
 export { detectFillSeries } from './fillSeries';
 export type { IFillSeries, IDetectFillSeriesOptions } from './fillSeries';

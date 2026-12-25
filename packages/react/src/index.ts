@@ -73,6 +73,8 @@ export type {
   ICellDropEvent,
   ISheetDef,
   IFormulaCellWriter,
+  IHostFormulaEngine,
+  ICellsMovedEvent,
   IRowsChangeEvent,
   IColumnsChangeEvent,
   IGridStructureActions,
@@ -343,6 +345,7 @@ export type {
   StyledLoadingOverlayProps,
 } from './components/createStyledKitComponents';
 export { BaseDataGridTableInner, createDataGridTable } from './components/BaseDataGridTable';
+export { getOverlayContainer, getPopoverContainer } from './utils/overlayContainer';
 export type {
   DataGridStyles,
   DataGridPrimitives,

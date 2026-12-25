@@ -43,7 +43,7 @@ export interface MoveCellRangeParams<T> {
   targetCol: number;
   /** Ctrl-drag: copy instead of move; the source is left intact. */
   copy?: boolean;
-  /** Where the block came from in sheet space, so formulas shift by the offset. */
+  /** Where the block came from in sheet space, so that copied formulas shift by the offset. */
   formulaSource?: IPasteFormulaSource;
   /** Formula support; omit for a plain value grid. */
   formulaOptions?: RangeMoveFormulaOptions<T>;
@@ -119,7 +119,8 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
           formulaWrites.push({ col, row, formula });
         }
       }),
-      source: formulaSource,
+      // Like a cut, a move leaves formulas as they are; a copy shifts them.
+      source: copy ? formulaSource : undefined,
       formulaRow: formulaOptions.formulaRow,
       names: formulaOptions.names,
     },
@@ -137,13 +138,9 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
   const width = parsed.reduce((w, row) => Math.max(w, row.length), 0);
   const destEndRow = targetRow + parsed.length - 1;
   const destEndCol = targetCol + width - 1;
-  const clearEvents = applyCutClear(norm, items, visibleCols).filter(
-    (e) =>
-      !(e.rowIndex >= targetRow && e.rowIndex <= destEndRow && inRange(e.columnId)),
-  );
-  function inRange(columnId: string): boolean {
-    const c = visibleCols.findIndex((col) => col.columnId === columnId);
-    return c >= targetCol && c <= destEndCol;
-  }
+  const clearEvents = applyCutClear(norm, items, visibleCols).filter(({ rowIndex: row, columnId }) => {
+    const col = visibleCols.findIndex((column) => column.columnId === columnId);
+    return !isCoveredCell?.(row, col) && !(row >= targetRow && row <= destEndRow && col >= targetCol && col <= destEndCol);
+  });
   return [...pasteEvents, ...clearEvents];
 }

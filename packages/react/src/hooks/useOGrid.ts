@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { useMemo, useCallback, useState, useRef } from 'react';
+import { useMemo, useCallback, useLayoutEffect, useState, useRef } from 'react';
 
 import { getCellValue, flattenColumns } from '../utils';
 import { useOGridPagination } from './useOGridPagination';
@@ -21,6 +21,7 @@ import { useOGridFormulas } from './useOGridFormulas';
 import { useConditionalFormatting } from './useConditionalFormatting';
 import { useOGridChrome } from './useOGridChrome';
 import { useOGridQuickFilter } from './useOGridQuickFilter';
+import type { InsertPlace } from './rowOrderSnapshot';
 import { useOGridStructureEdits } from './useOGridStructureEdits';
 import { useOGridCellApi } from './useOGridCellApi';
 import { useOGridNameBox } from './useOGridNameBox';
@@ -106,16 +107,25 @@ export function useOGrid<T>(
   const displayData = data ?? internalData;
   const displayLoading = controlledLoading ?? internalLoading;
 
+  // Rows are sorted and filtered while rendering and formulas calculated after
+  // it, so rows that a render sorted by old results are sorted once more.
   const formulaSort = useRef<{ value: (item: T, col: number) => unknown } | null>(null);
-  const [formulaSortReady, setFormulaSortReady] = useState(false);
+  const sortedInRender = useRef<'no' | 'maybe' | 'yes'>('no');
+  sortedInRender.current = 'maybe';
+  const [formulaSortVersion, setFormulaSortVersion] = useState(0);
   const onSortedFormulaRecalc = useCallback((result: import('@alaarab/ogrid-core').IRecalcResult) => {
-    setFormulaSortReady(true);
+    if (sortedInRender.current === 'yes') setFormulaSortVersion((version) => version + 1);
+    sortedInRender.current = 'no';
     props.onFormulaRecalc?.(result);
   }, [props.onFormulaRecalc]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
   const processingColumns = useMemo(() => !props.formulas ? sortFilterColumns : sortFilterColumns.map((column, col) => ({
     ...column,
-    valueGetter: (item: T) => formulaSortReady ? formulaSort.current?.value(item, col) : getCellValue(item, column),
-  })), [sortFilterColumns, props.formulas, formulaSortReady]);
+    valueGetter: (item: T) => {
+      if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
+      return formulaSort.current ? formulaSort.current.value(item, col) : getCellValue(item, column);
+    },
+  })), [sortFilterColumns, props.formulas, formulaSortVersion]);
 
   // --- Sub-hooks ---
   const paginationState = useOGridPagination({
@@ -171,8 +181,17 @@ export function useOGrid<T>(
       });
   }, [searchColumns, processingColumns, visibleColumns]);
   const structureVersionRef = useRef(0);
+  const insertPlaceRef = useRef<InsertPlace | null>(null);
+  // Rows that came from outside, and not from an edit of rows in the grid.
+  const rowsSeenRef = useRef({ data: displayData, structure: 0, sheet: props.activeSheet, version: 0 });
+  if (rowsSeenRef.current.data !== displayData) {
+    const { structure, sheet, version } = rowsSeenRef.current;
+    const isOutside = structure === structureVersionRef.current && sheet === props.activeSheet;
+    rowsSeenRef.current = { data: displayData, structure: structureVersionRef.current, sheet: props.activeSheet, version: isOutside ? version + 1 : version };
+  }
+  const rowsVersion = rowsSeenRef.current.version;
   const dataFetchingState = useOGridDataFetching({
-    isServerSide, dataSource, dataSourceKey, displayData, getRowId, editVersionRef, structureVersionRef, columns: processingColumns,
+    isServerSide, dataSource, dataSourceKey, displayData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef, columns: processingColumns,
     stableFilters: filtersState.stableFilters, sort: sortingState.sort, sortModel: sortingState.sortModel,
     sortVersion: sortingState.sortVersion,
     page, pageSize, paginate: !fullyVirtualized,
@@ -280,6 +299,13 @@ export function useOGrid<T>(
     const value = formulaEngine.getFormulaValue(col, row);
     return value === undefined ? getCellValue(item, columns[col] as typeof columns[number]) : value;
   } };
+  const isFirstCommit = useRef(true);
+  useLayoutEffect(() => {
+    // A host's engine has its results already, and the first render could not use them.
+    if (isFirstCommit.current && props.formulaEngine && sortedInRender.current === 'yes') setFormulaSortVersion((version) => version + 1);
+    isFirstCommit.current = false;
+    sortedInRender.current = 'no';
+  });
   // Stats cover hidden rows too (Excel semantics); hidden rows are simply not painted.
   const conditionalFormat = useConditionalFormatting({
     rules: props.conditionalFormats, items: sheetItems, columns, formulaEngine, formulaVersion: dgFormulaProps.formulaVersion,
@@ -307,7 +333,8 @@ export function useOGrid<T>(
   const gridEditBridgeRef = useRef<IGridEditBridge<T> | null>(null);
   const cellApi = useOGridCellApi({ sheetItems, columns, getRowId, formulaEngine, bridgeRef: gridEditBridgeRef });
   const structure = useOGridStructureEdits({
-    props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef,
+    props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef,
+    selection: { selectedRows: effectiveSelectedRows, commit: selection.commitSelection },
     columnOrder, effectiveColumnOrder, setInternalColumnOrder: columnLayout.setInternalColumnOrder, onColumnOrderChange,
     formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef,
   });
@@ -418,7 +445,7 @@ export function useOGrid<T>(
     ...dgFilterProps,
     layoutMode, suppressHorizontalScroll, stickyHeader: stickyHeader ?? true, columnReorder, responsiveColumns,
     onFitHiddenColumnsChange: visibilityModel?.onFitHiddenColumnsChange,
-    virtualScroll, rowHeight, density, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy, announcements: props.announcements,
+    virtualScroll, rowHeight, density, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy, 'aria-describedby': props['aria-describedby'], announcements: props.announcements,
     mergedCells, frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, conditionalFormat,
     dataValidations: validationRules.rules, onDataValidationsChange: validationRules.change,
     allowValidationEditing: props.allowValidationEditing, circleInvalidData: props.circleInvalidData,
@@ -428,7 +455,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     rowOrderRows: rowDragging && !isServerSide ? displayData : undefined,
     findReplace, findRows, onFindPageChange: findRows ? setPage : undefined,
-    cellNavigatorRef: nameBox.cellNavigatorRef,
+    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, rowsVersion,
     ...dgNoteProps,
     emptyState: dgEmptyState,
     ...dgFormulaProps,
@@ -443,13 +470,13 @@ export function useOGrid<T>(
     isWindowed, page, pageSize, displayTotalCount, statusBarConfig,
     isLoadingResolved, dgFilterProps,
     layoutMode, suppressHorizontalScroll, stickyHeader, columnReorder, responsiveColumns, visibilityModel?.onFitHiddenColumnsChange, virtualScroll,
-    rowHeight, density, ariaLabel, ariaLabelledBy, props.announcements, mergedCells, conditionalFormat,
+    rowHeight, density, ariaLabel, ariaLabelledBy, props['aria-describedby'], props.announcements, mergedCells, conditionalFormat,
     rowResize, rowHeights, onRowResized, structureActions, hidingActions, dgNoteProps,
     freeze.frozenRows, freeze.frozenColumns, freeze.freezeActions, gridMenus, pinnedOverrides,
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     validationRules.rules, validationRules.change, props.allowValidationEditing, props.circleInvalidData, props.onValidationFail, validationContext,
     findReplace, findRows, setPage,
-    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps,
+    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, rowsVersion,
   ]);
 
   const pagination = useMemo<UseOGridPagination>(() => ({

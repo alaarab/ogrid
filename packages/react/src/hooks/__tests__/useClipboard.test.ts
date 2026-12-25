@@ -324,7 +324,8 @@ describe('useClipboard', () => {
       rerender({ activeCell: { rowIndex: 1, columnIndex: 1 } });
       act(() => { result.current.handlePasteEvent({ clipboardData: { getData: () => '' }, preventDefault: jest.fn() }); });
       expect(onCellValueChanged).toHaveBeenCalledTimes(1);
-      expect(onCellValueChanged).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 1, columnId: 'score', newValue: '10' }));
+      // The number that the cell holds, not its text.
+      expect(onCellValueChanged).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 1, columnId: 'score', newValue: 10 }));
     });
 
     it('cut marks the cut range; the following paste event moves the values and clears the source', () => {

@@ -27,8 +27,10 @@ export interface CellDropEvent<T> {
 }
 
 export interface UseGridDragDropParams<T> {
-  /** Displayed rows, in order. */
+  /** Displayed rows, in order. Those of a windowed source are sparse. */
   items: T[];
+  /** Which sheet the rows are of; each has its own dropped order. */
+  sheetKey?: string;
   getRowId: (item: T) => RowId;
   /** Visible columns the drop target indexes into. */
   visibleCols: IColumnDef<T>[];
@@ -141,15 +143,16 @@ function cellFromEvent(
  * Reads whether the host itself moved rows since the last read: rows present
  * before and after are now in another order. Edits, inserts and removals don't
  * count. A dropped order is kept until then, so it works both for hosts that
- * apply `onRowOrderChange` and for hosts that only record it.
+ * apply `onRowOrderChange` and for hosts that only record it. The rows of
+ * another sheet are not in another order: they are others.
  */
-export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => RowId, enabled = true): () => boolean {
-  const previousRef = useRef<Map<RowId, number> | null>(null);
+export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => RowId, enabled = true, sheetKey?: string): () => boolean {
+  const previousRef = useRef<{ sheetKey?: string; places: Map<RowId, number> } | null>(null);
   return useCallback(() => {
     if (!enabled) return false;
-    const previous = previousRef.current;
+    const previous = previousRef.current?.sheetKey === sheetKey ? previousRef.current?.places : undefined;
     const next = new Map(rows.map((row, i) => [getRowId(row), i]));
-    previousRef.current = next;
+    previousRef.current = { sheetKey, places: next };
     if (!previous) return false;
     let last = -1;
     for (const id of next.keys()) {
@@ -159,7 +162,20 @@ export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => R
       last = position;
     }
     return false;
-  }, [rows, getRowId, enabled]);
+  }, [rows, getRowId, enabled, sheetKey]);
+}
+
+/** The order that rows were dropped in, of each sheet. */
+export function useDroppedOrder(sheetKey = ''): [RowId[] | null, (next: RowId[] | null | ((previous: RowId[] | null) => RowId[] | null)) => void] {
+  const [orders, setOrders] = useState<ReadonlyMap<string, RowId[] | null>>(new Map());
+  const setOrder = useCallback((next: RowId[] | null | ((previous: RowId[] | null) => RowId[] | null)) => {
+    setOrders((all) => {
+      const previous = all.get(sheetKey) ?? null;
+      const order = typeof next === 'function' ? next(previous) : next;
+      return order === previous ? all : new Map(all).set(sheetKey, order);
+    });
+  }, [sheetKey]);
+  return [orders.get(sheetKey) ?? null, setOrder];
 }
 
 const DROP_TARGET_ATTR = 'data-ogrid-drop-target';
@@ -175,7 +191,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
     items, getRowId, visibleCols, colOffset, wrapperRef, containerRef,
     rowDragging, onRowOrderChange, sorted,
     rangeMove, selectionRange, selectedRowIds, activeCell, setActiveCell, setSelectionRange, moveRangeTo,
-    cellDrop, onCellDrop, dropTextAt, recordAction,
+    cellDrop, onCellDrop, dropTextAt, recordAction, sheetKey,
   } = params;
 
   const getRowIdRef = useLatestRef(getRowId);
@@ -183,7 +199,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   const colOffsetRef = useLatestRef(colOffset);
 
   // ── Uncontrolled order override ─────────────────────────────────────────
-  const [orderOverride, setOrderOverride] = useState<RowId[] | null>(null);
+  const [orderOverride, setOrderOverride] = useDroppedOrder(sheetKey);
   const orderedItems = useMemo(
     () => (orderOverride ? applyRowOrder(items, orderOverride, getRowId) : items),
     [items, orderOverride, getRowId],
@@ -191,15 +207,16 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   const orderedItemsRef = useLatestRef(orderedItems);
   const itemsRef = useLatestRef(items);
   const onRowOrderChangeRef = useLatestRef(onRowOrderChange);
-  const hostReordered = useHostReordered(items, getRowId);
+  const hostReordered = useHostReordered(items, getRowId, !!rowDragging, sheetKey);
   useEffect(() => {
+    if (!rowDragging) return;
     const dropOrder = hostReordered();
     setOrderOverride((previous) => {
       if (!previous || dropOrder) return null;
       const ids = applyRowOrder(items, previous, getRowId).map(getRowId);
       return ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
     });
-  }, [items, getRowId, hostReordered]);
+  }, [items, getRowId, hostReordered, rowDragging, setOrderOverride]);
 
   // ── Drag state ──────────────────────────────────────────────────────────
   const [isDraggingRow, setIsDraggingRow] = useState(false);
@@ -208,13 +225,13 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   const [rangeMoveHandle, setRangeMoveHandle] = useState<{ top: number; left: number } | null>(null);
 
   const dragKindRef = useRef<'row' | 'range' | 'external' | null>(null);
-  const rowBlockRef = useRef<number[]>([]);
+  const draggedRowsRef = useRef<RowId[]>([]);
   const dropGapRef = useRef<number | null>(null);
   const hoverCellRef = useRef<HTMLElement | null>(null);
 
   const clearDragState = useCallback(() => {
     dragKindRef.current = null;
-    rowBlockRef.current = [];
+    draggedRowsRef.current = [];
     dropGapRef.current = null;
     if (hoverCellRef.current) {
       hoverCellRef.current.removeAttribute(DROP_TARGET_ATTR);
@@ -250,7 +267,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
         redo: () => emit(afterIds, fromIndex, toIndex),
       });
     },
-    [recordAction, getRowIdRef, orderedItemsRef, itemsRef, onRowOrderChangeRef],
+    [recordAction, getRowIdRef, orderedItemsRef, itemsRef, onRowOrderChangeRef, setOrderOverride],
   );
 
   const handleRowDragStart = useCallback(
@@ -265,7 +282,8 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
         row !== undefined && selectedRowIds.has(getRowIdRef.current(row))
           ? blockIndices(rows, selectedRowIds, getRowIdRef.current)
           : [rowIndex];
-      rowBlockRef.current = block.length > 0 ? block : [rowIndex];
+      // By id: rows can be added above them during the drag.
+      draggedRowsRef.current = block.flatMap((index) => rows[index] === undefined ? [] : [getRowIdRef.current(rows[index] as T)]);
       dragKindRef.current = 'row';
       setIsDraggingRow(true);
       const dt = e.dataTransfer;
@@ -384,7 +402,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
       if (kind === 'row') {
         e.preventDefault();
         const gap = dropGapRef.current;
-        const block = rowBlockRef.current;
+        const block = blockIndices(orderedItemsRef.current, new Set(draggedRowsRef.current), getRowIdRef.current);
         if (gap != null && block.length > 0) {
           const event = computeRowOrderChange(orderedItemsRef.current, block, gap, getRowIdRef.current);
           if (event) applyRowOrderChange(event);

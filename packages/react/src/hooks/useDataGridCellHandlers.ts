@@ -38,8 +38,13 @@ export function useDataGridCellHandlers<T>(
   // Windowed sources read the loaded rows by absolute index (see useDataGridState).
   const rows = props.windowed?.loadedRows ?? props.items;
   const { commitCellEdit, setEditingCell, setPendingEditorValue, cancelPopoverEdit } = editing;
-  const { handleCellMouseDown, setActiveCell, handlePaste } = interaction;
-  const { handleCellContextMenu, handleLongPressStart, handleLongPressEnd } = ctxMenu;
+  const { handleCellMouseDown, setActiveCell, handlePaste, selectForMenu } = interaction;
+  const { handleCellContextMenu: openContextMenu, handleLongPressStart, handleLongPressEnd } = ctxMenu;
+  const handleCellContextMenu = useCallback((e: { clientX: number; clientY: number; preventDefault?: () => void; currentTarget?: EventTarget | null }) => {
+    const cell = parseCellCoords((e.currentTarget ?? null) as HTMLElement | null);
+    if (cell) selectForMenu(cell.row, cell.col);
+    openContextMenu(e);
+  }, [selectForMenu, openContextMenu]);
 
   const handlePasteVoid = useCallback(() => { void handlePaste(); }, [handlePaste]);
 

@@ -179,7 +179,6 @@ export class FormulaEngine {
   /** High-water mark of formula cells past the data, so range reads include them (reset by clear()). */
   private maxFormulaRow = -1;
   private maxFormulaCol = -1;
-  /** column -> rows holding formula cells (main sheet), for range overlays. */
   /** Formula cells by column and row, with their value (`NOT_COMPUTED` until the first recalc), for reading ranges quickly. */
   private readonly formulaRowsByCol = new Map<number, Map<number, unknown>>();
 
@@ -527,6 +526,11 @@ export class FormulaEngine {
     this.formulaRowsByCol.clear();
     this.maxFormulaRow = -1;
     this.maxFormulaCol = -1;
+  }
+
+  /** How many cells have a formula. */
+  get formulaCount(): number {
+    return this.formulas.size;
   }
 
   /**

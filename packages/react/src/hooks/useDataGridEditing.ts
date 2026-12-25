@@ -142,6 +142,14 @@ export function useDataGridEditing<T>(
       globalColIndex: number,
       options?: ICellEditCommitOptions
     ) => {
+      if (options?.unchanged) {
+        setEditingCell(null);
+        setPopoverAnchorEl(null);
+        setPendingEditorValue(undefined);
+        if (!options.skipAdvance) advance(rowIndex, globalColIndex, options.move);
+        return;
+      }
+
       // --- Formula detection ---
       if (formulas && typeof newValue === 'string' && newValue.startsWith('=') && setFormulaRef.current) {
         // Find column index in flat columns array

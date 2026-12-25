@@ -256,12 +256,23 @@ describe('useCellClipboard onPaste (native paste event)', () => {
     act(() => { clipResult.current.onPaste(noRange); });
     act(() => rangeResult.current.startRange(0, 0));
     rerender({ range: rangeResult.current });
-    const empty = makeEvent('  \n');
+    const empty = makeEvent('');
     act(() => { clipResult.current.onPaste(empty); });
 
     expect(noRange.preventDefault).not.toHaveBeenCalled();
     expect(empty.preventDefault).not.toHaveBeenCalled();
     expect(events).toEqual([]);
+  });
+
+  it('pastes a blank cell, which clears the target', () => {
+    const { rangeResult, clipResult, rerender, events } = setup();
+    act(() => rangeResult.current.startRange(0, 0));
+    rerender({ range: rangeResult.current });
+    const blank = makeEvent('\n');
+    act(() => { clipResult.current.onPaste(blank); });
+
+    expect(blank.preventDefault).toHaveBeenCalled();
+    expect(events).toHaveLength(1);
   });
 
   it('completes a pending cut exactly like pasteRange', async () => {

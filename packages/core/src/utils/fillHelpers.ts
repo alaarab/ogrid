@@ -147,7 +147,9 @@ export function applyFillValues<T>(
   visibleCols: IColumnDef<T>[],
   formulaOptions?: IFillFormulaOptions<T>,
   sourceRange?: ISelectionRange,
-  seriesOptions?: IFillSeriesOptions
+  seriesOptions?: IFillSeriesOptions,
+  /** Cells covered by a merged cell keep what they hold. */
+  isCoveredCell?: (row: number, col: number) => boolean,
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
   const src = sourceRange ? normalizeSelectionRange(sourceRange) : null;
@@ -179,7 +181,7 @@ export function applyFillValues<T>(
       const startItem = items[srcRow];
       const startColDef = visibleCols[srcCol];
       if (!startItem || !startColDef) continue;
-      if (row >= items.length || col >= visibleCols.length) continue;
+      if (row >= items.length || col >= visibleCols.length || isCoveredCell?.(row, col)) continue;
       const item = items[row];
       const colDef = visibleCols[col];
       if (item === undefined || colDef === undefined) continue;

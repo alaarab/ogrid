@@ -20,6 +20,8 @@ export interface UseFormulaBarParams {
   getRawValue?: (col: number, row: number) => unknown;
   /** Set formula for a cell. */
   setFormula?: (col: number, row: number, formula: string | null) => void;
+  /** The name of the sheet, for its own references to be shown with it. */
+  sheet?: string;
   /** Commit a non-formula value change. */
   onCellValueChanged?: (col: number, row: number, value: unknown) => void;
 }
@@ -54,7 +56,7 @@ export interface UseFormulaBarResult {
 }
 
 export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult {
-  const { activeCol, activeRow, activeCellRef, getFormula, getRawValue, setFormula, onCellValueChanged } = params;
+  const { activeCol, activeRow, activeCellRef, getFormula, getRawValue, setFormula, onCellValueChanged, sheet } = params;
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
@@ -87,7 +89,8 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
   const onCommit = useCallback(() => {
     // Enter in the read-only bar (focused but not editing) must not commit:
     // `editText` is stale or empty there, and committing it would erase the cell.
-    if (!isEditing || activeCol == null || activeRow == null || !setFormula) return;
+    // Neither must the blur that follows Enter or Escape.
+    if (!isEditing || !isFormulaBarEditing.current || activeCol == null || activeRow == null || !setFormula) return;
     processFormulaBarCommit(editText, activeCol, activeRow, setFormula, onCellValueChanged);
     setIsEditing(false);
     isFormulaBarEditing.current = false;
@@ -119,8 +122,8 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
   // Extract references from current text (for highlighting)
   const currentText = isEditing ? editText : displayText;
   const referencedCells = useMemo(
-    () => extractFormulaReferences(currentText),
-    [currentText]
+    () => extractFormulaReferences(currentText, sheet),
+    [currentText, sheet]
   );
 
   return {

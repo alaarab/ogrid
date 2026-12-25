@@ -1,12 +1,14 @@
 import { useMemo, useCallback, useEffect } from 'react';
 import type { RefObject } from 'react';
-import type { RowId, IColumnDef, ICellValueChangedEvent } from '../types';
+import type { RowId, IColumnDef, ICellValueChangedEvent, IOGridDataGridProps } from '../types';
 import type { IFillFormulaOptions } from '../utils';
 import type { ScrollToRowIndex } from '../utils/scrollCellIntoView';
 import { formatCellReference, getCellValue, expandRangeToMerges, isCoveredCell } from '../utils';
 import type { IMergeLayout } from '../utils';
 import type { ISelectionRange } from '../types';
-import { applyPastedValues, moveCellRange, normalizeSelectionRange, parseTsvClipboard } from '@alaarab/ogrid-core';
+import { applyPastedValues, captureCutSource, moveCellRange, normalizeSelectionRange, parseTsvClipboard, resolveCutMoves } from '@alaarab/ogrid-core';
+import type { IMovedCell } from '@alaarab/ogrid-core';
+import { moveFormulaReferences } from '@alaarab/ogrid-core/formula';
 import { useCellSelection } from './useCellSelection';
 import { useClipboard } from './useClipboard';
 import { useKeyboardNavigation } from './useKeyboardNavigation';
@@ -92,6 +94,12 @@ export interface UseDataGridInteractionParams<T> {
   setFormula?: (col: number, row: number, formula: string | null) => void;
   /** Computed value of a formula cell (flat column + sheet row), for "paste values only". */
   getFormulaValue?: (col: number, row: number) => unknown;
+  sheetKey?: string;
+  sheetName?: string;
+  getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
+  getSheetItem?: IOGridDataGridProps<T>['getSheetItem'];
+  formulaNames?: IOGridDataGridProps<T>['formulaNames'];
+  onCellsMoved?: IOGridDataGridProps<T>['onCellsMoved'];
   /** Called when a cell is clicked during formula editing to insert a cell reference. */
   onFormulaInsertReference?: (reference: string) => boolean;
   /** Formula engine column of a column id (flat index), or -1. Defaults to the flat column lookup. */
@@ -249,6 +257,8 @@ export function useDataGridInteraction<T>(
   const visibleColsRef = useLatestRef(visibleCols);
   const formulaColRef = useLatestRef(params.formulaCol);
   const formulaRowRef = useLatestRef(params.formulaRow);
+  const { formulaNames } = params;
+  const getSheetItemRef = useLatestRef(params.getSheetItem);
 
   // Host-supplied undo/redo takes over from the internal stack.
   const onUndoPropRef = useLatestRef(onUndoProp);
@@ -268,6 +278,7 @@ export function useDataGridInteraction<T>(
   const undoRedo = useUndoRedo<T>({
     onCellValueChanged: hostFormulaHistory ? undefined : onCellValueChangedProp,
     formulaCells: hostFormulaHistory ? undefined : formulaCells,
+    historyKey: params.sheetKey,
   });
   const onCellValueChangedPropRef = useLatestRef(onCellValueChangedProp);
   const formulaCellsRef = useLatestRef(formulaCells);
@@ -336,7 +347,7 @@ export function useDataGridInteraction<T>(
     const oldFormula = fc.getFormula(col, row) || null;
     const newFormula = formula || null;
     if (oldFormula === newFormula) return;
-    const item = itemsRef.current[displayRow];
+    const item = displayRow < 0 ? getSheetItemRef.current?.(row) : itemsRef.current[displayRow];
     const colDef = flatColumnsRef.current?.[col];
     if (item === undefined || !colDef) return;
     const raw = getCellValue<T>(item, colDef);
@@ -352,7 +363,7 @@ export function useDataGridInteraction<T>(
     // Let the host invalidate its previous output before publishing the new
     // formula's result; document edits and their cache snapshots stay atomic.
     fc.setFormula(col, row, newFormula);
-  }, [formulaCellsRef, itemsRef, flatColumnsRef, onCellValueChangedPropRef]);
+  }, [formulaCellsRef, itemsRef, flatColumnsRef, onCellValueChangedPropRef, getSheetItemRef]);
   const rawWriteSheetFormula = useMemo(() => {
     if (!formulas) return undefined;
     return hostFormulaHistory
@@ -416,6 +427,28 @@ export function useDataGridInteraction<T>(
     expandRange,
   });
 
+  // References in formulas follow the cells they name when those move.
+  const moveStateRef = useLatestRef({ onCellsMoved: params.onCellsMoved, getAllFormulas: params.getAllFormulas, formulaNames, sheetName: params.sheetName });
+  const onCellsMoved = useCallback((moved: IMovedCell[]) => {
+    const { onCellsMoved: report, getAllFormulas, formulaNames: names, sheetName } = moveStateRef.current;
+    const place = (row: number, column: number) => {
+      const id = visibleColsRef.current[column]?.columnId;
+      return { col: id === undefined ? -1 : formulaColRef.current?.(id) ?? column, row: formulaRowRef.current?.(row) ?? row };
+    };
+    const cells = moved
+      .map(({ fromRow, fromCol, toRow, toCol }) => ({ from: place(fromRow, fromCol), to: place(toRow, toCol) }))
+      .filter(({ from, to }) => Math.min(from.col, from.row, to.col, to.row) >= 0 && (from.col !== to.col || from.row !== to.row));
+    if (cells.length === 0) return;
+    if (report) { report({ cells }); return; }
+    const newPlaces = new Map(cells.map(({ from, to }) => [`${from.col},${from.row}`, to]));
+    const displayRows = new Map(itemsRef.current.map((_, row) => [formulaRowRef.current?.(row) ?? row, row]));
+    const isThisSheet = (sheet: string | undefined) => sheet === undefined || sheet.toUpperCase() === sheetName?.toUpperCase();
+    for (const { col, row, formula } of getAllFormulas?.() ?? []) {
+      const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names });
+      if (next !== formula) rawFormulaRef.current?.(col, row, next, displayRows.get(row) ?? -1);
+    }
+  }, [moveStateRef, visibleColsRef, formulaColRef, formulaRowRef, itemsRef, rawFormulaRef]);
+
   const formulaRowForClipboard = useCallback((row: number) => formulaRowRef.current?.(row) ?? row, [formulaRowRef]);
   const {
     handleCopy, handleCut, handleCopyEvent, handleCutEvent, handlePaste, handlePasteEvent,
@@ -426,6 +459,7 @@ export function useDataGridInteraction<T>(
     onClipboardError,
     afterBatch,
     onCutClear: event => rawValueRef.current?.(event),
+    onCellsMoved,
     previewCutClears: read => validationBatchRef.current?.previewClears(read),
     visibleCols,
     colOffset,
@@ -442,6 +476,8 @@ export function useDataGridInteraction<T>(
     setFormula: viewFormulas?.setFormula,
     getFormulaValue: viewFormulas?.getFormulaValue,
     formulaRow: formulaRowForClipboard,
+    sheetKey: params.sheetKey,
+    formulaNames,
     isCoveredCell: isCoveredMergeCell,
   });
   const handlePasteValues = useCallback(() => { void handlePasteValuesAsync(); }, [handlePasteValuesAsync]);
@@ -462,8 +498,9 @@ export function useDataGridInteraction<T>(
       hasFormula: viewFormulas.hasFormula,
       setFormula: viewFormulas.setFormula,
       formulaRow: (row: number) => formulaRowRef.current?.(row) ?? row,
+      names: formulaNames,
     };
-  }, [viewFormulas, flatColumns, colOffset, formulaRowRef]);
+  }, [viewFormulas, flatColumns, colOffset, formulaRowRef, formulaNames]);
   const moveFormulaSource = useMemo(() => {
     if (!moveFormulaOptions || !selectionRange || !flatColIndexById) return undefined;
     const norm = normalizeSelectionRange(selectionRange);
@@ -500,17 +537,34 @@ export function useDataGridInteraction<T>(
       if (!selectionRange) return;
       const source = normalizeSelectionRange(selectionRange);
       const destination = { startRow: targetRow, endRow: targetRow + source.endRow - source.startRow, startCol: targetCol, endCol: targetCol + source.endCol - source.startCol };
-      applyDragEdits(() => moveCellRange({
-        items, visibleCols, source: selectionRange, targetRow, targetCol, copy,
-        formulaOptions: moveFormulaOptions, formulaSource: moveFormulaSource,
-        isCoveredCell: isCoveredMergeCell,
-      }), true, event => {
+      const isClear = (event: ICellValueChangedEvent<T>) => {
         const col = visibleCols.findIndex(c => c.columnId === event.columnId);
         return !copy && event.rowIndex >= source.startRow && event.rowIndex <= source.endRow && col >= source.startCol && col <= source.endCol
           && !(event.rowIndex >= destination.startRow && event.rowIndex <= destination.endRow && col >= destination.startCol && col <= destination.endCol);
-      });
+      };
+      applyDragEdits(() => {
+        const movedFormulas: string[] = [];
+        const events = moveCellRange({
+          items, visibleCols, source: selectionRange, targetRow, targetCol, copy,
+          formulaOptions: moveFormulaOptions && {
+            ...moveFormulaOptions,
+            setFormula: (col, row, formula) => {
+              if (formula !== null) movedFormulas.push(`${row}|${moveFormulaOptions.flatColumns[col]?.columnId}`);
+              return moveFormulaOptions.setFormula?.(col, row, formula);
+            },
+          },
+          formulaSource: moveFormulaSource,
+          isCoveredCell: isCoveredMergeCell,
+        });
+        if (!copy) afterBatch(() => onCellsMoved(resolveCutMoves({
+          cut: captureCutSource(source, items, visibleCols, getRowId, ''), text: '',
+          pasteEvents: events.filter((event) => !isClear(event)), pastedFormulaCells: movedFormulas,
+          anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId,
+        })));
+        return events;
+      }, true, isClear);
     },
-    [selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits],
+    [selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits, afterBatch, onCellsMoved, getRowId],
   );
 
   const dropTextAt = useCallback(
@@ -522,6 +576,7 @@ export function useDataGridInteraction<T>(
           flatColumns: moveFormulaOptions.flatColumns,
           setFormula: moveFormulaOptions.setFormula,
           formulaRow: moveFormulaOptions.formulaRow,
+          names: moveFormulaOptions.names,
         },
         isCoveredMergeCell,
       ));
@@ -559,11 +614,22 @@ export function useDataGridInteraction<T>(
     [handleCellMouseDownBase, wrapperRef, onFormulaInsertReferenceRef, colOffset, visibleColsRef, formulaColRef, formulaRowRef]
   );
 
+  // Right-clicking a cell outside the selection selects it: the menu is about the cell that was clicked.
+  const selectionRangeRef = useLatestRef(selectionRange);
+  const selectForMenu = useCallback((rowIndex: number, globalColIndex: number) => {
+    const col = globalColIndex - colOffset;
+    if (col < 0) return;
+    const selected = selectionRangeRef.current && normalizeSelectionRange(selectionRangeRef.current);
+    if (selected && rowIndex >= selected.startRow && rowIndex <= selected.endRow && col >= selected.startCol && col <= selected.endCol) return;
+    setSelectionRange({ startRow: rowIndex, startCol: col, endRow: rowIndex, endCol: col });
+    setActiveCell({ rowIndex, columnIndex: globalColIndex });
+  }, [colOffset, selectionRangeRef, setSelectionRange, setActiveCell]);
+
   const fillFormulaOptions = useMemo<IFillFormulaOptions<T> | undefined>(() => {
     if (!viewFormulas || !flatColumns) return undefined;
     const formulaRow = (row: number) => formulaRowRef.current?.(row) ?? row;
-    return { flatColumns, ...viewFormulas, formulaRow };
-  }, [viewFormulas, flatColumns, formulaRowRef]);
+    return { flatColumns, ...viewFormulas, formulaRow, names: formulaNames };
+  }, [viewFormulas, flatColumns, formulaRowRef, formulaNames]);
 
   const { handleFillHandleMouseDown, handleFillHandleDoubleClick, fillDown, fillRight } = useFillHandleInternal({
     items,
@@ -627,6 +693,7 @@ export function useDataGridInteraction<T>(
     setSelectionRange: cellSelection ? setSelectionRange : (NOOP as typeof setSelectionRange),
     handleCellMouseDown: cellSelection ? handleCellMouseDown : (NOOP_MOUSE as typeof handleCellMouseDown),
     handleSelectAllCells: cellSelection ? handleSelectAllCells : NOOP,
+    selectForMenu: cellSelection ? selectForMenu : NOOP,
     hasCellSelection: cellSelection ? hasCellSelection : false,
     handleGridKeyDown: cellSelection ? handleGridKeyDown : (NOOP_KEY as typeof handleGridKeyDown),
     handleGridPaste: cellSelection ? handleGridPaste : (NOOP as typeof handleGridPaste),
@@ -650,7 +717,7 @@ export function useDataGridInteraction<T>(
     isDragging: cellSelection ? isDragging : false,
   }), [
     cellSelection, activeCell, setActiveCell, selectionRange, setSelectionRange,
-    handleCellMouseDown, handleSelectAllCells, hasCellSelection, handleGridKeyDown, handleGridPaste, handleGridCopy, handleGridCut,
+    handleCellMouseDown, handleSelectAllCells, selectForMenu, hasCellSelection, handleGridKeyDown, handleGridPaste, handleGridCopy, handleGridCut,
     handleFillHandleMouseDown, handleFillHandleDoubleClick, handlePasteValues, handleCopy, handleCut, handlePaste, cutRange, copyRange,
     clearClipboardRanges, moveRangeTo, dropTextAt, canUndo, canRedo, undo, redo,
     isDragging,
