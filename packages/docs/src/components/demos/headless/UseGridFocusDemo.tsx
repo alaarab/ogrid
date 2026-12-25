@@ -70,9 +70,14 @@ function Inner() {
                       className={[styles.td, isNumeric(col) ? styles.numeric : '', range.isInRange(rowIdx, colIdx) ? styles.selected : '', isActive ? styles.active : ''].join(' ')}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
+                        if (e.shiftKey && active) {
+                          // Move the far corner; focus stays on the active cell.
+                          e.preventDefault();
+                          range.extendRange(rowIdx, colIdx);
+                          return;
+                        }
                         focus.setActiveCell({ row: rowIdx, col: colIdx });
-                        if (e.shiftKey) range.extendRange(rowIdx, colIdx);
-                        else range.startRange(rowIdx, colIdx);
+                        range.startRange(rowIdx, colIdx);
                       }}
                     >
                       {formatCell(col, grid.getCellValue(row, col.columnId), row)}
