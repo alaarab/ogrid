@@ -123,7 +123,11 @@ export class XlsxStreamWriter {
   async flush(sheet: Worksheet): Promise<void> {
     const { rows } = sheet.content;
     if (this.done.has(sheet)) throw new Error(`Worksheet ${sheet.name} has already been finished`);
-    if (this.current?.sheet !== sheet) this.begin(sheet);
+    if (this.current?.sheet !== sheet) {
+      // The caller may have appended rows since the last flush.
+      if (this.current) await this.flush(this.current.sheet);
+      this.begin(sheet);
+    }
     const { current, output } = this;
     if (!current || !output) return;
     const batch = rows.take();

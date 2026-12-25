@@ -81,6 +81,21 @@ describe('reading a file bit by bit', () => {
 });
 
 describe('writing a file bit by bit', () => {
+  test('switching sheets writes rows added after the previous flush', async () => {
+    const bytes = await written(async writer => {
+      const first = writer.addWorksheet('A');
+      first.addRow([1]);
+      await writer.flush(first);
+      first.addRow([2]);
+      const second = writer.addWorksheet('B');
+      second.addRow([3]);
+      await writer.flush(second);
+    });
+    const workbook = readXlsx(bytes);
+    expect(workbook.getWorksheet('A')?.getCell('A2').value).toBe(2);
+    expect(workbook.getWorksheet('B')?.getCell('A1').value).toBe(3);
+  });
+
   test.each(['inline', 'shared'] as const)('with %s strings', async (strings) => {
     const bytes = await written(async (writer) => {
       writer.workbook.title = 'Streamed';
