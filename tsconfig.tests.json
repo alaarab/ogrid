@@ -16,6 +16,7 @@
       "@alaarab/ogrid-core": ["./packages/core/src/index.ts"],
       "@alaarab/ogrid-core/formula": ["./packages/core/src/formula/index.ts"],
       "@alaarab/ogrid-core/formula/assist": ["./packages/core/src/formula/assist.ts"],
+      "@alaarab/ogrid-core/formula/excel-functions": ["./packages/core/src/formula/excel-functions.ts"],
       "@alaarab/ogrid-core/number-format": ["./packages/core/src/numberFormat.ts"],
       "@alaarab/ogrid-inputs": ["./packages/inputs/src/index.ts"],
       "@alaarab/ogrid-react": ["./packages/react/src/index.ts"],
