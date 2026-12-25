@@ -10,21 +10,23 @@ type CellNoteProps = Pick<IOGridDataGridProps<unknown>, 'cellNotes' | 'onCellNot
  * DataGridTable receives.
  */
 export function useOGridCellNotes<T>(
-  props: Pick<IOGridProps<T>, 'cellNotes' | 'defaultCellNotes' | 'onCellNotesChange' | 'cellNotesEditable' | 'cellNoteAuthor'>,
+  props: Pick<IOGridProps<T>, 'activeSheet' | 'cellNotes' | 'defaultCellNotes' | 'onCellNotesChange' | 'cellNotesEditable' | 'cellNoteAuthor'>,
 ): CellNoteProps {
   const { cellNotes, defaultCellNotes, onCellNotesChange, cellNoteAuthor } = props;
   const editable = props.cellNotesEditable ?? onCellNotesChange != null;
   const controlled = cellNotes !== undefined;
-  const [internalNotes, setInternalNotes] = useState<ICellNote[] | undefined>(defaultCellNotes);
+  const sheet = props.activeSheet;
+  const [notesBySheet, setNotesBySheet] = useState(() => new Map<string | undefined, ICellNote[] | undefined>([[sheet, defaultCellNotes]]));
+  if (!controlled && !notesBySheet.has(sheet)) setNotesBySheet(new Map(notesBySheet).set(sheet, defaultCellNotes));
   const onChangeRef = useLatestRef(onCellNotesChange);
   const handleChange = useCallback(
     (next: ICellNote[]) => {
-      if (!controlled) setInternalNotes(next);
+      if (!controlled) setNotesBySheet(previous => new Map(previous).set(sheet, next));
       onChangeRef.current?.(next);
     },
-    [controlled, onChangeRef]
+    [controlled, onChangeRef, sheet]
   );
-  const notes = controlled ? cellNotes : internalNotes;
+  const notes = controlled ? cellNotes : notesBySheet.has(sheet) ? notesBySheet.get(sheet) : defaultCellNotes;
   return useMemo(() => ({
     cellNotes: notes,
     onCellNotesChange: editable ? handleChange : undefined,

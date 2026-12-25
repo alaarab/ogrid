@@ -344,7 +344,7 @@ export function useOGrid<T>(
     rules: props.conditionalFormats, items: sheetItems, columns, formulaEngine, formulaVersion: dgFormulaProps.formulaVersion,
   });
 
-  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
+  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange, props.activeSheet);
   // Without rules nothing reads the context; leaving it undefined keeps the
   // validator (and so the cell renderer and every memoized row) stable across data edits.
   const validationOn = validationRules.rules.length > 0 || !!props.allowValidationEditing;

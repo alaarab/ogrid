@@ -498,7 +498,7 @@ export function useDataGridState<T>(
     };
   }, [formulasOn, getFormula, setFormula, onFormulaCellChanged, formulaCol, formulaRow, rowInSheet]);
 
-  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
+  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange, props.sheetKey);
   const validationOn = validationRules.rules.length > 0;
   // Without rules the validator reads no cell values, so a data change must not
   // replace it: the cell renderer depends on it, and a new one repaints every row.
