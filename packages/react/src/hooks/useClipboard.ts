@@ -419,8 +419,8 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
         return col >= 0 ? offScreenRef.current.getSheetFormula?.(col, sheetRowOf(row)) : undefined;
       };
       if (cut) previewCutClears?.(accepted => resolveCutClear({ cut, text,
-        pasteEvents: pasteEvents.filter(event => !isOnPage(event.rowIndex) || accepted(event.rowIndex, event.columnId)),
-        pastedFormulaCells: plannedFormulaKeys.filter(cell => !isOnPage(cell.row) || accepted(cell.row, cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
+        pasteEvents: pasteEvents.filter(event => accepted(sheetRowOf(event.rowIndex), event.columnId)),
+        pastedFormulaCells: plannedFormulaKeys.filter(cell => accepted(sheetRowOf(cell.row), cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
         anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current,
       }).map(toReport));
       const clearSource = () => { if (cut) {

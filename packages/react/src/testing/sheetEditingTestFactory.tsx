@@ -306,6 +306,30 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(onPasteOverflow.mock.calls.map(([event]) => event.rows)).toEqual([2]);
     });
 
+    it('validates formulas pasted onto the next page before committing them', async () => {
+      const fail = jest.fn();
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10], onValidationFail: fail,
+        dataValidations: [{ type: 'whole', columnIds: ['a'], rows: { start: 2, end: 2 }, operator: 'lessThanOrEqual', value: 10 }],
+      });
+      select(container, ['r2', 'a']);
+      clipboardEvent(container, 'paste', { 'text/plain': '1\n=99' });
+      await waitFor(() => expect(fail).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 2, value: '=99' })));
+      expect(host.api().getCellValue('r3', 'a')).toBe(9);
+    });
+
+    it('skips spill children on the next page', async () => {
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],
+        initialFormulas: [{ col: 0, row: 2, formula: '=SEQUENCE(1,2)' }],
+      }, [sheetOne[0]!, sheetOne[1]!, { id: 'r3' }]);
+      await waitFor(() => expect(host.api().getCellValue('r3', 'b')).toBe(2));
+      select(container, ['r2', 'b']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\nq' });
+      expect(host.rows()[1]?.b).toBe('p');
+      expect(host.rows()[2]?.b).toBeUndefined();
+    });
+
     it('formulas that are pasted over the end of a page read the cells next to them', async () => {
       const { container, host } = renderBook({
         formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],

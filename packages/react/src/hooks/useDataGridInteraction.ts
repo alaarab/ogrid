@@ -383,11 +383,15 @@ export function useDataGridInteraction<T>(
   const rawFormulaRef = useLatestRef(rawWriteSheetFormula);
   const writeSheetFormula = useMemo(() => rawWriteSheetFormula ? (col: number, row: number, formula: string | null, displayRow: number, onAccepted?: () => void) => {
     const apply = () => { rawFormulaRef.current?.(col, row, formula, displayRow); onAccepted?.(); };
-    const item = itemsRef.current[displayRow], column = flatColumnsRef.current?.[col];
-    if (formula !== null && item !== undefined && column && validationGuardRef.current) {
+    const item = displayRow < 0 ? getSheetItemsRef.current?.()[row] : itemsRef.current[displayRow];
+    const column = flatColumnsRef.current?.[col];
+    if (item === undefined || !column) return false;
+    if (formula !== null && validationGuardRef.current) {
       return validationGuardRef.current({ item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula }, apply, false, row);
-    } else { stage(apply, item !== undefined && column ? { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula } : undefined); return true; }
-  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, flatColumnsRef, validationGuardRef, stage]);
+    }
+    stage(apply, { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula });
+    return true;
+  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage]);
   const internalRecordAction = undoRedo.recordAction;
   const recordAction = useCallback(
     (action: UndoableAction) => {

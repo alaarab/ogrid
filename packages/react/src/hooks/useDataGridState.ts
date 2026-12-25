@@ -381,6 +381,16 @@ export function useDataGridState<T>(
     colOffset,
     hasCheckboxCol,
   } = layoutResult;
+  const getSheetItemsRef = useLatestRef(props.windowed ? undefined : props.getSheetItems);
+  const sheetRowsRef = useRef<{ items: readonly (T | undefined)[]; rows: Map<RowId, number> }>({ items: [], rows: new Map() });
+  /** The sheet row of an item that isn't on screen, or -1. */
+  const rowInSheet = useCallback((item: T) => {
+    const sheetItems = getSheetItemsRef.current?.() ?? [];
+    if (sheetRowsRef.current.items !== sheetItems) {
+      sheetRowsRef.current = { items: sheetItems, rows: new Map(sheetItems.flatMap((each, row) => each === undefined ? [] : [[getRowId(each), row] as const])) };
+    }
+    return sheetRowsRef.current.rows.get(getRowId(item)) ?? -1;
+  }, [getSheetItemsRef, getRowId]);
   const rawFlatColumns = layoutResult.layout.flatColumns;
   const { getSpillRange, getFormulaValue, formulaVersion } = props;
   // All grid edit paths (typing, paste, fill, Delete, Find/Replace and the bar)
@@ -393,7 +403,7 @@ export function useDataGridState<T>(
     if (!getSpillRange || !getFormulaValue) return null;
     const sheetRowOf = (item: T): number => {
       const row = rowPlaces.get(getRowId(item));
-      return row === undefined ? -1 : props.formulaRowMap?.toSheetRow(row) ?? row;
+      return row === undefined ? rowInSheet(item) : props.formulaRowMap?.toSheetRow(row) ?? row;
     };
     return new Map(rawFlatColumns.map((column, col) => {
       const spillAt = (item: T) => getSpillRange(col, sheetRowOf(item));
@@ -407,7 +417,7 @@ export function useDataGridState<T>(
         valueGetter: (item: T) => child(item) ? getFormulaValue(col, sheetRowOf(item)) : getCellValue(item, column),
       } as IColumnDef<T>] as const;
     }));
-  }, [rawFlatColumns, rowPlaces, getRowId, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
+  }, [rawFlatColumns, rowPlaces, rowInSheet, getRowId, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
   const flatColumns = useMemo(() => protectedColumns ? rawFlatColumns.map(c => protectedColumns.get(c.columnId) ?? c) : rawFlatColumns, [rawFlatColumns, protectedColumns]);
   const visibleCols = useMemo(() => protectedColumns ? rawVisibleCols.map(c => protectedColumns.get(c.columnId) ?? c) : rawVisibleCols, [rawVisibleCols, protectedColumns]);
 
@@ -471,16 +481,6 @@ export function useDataGridState<T>(
     (rowIndex: number) => formulaRowMapRef.current?.toSheetRow(rowIndex) ?? rowIndex,
     [formulaRowMapRef]
   );
-  const getSheetItemsRef = useLatestRef(props.windowed ? undefined : props.getSheetItems);
-  const sheetRowsRef = useRef<{ items: readonly (T | undefined)[]; rows: Map<RowId, number> }>({ items: [], rows: new Map() });
-  /** The sheet row of an item that isn't on screen, or -1. */
-  const rowInSheet = useCallback((item: T) => {
-    const sheetItems = getSheetItemsRef.current?.() ?? [];
-    if (sheetRowsRef.current.items !== sheetItems) {
-      sheetRowsRef.current = { items: sheetItems, rows: new Map(sheetItems.flatMap((each, row) => each === undefined ? [] : [[getRowId(each), row] as const])) };
-    }
-    return sheetRowsRef.current.rows.get(getRowId(item)) ?? -1;
-  }, [getSheetItemsRef, getRowId]);
   // Every value change goes through the undo wrapper, which uses these to clear
   // a formula the value overwrites, record formula changes, and notify the engine.
   const { formulas: formulasOn, getFormula, setFormula, onFormulaCellChanged } = props;

@@ -127,7 +127,7 @@ export function useDataValidation<T>(params: {
     let removed: boolean;
     do {
       const entries = operation.changes.filter(change => change.apply && change.event);
-      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.event?.rowIndex === row && change.event.columnId === id)));
+      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.row === row && change.event?.columnId === id)));
       const changes = [...entries, ...clears.map(event => ({ event, row: st.sheetRow(event.item, event.rowIndex) }))].map(change => ({
         col: st.context.columns.findIndex(col => col.columnId === change.event?.columnId), row: change.row ?? 0, value: change.event?.newValue,
       }));
