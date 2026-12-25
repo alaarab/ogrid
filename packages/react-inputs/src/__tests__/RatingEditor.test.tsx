@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { StrictMode } from 'react';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

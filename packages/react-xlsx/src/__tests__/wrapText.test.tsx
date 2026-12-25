@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { saveXlsx, Workbook, type Worksheet } from '../workbook';

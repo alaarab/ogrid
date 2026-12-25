@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import '@testing-library/jest-dom';
 import { WindowedPlaceholderRow } from '../WindowedPlaceholderRow';
 
 // The component renders a <tr>, so it must be mounted inside a table.

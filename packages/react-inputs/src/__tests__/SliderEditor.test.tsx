@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SliderEditor } from '../Slider/SliderEditor';

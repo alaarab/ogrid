@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { readXlsx, saveXlsx, Workbook, writeXlsx } from '../workbook';

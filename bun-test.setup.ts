@@ -35,8 +35,29 @@ delete (globalThis as { Worker?: unknown }).Worker;
 delete (Element.prototype as { animate?: unknown }).animate;
 
 // jest-dom matchers (toBeInTheDocument, toHaveAttribute, etc.)
-const jestDomMatchers = await import('@testing-library/jest-dom/matchers');
-expect.extend(jestDomMatchers as any);
+// Bun prints an element with every object it leads to: the page, the window and
+// React's tree. That takes seconds each time a matcher fails, also within
+// waitFor, so elements are printed as their HTML.
+type Matcher = (this: unknown, ...args: unknown[]) => unknown;
+const jestDomMatchers = (await import('@testing-library/jest-dom/matchers')) as unknown as Record<string, Matcher>;
+const print = (value: unknown) => (value instanceof Element ? value.outerHTML : Bun.inspect(value));
+const matcherUtils = {
+  matcherHint: (name: string, received = 'received', expected = '') => `expect(${received})${name}(${expected})`,
+  printExpected: print,
+  printReceived: print,
+  stringify: print,
+  printWithType: (name: string, value: unknown) => `${name} has type: ${typeof value}\n${name} has value: ${print(value)}`,
+  diff: (expected: unknown, received: unknown) => `- ${String(expected)}\n+ ${String(received)}`,
+  EXPECTED_COLOR: String,
+  RECEIVED_COLOR: String,
+};
+expect.extend(Object.fromEntries(Object.entries(jestDomMatchers).map(([name, matcher]) => [
+  name,
+  function (this: { isNot: boolean; promise: string; equals(a: unknown, b: unknown): boolean }, ...args: unknown[]) {
+    const equals = (a: unknown, b: unknown) => this.equals(a, b);
+    return matcher.call({ isNot: this.isNot, promise: this.promise, equals, utils: matcherUtils }, ...args);
+  },
+])) as any);
 
 // React Testing Library auto-cleanup between tests (mirrors Jest's default).
 // Also force-clear the happy-dom body since some tests render into the document

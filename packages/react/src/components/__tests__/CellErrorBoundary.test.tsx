@@ -1,6 +1,4 @@
-
 import { render, screen } from '@testing-library/react';
-import '@testing-library/jest-dom';
 import { CellErrorBoundary } from '../CellErrorBoundary';
 
 // Suppress console.error during error boundary tests (React logs caught errors)
