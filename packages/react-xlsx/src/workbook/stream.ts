@@ -98,7 +98,7 @@ export class XlsxStreamWriter {
   }
   private readonly zip: ZipWriter;
   private readonly send: (chunk: Uint8Array) => unknown;
-  private readonly close: () => Promise<void>;
+  private readonly writer?: WritableStreamDefaultWriter<Uint8Array>;
   private output: WorkbookOutput | undefined;
   private current: { sheet: Worksheet; xml: SheetXml; entry: ReturnType<ZipWriter['stream']>; nextId: number } | undefined;
   private readonly done = new Set<Worksheet>();
@@ -107,12 +107,11 @@ export class XlsxStreamWriter {
     this.zip = new ZipWriter((chunk) => { this.queue.push(chunk); }, options.compressionLevel);
     if (typeof target === 'function') {
       this.send = target;
-      this.close = async () => {};
     } else {
       const writer = target.getWriter();
-      // Waiting for `ready` keeps the queue short when the receiver is slow.
-      this.send = async (chunk) => { await writer.ready; writer.write(chunk).catch(() => { /* `ready` and `close` report it. */ }); };
-      this.close = () => writer.close();
+      this.writer = writer;
+      // With a zero high water mark, ready can stay pending forever.
+      this.send = chunk => writer.write(chunk);
     }
   }
 
@@ -128,11 +127,19 @@ export class XlsxStreamWriter {
    */
   async flush(sheet: Worksheet): Promise<void> {
     this.checkOutput();
+    try {
+      await this.writeRows(sheet);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  private async writeRows(sheet: Worksheet): Promise<void> {
     const { rows } = sheet.content;
     if (this.done.has(sheet)) throw new Error(`Worksheet ${sheet.name} has already been finished`);
     if (this.current?.sheet !== sheet) {
       // The caller may have appended rows since the last flush.
-      if (this.current) await this.flush(this.current.sheet);
+      if (this.current) await this.writeRows(this.current.sheet);
       this.begin(sheet);
     }
     const { current, output } = this;
@@ -152,22 +159,31 @@ export class XlsxStreamWriter {
   /** Add rows and write them as they come. */
   async addRows(sheet: Worksheet, rows: Iterable<RowInput> | AsyncIterable<RowInput>, batch = 1000): Promise<void> {
     this.checkOutput();
-    let waiting = 0;
-    for await (const row of rows) {
-      sheet.addRow(row);
-      if (++waiting >= batch) { await this.flush(sheet); waiting = 0; }
+    try {
+      let waiting = 0;
+      for await (const row of rows) {
+        sheet.addRow(row);
+        if (++waiting >= batch) { await this.writeRows(sheet); waiting = 0; }
+      }
+      await this.writeRows(sheet);
+    } catch (error) {
+      this.fail(error);
     }
-    await this.flush(sheet);
   }
 
   /** Write everything that is left and end the file. */
   async finish(): Promise<void> {
     this.checkOutput();
-    for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.flush(sheet);
-    this.end();
-    await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
-    await this.drain();
-    await this.close();
+    try {
+      for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.writeRows(sheet);
+      this.end();
+      await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
+      await this.drain();
+      await this.writer?.close();
+      this.writer?.releaseLock();
+    } catch (error) {
+      this.fail(error);
+    }
   }
 
   private begin(sheet: Worksheet): void {
@@ -188,12 +204,13 @@ export class XlsxStreamWriter {
     this.current = undefined;
   }
   private async drain(): Promise<void> {
-    try {
-      for (const chunk of this.queue.splice(0)) await this.send(chunk);
-    } catch (error) {
-      // The sink may have written part of a chunk. Retrying cannot recover it.
-      this.failure ??= { error };
-      throw this.failure.error;
-    }
+    for (const chunk of this.queue.splice(0)) await this.send(chunk);
+  }
+
+  private fail(error: unknown): never {
+    // The sink may have written part of a chunk. Retrying cannot recover it.
+    this.failure ??= { error };
+    this.writer?.releaseLock();
+    throw this.failure.error;
   }
 }
