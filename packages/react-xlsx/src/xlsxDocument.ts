@@ -24,7 +24,7 @@ import { FormulaValue } from './workbook/cells';
 import { moveIndex, moveSpan } from './workbook/references';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
-import { fittingName } from './workbook/writeWorkbook';
+import { copyForExport, fittingName } from './workbook/writeWorkbook';
 
 export type { XlsxSheetState };
 
@@ -871,7 +871,7 @@ export class XlsxWorkbookDocument {
   }
   /** A copy of the workbook with the edits, but not what formulas come to now. */
   private write(): { workbook: Workbook; isEdited: boolean } {
-    const workbook = this.current.clone();
+    const workbook = copyForExport(this.current);
     let isEdited = this.current !== this.workbook;
     for (const state of this.sheets.values()) {
       const sheet = workbook.getWorksheet(state.name);

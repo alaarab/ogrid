@@ -233,6 +233,7 @@ export class Workbook implements DocumentProperties {
       const next = sheet.twin(copy);
       next.state = sheet.state;
       next.fullSize = sheet.fullSize;
+      next.restoreCsv = sheet.restoreCsv;
       next.builtInNames = [...sheet.builtInNames];
       next.opened = sheet.opened?.copyTo(next);
       return next;

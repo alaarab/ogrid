@@ -31,6 +31,8 @@ export class Worksheet {
   state: WorksheetState = 'visible';
   /** Size of the CSV file this sheet has only a part of, because of the limits given to `readCsv`. */
   fullSize: { rowCount: number; columnCount: number } | undefined;
+  /** @internal Fill the part omitted by CSV load limits on a copy for export. */
+  restoreCsv?: (copy: Worksheet) => void;
   /** @internal Print areas and the like that Excel keeps as names of the sheet, as the file has them. */ builtInNames: DefinedName[] = [];
   /** @internal How many of the workbook's moves the sheet knew when it was made or last read. */ movesSeen = 0;
   /** @internal */ opened: SheetContent | undefined;

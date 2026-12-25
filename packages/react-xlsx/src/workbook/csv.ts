@@ -2,6 +2,7 @@
 // breaks, and in whatever encoding their Excel saved it.
 
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
+import { MAX_COLUMN, MAX_ROW } from './address';
 import { displayText } from './cells';
 import { isFormula } from './formulaSyntax';
 import { runThrough, type Steps } from './steps';
@@ -116,24 +117,40 @@ export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: Re
   const sheet = workbook.addWorksheet(sheetName);
   const text = typeof data === 'string' ? data : decodeCsv(data);
   const delimiter = format.delimiter ?? delimiterOf(text, format.quote);
+  const readField = (target: Worksheet, field: string, column: number, row: number) => {
+    const { value, numFmt }: { value: CellInput | undefined; numFmt?: string } = map ? { value: map(field, column, row) } : csvValue(field, dateOrder, delimiter !== ';');
+    if (value === null || value === undefined || value === '') return;
+    const cell = target.getCell(row + 1, column + 1);
+    cell.value = value;
+    if (numFmt) cell.numFmt = numFmt;
+  };
+  const width = (row: number, cells: number, count: number) =>
+    row < maxRows && cells < maxCells ? Math.min(count, maxColumns, maxCells) : 0;
   let [rowCount, columnCount, cells, cut] = [0, 0, 0, false];
   for (const fields of csvRows(text, { ...format, delimiter })) {
     const row = rowCount++;
     if (row % 256 === 0) yield;
     if (fields.length > columnCount) columnCount = fields.length;
-    const wanted = row < maxRows && cells < maxCells ? Math.min(fields.length, maxColumns, maxCells) : 0;
+    const wanted = width(row, cells, fields.length);
     if (wanted < fields.length) cut = true;
     cells += wanted;
-    for (let column = 0; column < wanted; column++) {
-      const field = fields[column] as string;
-      const { value, numFmt }: { value: CellInput | undefined; numFmt?: string } = map ? { value: map(field, column, row) } : csvValue(field, dateOrder, delimiter !== ';');
-      if (value === null || value === undefined || value === '') continue;
-      const cell = sheet.getCell(row + 1, column + 1);
-      cell.value = value;
-      if (numFmt) cell.numFmt = numFmt;
-    }
+    for (let column = 0; column < wanted; column++) readField(sheet, fields[column] as string, column, row);
   }
-  if (cut) sheet.fullSize = { rowCount, columnCount };
+  if (cut) {
+    sheet.fullSize = { rowCount, columnCount };
+    sheet.restoreCsv = copy => {
+      if (rowCount > MAX_ROW || columnCount > MAX_COLUMN) throw new Error('CSV data exceeds the Excel worksheet size');
+      let row = 0, loaded = 0;
+      for (const fields of csvRows(text, { ...format, delimiter })) {
+        const wanted = width(row, loaded, fields.length);
+        loaded += wanted;
+        for (let column = Math.max(0, Math.ceil(wanted)); column < fields.length; column++) {
+          if (!copy.findCell(row + 1, column + 1)) readField(copy, fields[column] as string, column, row);
+        }
+        row++;
+      }
+    };
+  }
   return workbook;
 }
 

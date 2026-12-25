@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { saveXlsx, Workbook } from '../workbook';
 import { workbookFromBlob } from '../loadWorkbook';
+import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { sheetToGridData } from '../sheetMapper';
 
 async function fixture(): Promise<Blob> {
@@ -96,6 +97,20 @@ describe('workbookFromBlob load limits', () => {
     await expect(workbookFromBlob(blob.slice(0, blob.size - 10))).rejects.toThrow('ZIP directory');
     const wb = await workbookFromBlob(blob, { maxFileBytes: NaN, maxUncompressedBytes: Infinity });
     expect(wb.worksheets[0].getCell('A2').value).toBe(1);
+  });
+
+  test.each([',', '\t'])('exports edited and omitted fields from a limited file separated by %j', async delimiter => {
+    const blob = new Blob(['a,b,c\n1,2,3\n4,5,6\n7,8,"nine\nlines"'.replaceAll(',', delimiter)]);
+    const limits = { maxRows: 2, maxCols: 2, headerRow: 'none' as const };
+    const input = await workbookFromBlob(blob, limits);
+    const doc = new XlsxWorkbookDocument(input, limits);
+    doc.setCellValues('Sheet1', [{ rowId: 1, columnId: 'A', value: 99 }]);
+    const file = await workbookFromBlob(await doc.toBlob());
+    const sheet = file.getWorksheet('Sheet1');
+    expect(sheet?.getCell('A2').value).toBe(99);
+    expect(sheet?.getCell('C2').value).toBe(3);
+    expect(sheet?.getCell('C4').value).toBe('nine\nlines');
+    expect(input.worksheets[0]?.rowCount).toBe(2);
   });
 
   test('CSV row, column and cell limits bound the synthesized workbook', async () => {
