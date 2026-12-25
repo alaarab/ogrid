@@ -158,6 +158,20 @@ describe('useOGridDataFetching  -  worker sort', () => {
     expect(renders).toBeLessThan(6);
   });
 
+  it('settles with inline hidden IDs that leave gaps in worker results', async () => {
+    let renders = 0;
+    const fallback = new Set([1, 5]);
+    const { result } = renderHook(() => {
+      renders++;
+      return useOGridDataFetching(makeParams({
+        workerSort: true, stableFilters: noFilters, getRowId: row => row.id,
+        hiddenRowIds: renders < 8 ? new Set([1, 5]) : fallback,
+      }));
+    });
+    await waitFor(() => expect(result.current.displayItems.map(row => row.id)).toEqual([2, 3, 4]));
+    expect(renders).toBeLessThan(6);
+  });
+
   it('uses sync path when workerSort is false', () => {
     const { result } = renderHook(() =>
       useOGridDataFetching(makeParams({ workerSort: false }))

@@ -29,6 +29,15 @@ interface HiddenApplied<T> {
   gaps: IHiddenGaps<RowId> | null;
 }
 
+function sameGaps(a: IHiddenGaps<RowId> | null, b: IHiddenGaps<RowId> | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.lastShown !== b.lastShown || a.before.size !== b.before.size) return false;
+  const sameIds = (ids: RowId[], other?: RowId[]) => ids.length === other?.length && ids.every((id, i) => id === other[i]);
+  if (!sameIds(a.after, b.after)) return false;
+  for (const [key, ids] of a.before) if (!sameIds(ids, b.before.get(key))) return false;
+  return true;
+}
+
 /** Drops hidden rows from an ordered row list, recording the gaps they leave. */
 function applyHiddenRows<T>(
   rows: T[],
@@ -333,7 +342,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       const items = paginate ? pageWindow(rows, page, pageSize) : rows;
       // The same rows again: `columns` or `data` made inline are new in every
       // render, and new state here would render the host, without end.
-      setAsyncItems((prev) => prev && !gaps && !prev.gaps && prev.all.length === rows.length && prev.items.length === items.length
+      setAsyncItems((prev) => prev && sameGaps(gaps, prev.gaps) && prev.all.length === rows.length && prev.items.length === items.length
         && rows.every((row, i) => row === prev.all[i]) && items.every((row, i) => row === prev.items[i])
         ? prev : { items, totalCount: rows.length, all: rows, gaps });
     };
