@@ -132,6 +132,23 @@ describe('bridge server request guards', () => {
 });
 
 describe('BridgeStore.prune', () => {
+  it('fails queued and in-flight edits when another tab takes the grid', async () => {
+    const store = new BridgeStore();
+    store.claimGrid('g', 'A', true);
+    store.upsertGrid('g', { data: ['old'] });
+    const sent = store.enqueueCommand('g', 'update_cell', { rowIndex: 0 })!;
+    store.popPendingCommands('g');
+    const queued = store.enqueueCommand('g', 'update_cell', { rowIndex: 0 })!;
+    store.claimGrid('g', 'B', true);
+    store.upsertGrid('g', {});
+    expect(store.getState('g')?.data).toEqual([]);
+    expect(store.popPendingCommands('g')).toEqual([]);
+    store.resolveCommand('g', sent.id, 'late');
+    for (const cmd of [sent, queued]) {
+      expect(await store.waitForResult(cmd.id, 250)).toMatchObject({ status: 'error', error: 'Grid ownership changed' });
+    }
+  });
+
   it('serves one page per grid id: the last to connect, until it goes quiet', () => {
     const store = new BridgeStore();
     expect(store.claimGrid('g', 'tab-a', true, 0)).toBe(true);

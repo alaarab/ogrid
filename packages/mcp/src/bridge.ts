@@ -113,6 +113,16 @@ export class BridgeStore {
   claimGrid(gridId: string, page: string, connecting = false, now = Date.now()): boolean {
     const current = this.pages.get(gridId);
     if (current && current.page !== page && !connecting && now - current.lastSeen <= PAGE_TTL_MS) return false;
+    if (current && current.page !== page) {
+      // The queue and snapshot belong to this ownership period. Neither
+      // unsent commands nor late results can cross a takeover, even A → B → A.
+      const pending = this.commandQueues.get(gridId) ?? [];
+      this.commandQueues.delete(gridId);
+      this.grids.delete(gridId);
+      for (const cmd of pending) {
+        this.commandResults.set(cmd.id, { ...cmd, status: 'error', error: 'Grid ownership changed' });
+      }
+    }
     this.pages.set(gridId, { page, lastSeen: now });
     return true;
   }
