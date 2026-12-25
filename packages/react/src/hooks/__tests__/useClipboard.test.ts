@@ -43,6 +43,23 @@ describe('useClipboard', () => {
     expect(result.current.cutRange).toBeNull();
   });
 
+  it('abandons a paste waiting for more rows when switching to a larger sheet', async () => {
+    let finish!: () => void;
+    const growth = new Promise<void>((resolve) => { finish = resolve; });
+    const change = jest.fn();
+    const { result, rerender } = renderHook((sheetKey: string) => useClipboard({
+      sheetKey, items: sheetKey === 'One' ? items.slice(0, 1) : items,
+      visibleCols: [{ columnId: 'name', name: 'Name', editable: true }], colOffset: 0,
+      selectionRange: null, activeCell: { rowIndex: 0, columnIndex: 0 },
+      onCellValueChanged: change, onPasteOverflow: () => growth,
+    }), { initialProps: 'One' });
+    readTextMock.mockResolvedValue('p\nq');
+    await act(async () => { await result.current.handlePaste(); });
+    rerender('Two');
+    await act(async () => { finish(); await growth; });
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('handleCopy with no selection and no activeCell does nothing', () => {
     const { result } = renderHook(() =>
       useClipboard({

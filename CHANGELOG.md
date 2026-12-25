@@ -119,6 +119,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Switching sheets while a paste waits for more space no longer writes into the next sheet.
+
 - **Virtual rows in a page without a height**: the grid is as high as the window at most, and draws only the rows in view. It drew all of them, and 100,000 rows made the page hang. The CSS variable `--ogrid-virtual-scroll-max-height` sets another limit.
 - Fluent: a screen reader finds the page again after the column chooser, a popover editor, a note or the validation dialog closed in a grid without filters. It stayed hidden.
 - Fluent: in a modal `<dialog>` or a frame, a filter that is used as soon as it opens no longer closes, and what is typed right away isn't lost.

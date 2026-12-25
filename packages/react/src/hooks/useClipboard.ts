@@ -365,7 +365,10 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       columns: Math.max(0, anchorCol + parsedRows.reduce((most, cells) => Math.max(most, cells.length), 0) - visibleCols.length),
     };
     if (!resumed && onPasteOverflowRef.current && (missing.rows || missing.columns)) {
-      const resume = () => { if (isMountedRef.current) setWaiting({ text, valuesOnly, cut, range: norm, sheetKey: offScreenRef.current.sheetKey }); };
+      const { sheetKey } = offScreenRef.current;
+      const resume = () => {
+        if (isMountedRef.current && sheetKey === offScreenRef.current.sheetKey) setWaiting({ text, valuesOnly, cut, range: norm, sheetKey });
+      };
       const isAdding = onPasteOverflowRef.current(missing);
       if (isAdding) isAdding.then(resume, resume);
       else resume();
