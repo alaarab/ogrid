@@ -74,8 +74,12 @@ for (const name of ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent']
   const region = container.querySelector('[role="region"]');
   region.querySelector('tbody [data-row-index]').dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
   region.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'h', ctrlKey: true, bubbles: true }));
-  region.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
-  assert.equal(region.querySelector('tbody input'), null, `${name}: loading Replace protects the selected cell`);
+  // The next key goes where the focus is. React 17 has rendered by now, newer ones do in a microtask.
+  if (!React.version.startsWith('17.')) await Promise.resolve();
+  assert.ok(document.activeElement.closest('[data-ogrid-find-panel]'), `${name}: Replace takes the focus at once, while it loads`);
+  document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+  // `ok`, because a failing `equal` prints the element, with the page and window that it is in.
+  assert.ok(!region.querySelector('tbody input'), `${name}: loading Replace protects the selected cell`);
   const findInput = await until(() => container.querySelector('[role="search"] input'), `${name}: lazy Find input mounts`);
   await until(() => document.activeElement === findInput, `${name}: lazy Find input receives focus`);
   findInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

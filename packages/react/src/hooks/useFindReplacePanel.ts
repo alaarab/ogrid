@@ -4,7 +4,7 @@
  * Escape closes, Ctrl+F / Ctrl+H inside the panel switch mode instead of
  * opening the browser's find, and the find input takes focus on every open.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type * as React from 'react';
 import type { FindReplacePanelProps } from '../components/BaseDataGridTable.types';
@@ -34,8 +34,9 @@ export function useFindReplacePanel({ find, onClose, focusRequest, isTyping }: F
 
   const typingAt = useRef(isTyping ? focusRequest : undefined);
 
-  // Focus and select the query on every open (Ctrl+F again re-selects it).
-  useEffect(() => {
+  // Focus and select the query on every open (Ctrl+F again re-selects it). In a layout
+  // effect: React 17 runs others later, and the next letter would go to the grid.
+  useLayoutEffect(() => {
     const input = findInputRef.current;
     if (!input) return;
     input.focus();
