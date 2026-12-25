@@ -118,6 +118,17 @@ describe('copy, cut and fill in an Excel sheet', () => {
     fireEvent.mouseUp(cellAt(row, column));
   };
 
+  test('paste values only keeps external formula text literal through export', async () => {
+    const { doc } = await open();
+    select(0, 4);
+    fireEvent.keyDown(cellAt(0, 4), { key: 'v', ctrlKey: true, shiftKey: true });
+    clipboard('paste', { 'text/plain': '=1+2' });
+    await waitFor(() => expect(cellAt(0, 4).textContent).toBe('=1+2'));
+    expect(doc().getValue('S', 0, 'E')).toBe('=1+2');
+    const exported = await doc().toWorkbook();
+    expect(exported.getWorksheet('S')?.getCell('E2').value).toBe('=1+2');
+  });
+
   test('a copy keeps the kind of value and brings the format', async () => {
     const { value, numFmt } = await open();
     await type(0, 4, '3/4/2024');

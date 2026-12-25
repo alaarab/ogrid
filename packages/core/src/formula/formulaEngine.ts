@@ -1017,7 +1017,7 @@ export class FormulaEngine {
     const readCell = (addr: ICellAddress, fresh = false): unknown => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const ast = this.parsedFormulas.get(key);
-        if (ast && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
+        if (ast && !this.fixed.has(key) && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
           if (active.has(key)) {
             // Everything since is part of the cycle, also a cell that would make a value of the error.
             let isInCycle = false;

@@ -728,6 +728,21 @@ describe('useFormulaEngine formulasFromData', () => {
     expect(result.current.hasFormula(1, 1)).toBe(false);
   });
 
+  it('retires data formulas across new columns and reused rows without clearing seeds', () => {
+    const { result, rerender } = renderHook((items: R[]) => useFormulaEngine({
+      formulas: true, items, flatColumns: cols.map(col => ({ ...col })), formulasFromData: true,
+      initialFormulas: [{ col: 1, row: 1, formula: '=A2*2' }],
+    }), { initialProps: base });
+    expect(result.current.getFormulaValue(1, 0)).toBe(20);
+    rerender([{ id: 1, a: 2, b: 7 }, base[1]!]);
+    expect(result.current.hasFormula(1, 0)).toBe(false);
+    expect(result.current.getFormulaValue(1, 1)).toBe(6);
+    rerender(base);
+    rerender([]);
+    rerender([{ id: 3, a: 4, b: 9 }]);
+    expect(result.current.hasFormula(1, 0)).toBe(false);
+  });
+
   it('keeps a formula whose cell text did not change (another column edited)', () => {
     const { result, rerender } = renderHook(
       ({ rows }: { rows: R[] }) =>

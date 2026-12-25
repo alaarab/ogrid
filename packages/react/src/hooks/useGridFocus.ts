@@ -297,6 +297,7 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
     moveTo({ row: Math.max(0, rowCount - 1), col: Math.max(0, colCount - 1) });
   }, [rowCount, colCount, moveTo]);
 
+  const focusAfterTab = useRef(false);
   const getKeyDownHandler = useCallback(() => {
     return (e: GridFocusKeyEvent) => {
       if (e.defaultPrevented) return;
@@ -325,8 +326,12 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
           const range = rangeSelection ? rangeRef.current : null;
           const cycle = active && range && (range.startRow !== range.endRow || range.startCol !== range.endCol) &&
             isInSelectionRange(range, active.row, active.col);
+          const inside = active && (shift ? active.col > 0 : active.col < colCount - 1);
           if (editorTab) {
-            e.preventDefault?.();
+            if (cycle || inside) {
+              e.preventDefault?.();
+              focusAfterTab.current = true;
+            }
             editorTab();
           }
           if (cycle) {
@@ -336,7 +341,7 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
             const direction: RangeCycleDirection = tab ? (shift ? 'left' : 'right') : (shift ? 'up' : 'down');
             const next = computeRangeCycleStep(range, active.row, active.col, direction);
             commit({ row: next.rowIndex, col: next.dataColIndex });
-          } else if (!tab || (active && (shift ? active.col > 0 : active.col < colCount - 1))) {
+          } else if (!tab || inside) {
             if (!editorTab) e.preventDefault?.();
             if (tab) moveBy(0, shift ? -1 : 1);
             else moveBy(shift ? -1 : 1, 0);
@@ -391,7 +396,10 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the active cell moves; the tab-stop element is read from a ref the ref callback set during that commit
   useLayoutEffect(() => {
     const el = tabStopElRef.current;
-    if (!el || !cellHasFocusRef.current || !el.isConnected) return;
+    // An editor took focus from the old cell before Tab committed it.
+    const restore = focusAfterTab.current;
+    focusAfterTab.current = false;
+    if (!el || (!restore && !cellHasFocusRef.current) || !el.isConnected) return;
     if (activeElementOf(el) !== el) el.focus({ preventScroll: true });
   }, [activeCell]);
 

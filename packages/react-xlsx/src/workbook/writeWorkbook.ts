@@ -69,10 +69,23 @@ export const fittingName = (filename: string, type: string): string =>
   filename.replace(/\.xl[st][xm]$/i, `.xl${/template/i.test(type) ? 't' : 's'}${/macroEnabled/i.test(type) ? 'm' : 'x'}`);
 
 function* writing(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compressionLevel }: WriteXlsxOptions): Steps {
+  if (workbook.worksheets.some(sheet => sheet.restoreCsv)) workbook = copyForExport(workbook);
   const output = new WorkbookOutput(workbook);
   yield* output.keepStrings();
   for (const tab of workbook.tabs) { output.add(tab); yield; }
   yield* output.finish(new ZipWriter(sink, compressionLevel));
+}
+
+/** Restore omitted CSV fields before applying edits or moving rows and columns. */
+export function copyForExport(source: Workbook): Workbook {
+  const copy = source.clone();
+  for (const sheet of copy.worksheets) {
+    if (!sheet.restoreCsv) continue;
+    sheet.restoreCsv(sheet);
+    sheet.restoreCsv = undefined;
+    sheet.fullSize = undefined;
+  }
+  return copy;
 }
 
 /** Puts a workbook's package together: first its sheets, then everything around them. */

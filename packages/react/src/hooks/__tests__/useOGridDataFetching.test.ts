@@ -69,6 +69,20 @@ describe('useOGridDataFetching  -  client-side sync path', () => {
     expect(result.current.displayTotalCount).toBe(5);
   });
 
+  it('recalculates Top 1 after an insertion and a deletion', () => {
+    const params = makeParams({
+      getRowId: row => row.id,
+      stableFilters: { age: { type: 'condition', value: { kind: 'number', conditions: [{ operator: 'top', value: 1 }] } } },
+    });
+    const { result, rerender } = renderHook((displayData: TestRow[]) => useOGridDataFetching({ ...params, displayData }),
+      { initialProps: testData.slice(0, 2) });
+    expect(result.current.displayItems.map(row => row.age)).toEqual([30]);
+    rerender([...testData.slice(0, 2), testData[4]!]);
+    expect(result.current.displayItems.map(row => row.age)).toEqual([30]);
+    rerender([testData[1]!, testData[4]!]);
+    expect(result.current.displayItems.map(row => row.age)).toEqual([25]);
+  });
+
   it('sorts client-side data', () => {
     const { result } = renderHook(() =>
       useOGridDataFetching(makeParams({
@@ -155,6 +169,20 @@ describe('useOGridDataFetching  -  worker sort', () => {
     });
     await waitFor(() => expect(result.current.displayItems[0]?.name).toBe('Eve'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(renders).toBeLessThan(6);
+  });
+
+  it('settles with inline hidden IDs that leave gaps in worker results', async () => {
+    let renders = 0;
+    const fallback = new Set([1, 5]);
+    const { result } = renderHook(() => {
+      renders++;
+      return useOGridDataFetching(makeParams({
+        workerSort: true, stableFilters: noFilters, getRowId: row => row.id,
+        hiddenRowIds: renders < 8 ? new Set([1, 5]) : fallback,
+      }));
+    });
+    await waitFor(() => expect(result.current.displayItems.map(row => row.id)).toEqual([2, 3, 4]));
     expect(renders).toBeLessThan(6);
   });
 
@@ -643,6 +671,23 @@ describe('useOGridDataFetching  -  inline dataSource objects (V06)', () => {
     expect(calls).toEqual(['tenant-a']);
     rerender({ key: 'tenant-b' });
     await waitFor(() => expect(calls).toEqual(['tenant-a', 'tenant-b']));
+  });
+
+  it('refreshes a keyed window with the latest count and row callbacks', async () => {
+    const { result, rerender } = renderHook((count: number) => useOGridDataFetching(makeParams({
+      isServerSide: true, displayData: [], stableFilters: noFilters, dataSourceKey: 'orders',
+      dataSource: {
+        getRowCount: async () => count,
+        getRows: async () => ({ items: testData.slice(0, count).map(row => ({ ...row, age: count })) }),
+      },
+    })), { initialProps: 1 });
+    await waitFor(() => expect(result.current.windowed?.rowCount).toBe(1));
+    act(() => { result.current.windowed?.requestWindow(0, 1); });
+    await waitFor(() => expect(result.current.windowed?.getRow(0)).toMatchObject({ status: 'loaded', row: { age: 1 } }));
+    rerender(2);
+    act(() => { result.current.refreshData(); });
+    await waitFor(() => expect(result.current.windowed?.rowCount).toBe(2));
+    await waitFor(() => expect(result.current.windowed?.getRow(0)).toMatchObject({ status: 'loaded', row: { age: 2 } }));
   });
 
   it('a windowed inline source keeps its loaded rows across re-renders', async () => {

@@ -213,10 +213,27 @@ export class WindowedRowCache<T> {
     this.countController = null;
   }
 
-  /** With more rows than before, blocks that were short can have more now. */
+  /** A later increase must never expose rows removed by an earlier decrease. */
   private setRowCount(count: number): void {
     if (this.rowCount !== undefined && count > this.rowCount) this.shortBlocks.clear();
+    const interrupted: number[] = [];
+    if (this.rowCount === undefined || count < this.rowCount) {
+      for (const index of this.rows.keys()) if (index >= count) this.rows.delete(index);
+      for (const start of this.failedBlocks) if (start >= count) this.failedBlocks.delete(start);
+      for (const [start, controller] of this.inFlight) {
+        // A request spanning a new boundary can still return the deleted tail
+        // and a stale larger total, even if the source ignores cancellation.
+        if (start >= count || (this.rowCount !== undefined && start + this.blockSize > count)) {
+          this.inFlight.delete(start);
+          controller.abort();
+          if (start < count) interrupted.push(start);
+        }
+      }
+    }
     this.rowCount = count;
+    // The grid asks again only when the visible range moves, so rows that
+    // still exist in a cancelled block have to be requested here.
+    for (const start of interrupted) this.ensureBlock(start);
   }
 
   /** Fetch the block starting at `blockStart` unless already cached or in flight. */
@@ -252,10 +269,11 @@ export class WindowedRowCache<T> {
       .then((result) => {
         if (generation !== this.generation || controller.signal.aborted) return;
         this.inFlight.delete(blockStart);
-        result.items.forEach((row, offset) => {
-          this.rows.set(blockStart + offset, row);
-        });
         if (result.totalCount !== undefined) this.setRowCount(result.totalCount);
+        result.items.forEach((row, offset) => {
+          const index = blockStart + offset;
+          if (this.rowCount === undefined || index < this.rowCount) this.rows.set(index, row);
+        });
         if (result.items.length < Math.min(blockEnd, this.rowCount ?? blockEnd) - blockStart) this.shortBlocks.add(blockStart);
         // Evict here too: a block fetched after `ensureRange` returned can push
         // the cache over the cap, and the in-flight check then skips eviction.

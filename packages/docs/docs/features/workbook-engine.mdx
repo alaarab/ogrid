@@ -111,6 +111,10 @@ export async function copyLargeOrders(file: Blob, target: WritableStream<Uint8Ar
 }
 ```
 
+Await each writer operation before starting the next. Only a successful `finish()` means the file is complete. To cancel, call `await writer.abort(reason)`. A failed operation or cancellation stops further output, aborts a writable stream and releases its lock. Subsequent writes and `finish()` report the original failure. Retry with a new writer and a fresh destination.
+
+A callback can already have received some bytes. Return its write promise so the writer can detect failures. When saving to disk, write to a unique temporary file in the destination directory. After `finish()` succeeds, close the file if your callback owns it and rename it over the destination. On failure, close and remove only the temporary file.
+
 ## CSV
 
 `readCsv(textOrBytes)` finds out the delimiter and encoding, and turns fields into values with the number format that fits: numbers, amounts (`$1,200.50`), percentages, `(5)` for -5, dates, times, `TRUE`/`FALSE`, errors and formulas. What only looks like a value stays text, for example `007`, `MAR-10` or `=> see below`.

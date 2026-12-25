@@ -120,14 +120,6 @@ export function useOGrid<T>(
     sortedInRender.current = 'no';
     props.onFormulaRecalc?.(result);
   }, [props.onFormulaRecalc]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
-  const processingColumns = useMemo(() => !props.formulas ? sortFilterColumns : sortFilterColumns.map((column) => ({
-    ...column,
-    valueGetter: (item: T) => {
-      if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
-      return formulaSort.current ? formulaSort.current(item, column) : getCellValue(item, column);
-    },
-  })), [sortFilterColumns, props.formulas, formulaSortVersion]);
 
   // --- Sub-hooks ---
   const paginationState = useOGridPagination({
@@ -170,9 +162,18 @@ export function useOGrid<T>(
   // A new function re-filters (like a useMemo dependency), so a changed getter
   // is never stale; memoize it to avoid re-filtering on every render.
   const quickFilterTextGetter = props.getQuickFilterText;
-  // The quick filter matches shown text, so unlike sorting it follows formatter
-  // changes; formula columns keep the computed values from processingColumns.
+  // Both quick searches and column text filters also match the displayed text.
   const searchColumns = useSortFilterColumns(columns, QUICK_FILTER_FIELDS);
+  const matchesText = Object.values(filtersState.stableFilters).some(filter => filter?.type === 'text' && filter.value.trim());
+  const matchingColumns = matchesText ? searchColumns : sortFilterColumns;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
+  const processingColumns = useMemo(() => !props.formulas ? matchingColumns : matchingColumns.map((column) => ({
+    ...column,
+    valueGetter: (item: T) => {
+      if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
+      return formulaSort.current ? formulaSort.current(item, column) : getCellValue(item, column);
+    },
+  })), [matchingColumns, props.formulas, formulaSortVersion]);
   const quickFilterColumns = useMemo(() => {
     const processed = new Map(processingColumns.map((c) => [c.columnId, c]));
     return searchColumns
@@ -202,13 +203,13 @@ export function useOGrid<T>(
     quickFilter: quickFilterState.quickFilter, quickFilterColumns,
     getQuickFilterText: quickFilterTextGetter,
   });
-  const { displayItems, windowed, displayTotalCount } = dataFetchingState;
+  const { displayItems, windowed, displayTotalCount, sourceGeneration } = dataFetchingState;
   // A windowed (lazy) source virtual-scrolls all rows: no pages, no pager.
   const isWindowed = windowed != null;
   useRowIdValidation(displayItems, getRowId);
 
   const selection = useOGridRowSelection({
-    controlledSelectedRows: selectedRows,
+    sourceGeneration, activeSheet: props.activeSheet, controlledSelectedRows: selectedRows,
     onSelectionChange: props.onSelectionChange,
     getRowId,
     knownItems: resolveSelectionKnownItems(isServerSide, windowed?.loadedRows, displayItems, displayData),
@@ -234,7 +235,7 @@ export function useOGrid<T>(
   // --- Per-sheet UI state (captured on leave, restored on return) ---
   useOGridSheetState(props, {
     visibleColumns, sort: sortingState.sort, sortModel: sortingState.sortModel, filters: filtersState.filters, page,
-    selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
+    sourceGeneration, selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
     columnWidths: columnWidthOverrides, pinned: pinnedOverrides, hiddenRowIds: hiddenRows.hiddenRowIds,
     frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, columnVisibility: visibilityModel?.state,
   }, defaultSortField, defaultSortDirection, {
@@ -310,7 +311,7 @@ export function useOGrid<T>(
     };
   }, [hiddenRowSet, props.formulas, sheetItems, getRowId, isSheetRowFiltered]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
-    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
+    useOGridFormulas({ ...props, sourceGeneration, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
   const formulaRowById = props.formulas ? sheetRowById : null;
   const formulaColById = useMemo(() => new Map(columns.map(({ columnId }, col) => [columnId, col])), [columns]);
   // By id: the next render sorts with it first, and can have other columns by then.
@@ -344,7 +345,7 @@ export function useOGrid<T>(
     rules: props.conditionalFormats, items: sheetItems, columns, formulaEngine, formulaVersion: dgFormulaProps.formulaVersion,
   });
 
-  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
+  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange, props.activeSheet);
   // Without rules nothing reads the context; leaving it undefined keeps the
   // validator (and so the cell renderer and every memoized row) stable across data edits.
   const validationOn = validationRules.rules.length > 0 || !!props.allowValidationEditing;
@@ -489,7 +490,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     rowOrderRows: rowDragging && !isServerSide ? displayData : undefined,
     findReplace, findRows, onFindPageChange: findRows ? setPage : undefined,
-    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, rowsVersion,
+    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, sourceGeneration, rowsVersion,
     ...dgNoteProps,
     emptyState: dgEmptyState,
     ...dgFormulaProps,
@@ -510,7 +511,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     validationRules.rules, validationRules.change, props.allowValidationEditing, props.circleInvalidData, props.onValidationFail, validationContext,
     findReplace, findRows, setPage,
-    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, rowsVersion, viewSlot,
+    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, sourceGeneration, rowsVersion, viewSlot,
   ]);
 
   const pagination = useMemo<UseOGridPagination>(() => ({

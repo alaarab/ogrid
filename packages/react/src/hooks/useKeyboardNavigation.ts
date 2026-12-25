@@ -26,6 +26,7 @@ export interface UseKeyboardNavigationParams<T> {
   data: {
     /** Whether blank rows and columns at the end are no more than room to type in. */
     isSpreadsheet?: boolean | undefined;
+    loadedRowIndexes?: readonly number[];
     items: T[];
     visibleCols: IColumnDef<T>[];
     colOffset: number;
@@ -324,6 +325,19 @@ export function useKeyboardNavigation<T>(
       const lastUsedCell = (): { row: number; col: number } => {
         const lastCol = visibleColumnCount - 1;
         if (!isSpreadsheet) return { row: maxRowIndex, col: lastCol };
+        if (data.loadedRowIndexes) {
+          let row = -1, col = -1;
+          for (const r of data.loadedRowIndexes) {
+            for (let c = lastCol; c >= 0; c--) {
+              if (!isEmptyAt(r, c)) {
+                row = r;
+                col = Math.max(col, c);
+                break;
+              }
+            }
+          }
+          return row < 0 ? { row: maxRowIndex, col: lastCol } : { row, col };
+        }
         const isEmptyRow = (r: number) => visibleCols.every((_, c) => isEmptyAt(r, c));
         let row = maxRowIndex;
         while (row > 0 && isEmptyRow(row)) row--;

@@ -206,6 +206,7 @@ export function applySnapshot<T>(
   filterRows: (rows: T[]) => T[],
   order: SnapshotOrder = 'keep',
   place?: InsertPlace | null,
+  needsWholeColumn = false,
 ): { rows: T[]; snapshot: RowOrderSnapshot<T> } | null {
   if (snapshot.data === data) return { rows: snapshot.rows, snapshot };
 
@@ -239,6 +240,8 @@ export function applySnapshot<T>(
     if (snapshot.knownIds.has(id)) overlap = true;
     else added.push(row);
   }
+  // Ranking and average thresholds can change for every surviving row.
+  if (needsWholeColumn && (added.length > 0 || byId.size !== snapshot.knownIds.size)) return null;
   // Nothing carried over from the previous dataset: a replacement (or the
   // first load), not an edit.
   if (!overlap && byId.size > 0) return null;

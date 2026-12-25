@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useShallowEqualMemo } from './useShallowEqualMemo';
 import type { RowId } from '../types';
 
 export interface UseOGridHiddenRowsParams {
@@ -25,7 +26,8 @@ const NO_ROWS: RowId[] = [];
 export function useOGridHiddenRows(params: UseOGridHiddenRowsParams): UseOGridHiddenRowsState {
   const { controlledHiddenRowIds, defaultHiddenRowIds, onHiddenRowIdsChange } = params;
   const [internal, setInternalHiddenRowIds] = useState<RowId[]>(() => defaultHiddenRowIds ?? NO_ROWS);
-  const hiddenRowIds = controlledHiddenRowIds ?? internal;
+  const hiddenRowIds = useShallowEqualMemo(controlledHiddenRowIds ?? internal,
+    (a, b) => a === b || (a.length === b.length && a.every((id, index) => id === b[index])));
 
   // Latest list, advanced synchronously so two changes in one tick build on each other.
   const latestRef = useRef(hiddenRowIds);

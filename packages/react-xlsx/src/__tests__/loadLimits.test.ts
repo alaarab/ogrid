@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { saveXlsx, Workbook } from '../workbook';
 import { workbookFromBlob } from '../loadWorkbook';
+import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { sheetToGridData } from '../sheetMapper';
 
 async function fixture(): Promise<Blob> {
@@ -98,6 +99,20 @@ describe('workbookFromBlob load limits', () => {
     expect(wb.worksheets[0].getCell('A2').value).toBe(1);
   });
 
+  test.each([',', '\t'])('exports edited and omitted fields from a limited file separated by %j', async delimiter => {
+    const blob = new Blob(['a,b,c\n1,2,3\n4,5,6\n7,8,"nine\nlines"'.replaceAll(',', delimiter)]);
+    const limits = { maxRows: 2, maxCols: 2, headerRow: 'none' as const };
+    const input = await workbookFromBlob(blob, limits);
+    const doc = new XlsxWorkbookDocument(input, limits);
+    doc.setCellValues('Sheet1', [{ rowId: 1, columnId: 'A', value: 99 }]);
+    const file = await workbookFromBlob(await doc.toBlob());
+    const sheet = file.getWorksheet('Sheet1');
+    expect(sheet?.getCell('A2').value).toBe(99);
+    expect(sheet?.getCell('C2').value).toBe(3);
+    expect(sheet?.getCell('C4').value).toBe('nine\nlines');
+    expect(input.worksheets[0]?.rowCount).toBe(2);
+  });
+
   test('CSV row, column and cell limits bound the synthesized workbook', async () => {
     const blob = new Blob(['a,b,c,d\n1,2,3,4\n5,6,7,8\n9,10,11,12\n']);
     const rowLimited = await workbookFromBlob(blob, { maxRows: 2 });
@@ -110,6 +125,16 @@ describe('workbookFromBlob load limits', () => {
     expect(cellLimited.worksheets[0].rowCount).toBe(1);
     expect(cellLimited.worksheets[0].columnCount).toBe(3);
     expect(sheetToGridData(cellLimited.worksheets[0]).truncated).toEqual({ rowCount: 4, columnCount: 4 });
+  });
+
+  test('CSV export keeps omitted rows and columns alongside edits to the loaded cells', async () => {
+    const limits = { maxRows: 2, maxCols: 2 };
+    const wb = await workbookFromBlob(new Blob(['name,qty,extra\nA,1,"x,y"\nB,2,z']), limits);
+    const doc = new XlsxWorkbookDocument(wb, { ...limits, headerRow: 'none' });
+    doc.setCellValues('Sheet1', [{ rowId: 1, columnId: 'B', value: 10 }]);
+    const saved = (await workbookFromBlob(await doc.toBlob())).getWorksheet('Sheet1')!;
+    expect(['B2', 'C2', 'A3', 'B3', 'C3'].map(a => saved.getCell(a).value)).toEqual([10, 'x,y', 'B', 2, 'z']);
+    expect(wb.worksheets[0]?.rowCount).toBe(2);
   });
 
   test('CSV fields, quoting and trailing newlines survive a limit boundary', async () => {

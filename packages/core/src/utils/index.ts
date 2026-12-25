@@ -177,6 +177,7 @@ export {
   captureCutSource,
   resolveCutClear,
   resolveCutMoves,
+  resolveCutSources,
   tilePastedRows,
   formatTsvAsHtmlTable,
   parseHtmlClipboard,

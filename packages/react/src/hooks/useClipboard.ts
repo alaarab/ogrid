@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, resolveCutSources, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
 import type { ICutSource, IMovedCell } from '@alaarab/ogrid-core';
 import { formatSelectionAsTsv, parseTsvClipboard, applyPastedValues } from '../utils';
 import { normalizeSelectionRange } from '../types';
 import type { ISelectionRange, IActiveCell, ICellValueChangedEvent, IColumnDef, IPasteOverflowEvent, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
-import { copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
+import { clipboardOwnerToken, copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
 
 /** A cell by its place on screen, and the one it was copied from by its place in the sheet. */
 export interface ICopiedPlace { from: { col: number; row: number }; toRow: number; toCol: number }
 
 export interface UseClipboardParams<T> {
+  loadedRowIndexes?: readonly number[];
   items: T[];
   visibleCols: IColumnDef<T>[];
   colOffset: number;
@@ -30,6 +31,8 @@ export interface UseClipboardParams<T> {
   getRowsBelow?: ((count: number) => (T | undefined)[]) | undefined;
   /** The sheet row of an item that isn't on screen, or -1. */
   rowInSheet?: (item: T) => number;
+  /** Read a cut formula after its source has left the page. */
+  getSheetFormula?: ((col: number, sheetRow: number) => string | undefined) | undefined;
   /** `setFormula` by sheet row, for cells that aren't on screen: their `displayRow` is -1. */
   setSheetFormula?: ((col: number, sheetRow: number, formula: string | null, displayRow: number, onAccepted?: () => void) => boolean) | undefined;
   /**
@@ -77,7 +80,7 @@ export interface UseClipboardParams<T> {
 
 /** The parts of a native or React `ClipboardEvent` the paste handler reads. */
 export type ClipboardPasteEventLike = {
-  clipboardData: Pick<DataTransfer, 'getData'> | null;
+  clipboardData: (Pick<DataTransfer, 'getData'> & Partial<Pick<DataTransfer, 'types' | 'items' | 'files'>>) | null;
   preventDefault: () => void;
 };
 
@@ -185,14 +188,19 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     endBatch, afterBatch, onCutClear, onCellsMoved, previewCutClears,
   } = params;
   const thisGrid = useRef({}).current;
-  const originRef = useLatestRef({ owner: params.copyOwner ?? thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
+  const originRef = useLatestRef({ owner: params.copyOwner ? clipboardOwnerToken(params.copyOwner) : thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
   const onPasteOverflowRef = useLatestRef(params.onPasteOverflow);
+  // Returning to a sheet also starts a new visit. An old clipboard read or
+  // growth request must not resume into its new selection or undo stack.
+  const visit = useMemo(() => ({ sheetKey: params.sheetKey }), [params.sheetKey]);
+  const visitRef = useLatestRef(visit);
   /** A paste that waits for the rows and columns it needs to be there. */
-  const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null; range: ISelectionRange | null; sheetKey: string | undefined } | null>(null);
-  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, setSheetFormula: params.setSheetFormula, sheetKey: params.sheetKey });
+  const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null; range: ISelectionRange | null; visit: typeof visit } | null>(null);
+  const offScreenRef = useLatestRef({ getRowsBelow: params.getRowsBelow, rowInSheet: params.rowInSheet, getSheetFormula: params.getSheetFormula, setSheetFormula: params.setSheetFormula });
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
+  const indexesRef = useLatestRef(params.loadedRowIndexes);
   const visibleColsRef = useLatestRef(params.visibleCols);
   const selectionRangeRef = useLatestRef(params.selectionRange);
   const activeCellRef = useLatestRef(params.activeCell);
@@ -244,21 +252,35 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : null;
   }, [colOffset, selectionRangeRef, activeCellRef]);
 
+  const cutFormula = useCallback((row: number, id: string, sheetRow?: number) => {
+    if (!formulasRef.current) return undefined;
+    const col = flatColumnsRef.current?.findIndex(column => column.columnId === id) ?? -1;
+    if (col < 0) return undefined;
+    return sheetRow === undefined ? getFormulaRef.current?.(col, row)
+      : offScreenRef.current.getSheetFormula?.(col, sheetRow);
+  }, [formulasRef, flatColumnsRef, getFormulaRef, offScreenRef]);
+
   /** Mark the effective range as copied and remember its cells. Returns the clipboard payload, or null with no range. */
-  const copySelection = useCallback((): ClipboardPayload | null => {
+  const copySelection = useCallback((cut = false): ClipboardPayload | null => {
     const range = getEffectiveRange();
     if (range == null) return null;
-    const norm = normalizeSelectionRange(range);
-    const items = itemsRef.current;
+    const selection = normalizeSelectionRange(range);
+    // Compact only the clipboard block. Marks, formula coordinates and cut
+    // identities still refer to the absolute rows of the windowed source.
+    const indexes = indexesRef.current?.filter(r => r >= selection.startRow && r <= selection.endRow);
+    if (indexes?.length === 0) return null;
+    const absolute = (row: number) => indexes?.[row] ?? row;
+    const norm = indexes ? { ...selection, startRow: 0, endRow: indexes.length - 1 } : selection;
+    const items = indexes ? indexes.map(r => itemsRef.current[r] as T) : itemsRef.current;
     const visibleCols = visibleColsRef.current;
     const flatColumns = flatColumnsRef.current;
     const formulaOptions = formulasRef.current && flatColumns
       ? {
           colOffset,
           flatColumns,
-          getFormula: getFormulaRef.current,
-          hasFormula: hasFormulaRef.current,
-          getFormulaValue: getFormulaValueRef.current,
+          getFormula: (col: number, row: number) => getFormulaRef.current?.(col, absolute(row)),
+          hasFormula: (col: number, row: number) => hasFormulaRef.current?.(col, absolute(row)) ?? false,
+          getFormulaValue: (col: number, row: number) => getFormulaValueRef.current?.(col, absolute(row)),
         }
       : undefined;
     const tsv = formatSelectionAsTsv(items, visibleCols, norm, formulaOptions, isCoveredCellRef.current);
@@ -269,7 +291,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : tsv;
     const toSheetRow = formulaRowRef.current;
     const sheetRows: number[] = [];
-    for (let r = norm.startRow; r <= norm.endRow; r++) sheetRows.push(toSheetRow ? toSheetRow(r) : r);
+    for (let r = norm.startRow; r <= norm.endRow; r++) sheetRows.push(toSheetRow ? toSheetRow(absolute(r)) : absolute(r));
     const flatColOf = (columnId: string | undefined) => (flatColumns ?? visibleCols).findIndex((column) => column.columnId === columnId);
     const flatCols = visibleCols.slice(norm.startCol, norm.endCol + 1).map((column) => flatColOf(column.columnId));
     const cells = copyCells(items, visibleCols, norm, formulaOptions && ((row, column) => {
@@ -277,21 +299,16 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       return formulaOptions.hasFormula?.(col, row) ? formulaOptions.getFormulaValue?.(col, row) ?? null : undefined;
     }), isCoveredCellRef.current);
     rememberCopy({ text: tsv, valuesText, cells, source: { sheetRows, flatCols }, owner: originRef.current.owner, sheetName: originRef.current.sheetName });
-    markCopied(norm);
+    if (cut) markCut(selection, captureCutSource(norm, items, visibleCols, rowKeyOf, tsv, (row, id) => cutFormula(absolute(row), id)));
+    else markCopied(selection);
     return { tsv, html: formatTsvAsHtmlTable(valuesText) };
-  }, [getEffectiveRange, itemsRef, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
+  }, [getEffectiveRange, itemsRef, indexesRef, markCut, rowKeyOf, cutFormula, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
 
-  /** Copy, then register the range as a pending cut. Returns the clipboard payload, or null when cut is not allowed. */
+  /** Copy, and register the range as a pending cut. Null when cut is not allowed. */
   const cutSelection = useCallback((): ClipboardPayload | null => {
-    if (editableRef.current === false) return null;
-    const range = getEffectiveRange();
-    if (range == null || onCellValueChangedRef.current == null) return null;
-    const norm = normalizeSelectionRange(range);
-    // The cut mark replaces the mark of the copy.
-    const payload = copySelection();
-    markCut(norm, captureCutSource(norm, itemsRef.current, visibleColsRef.current, rowKeyOf, payload?.tsv ?? ''));
-    return payload;
-  }, [getEffectiveRange, copySelection, editableRef, onCellValueChangedRef, itemsRef, visibleColsRef, rowKeyOf, markCut]);
+    if (editableRef.current === false || !onCellValueChangedRef.current) return null;
+    return copySelection(true);
+  }, [copySelection, editableRef, onCellValueChangedRef]);
 
   const handleCopy = useCallback(() => {
     writeSystemClipboard(copySelection());
@@ -365,7 +382,10 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       columns: Math.max(0, anchorCol + parsedRows.reduce((most, cells) => Math.max(most, cells.length), 0) - visibleCols.length),
     };
     if (!resumed && onPasteOverflowRef.current && (missing.rows || missing.columns)) {
-      const resume = () => { if (isMountedRef.current) setWaiting({ text, valuesOnly, cut, range: norm, sheetKey: offScreenRef.current.sheetKey }); };
+      const origin = visitRef.current;
+      const resume = () => {
+        if (isMountedRef.current && origin === visitRef.current) setWaiting({ text, valuesOnly, cut, range: norm, visit: origin });
+      };
       const isAdding = onPasteOverflowRef.current(missing);
       if (isAdding) isAdding.then(resume, resume);
       else resume();
@@ -376,6 +396,14 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     const plannedFormulaKeys: { row: number; columnId: string }[] = [];
     const flatColumns = flatColumnsRef.current;
     const setFormula = setFormulaRef.current;
+    const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
+    const getFormula = (row: number, id: string) => {
+      if (isOnPage(row)) return cutFormula(row, id);
+      const col = flatColumns?.findIndex(column => column.columnId === id) ?? -1;
+      return col >= 0 ? offScreenRef.current.getSheetFormula?.(col, sheetRowOf(row)) : undefined;
+    };
+    const sources = cut ? resolveCutSources({ cut, text, anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current }) : undefined;
+    const moving = sources && formulasRef.current ? new Set(sources.map(cell => `${cell.toRow}|${cell.toCol}`)) : undefined;
     const formulaOptions = formulasRef.current && flatColumns && !valuesOnly
       ? {
           colOffset,
@@ -388,8 +416,8 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
             if (afterBatch) write(accepted);
             else if (write() !== false) accepted();
           }),
-          // A cut moves formulas unchanged (Excel); a copy shifts them.
-          source: cut ? undefined : copy?.source,
+          source: copy?.source,
+          isMove: moving && ((row: number, col: number) => moving.has(`${row}|${col}`)),
           formulaRow: sheetRowOf,
           names: formulaNamesRef.current,
         }
@@ -399,22 +427,24 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       const pasteEvents = applyPastedValues(parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells);
       const acceptedPasteEvents: ICellValueChangedEvent<T>[] = [];
       for (const evt of pasteEvents) {
+        if (valuesOnly && typeof evt.newValue === 'string' && evt.newValue.startsWith('=')) evt.literalText = true;
         if (afterBatch) onCellValueChanged(toReport(evt), () => { acceptedPasteEvents.push(evt); });
         else if (onCellValueChanged(toReport(evt)) !== false) acceptedPasteEvents.push(evt);
       }
-      const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
       if (cut) previewCutClears?.(accepted => resolveCutClear({ cut, text,
-        pasteEvents: pasteEvents.filter(event => !isOnPage(event.rowIndex) || accepted(event.rowIndex, event.columnId)),
-        pastedFormulaCells: plannedFormulaKeys.filter(cell => !isOnPage(cell.row) || accepted(cell.row, cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
-        anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current,
+        pasteEvents: pasteEvents.filter(event => accepted(sheetRowOf(event.rowIndex), event.columnId)),
+        pastedFormulaCells: plannedFormulaKeys.filter(cell => accepted(sheetRowOf(cell.row), cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
+        anchorRow, anchorCol, ...sheet, rowKeyOf, sources,
       }).map(toReport));
       const clearSource = () => { if (cut) {
-        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, isCoveredCell: isCoveredCellRef.current };
-        for (const evt of resolveCutClear(moved)) {
+        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, sources };
+        const clears: ICellValueChangedEvent<T>[] = [];
+        const moves = resolveCutMoves({ ...moved, onClear: event => clears.push(event) });
+        for (const evt of clears) {
           if (onCutClear) onCutClear(toReport(evt), isOnPage(evt.rowIndex) ? undefined : sheetRowOf(evt.rowIndex));
           else onCellValueChanged(toReport(evt));
         }
-        onCellsMoved?.(resolveCutMoves(moved).map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
+        if (moves.length) onCellsMoved?.(moves.map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
       } };
       const { owner, sheetName, onCellsCopied } = originRef.current;
       const source = !cut && !valuesOnly && copy?.owner === owner ? copy.source : undefined;
@@ -433,13 +463,13 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef, offScreenRef, withCutCells, cutFormula, visitRef]);
 
   useEffect(() => {
     if (!waiting) return;
     setWaiting(null);
-    if (waiting.sheetKey === offScreenRef.current.sheetKey) pasteText(waiting.text, waiting.valuesOnly, waiting);
-  }, [waiting, pasteText, offScreenRef]);
+    if (waiting.visit === visit) pasteText(waiting.text, waiting.valuesOnly, waiting);
+  }, [waiting, pasteText, visit]);
 
   /** Read the clipboard for a programmatic paste (context menu), or null when the read failed. */
   const readClipboardText = useCallback(async (): Promise<string | null> => {
@@ -460,10 +490,11 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const handlePasteValues = useCallback(async () => {
     if (editableRef.current === false) return;
     if (onCellValueChangedRef.current == null) return;
+    const origin = visitRef.current;
     const text = await readClipboardText();
-    if (text == null || !isMountedRef.current) return;
+    if (text == null || !isMountedRef.current || origin !== visitRef.current) return;
     pasteText(text, true);
-  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText]);
+  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText, visitRef]);
 
   const armPasteValues = useCallback(() => {
     pasteValuesArmedAtRef.current = Date.now();
@@ -472,11 +503,12 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   const handlePaste = useCallback(async () => {
     if (editableRef.current === false) return;
     if (onCellValueChangedRef.current == null) return;
+    const origin = visitRef.current;
     const text = await readClipboardText();
     // Bail out if the read failed or the component unmounted during it.
-    if (text == null || !isMountedRef.current) return;
+    if (text == null || !isMountedRef.current || origin !== visitRef.current) return;
     pasteText(text);
-  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText]);
+  }, [editableRef, onCellValueChangedRef, readClipboardText, pasteText, visitRef]);
 
   const handlePasteEvent = useCallback((event: ClipboardPasteEventLike) => {
     const armedAt = pasteValuesArmedAtRef.current;
@@ -487,12 +519,17 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     // The browser hands over the clipboard text with the event, so this works
     // on plain http and in browsers that deny navigator.clipboard.readText.
     let text = getPastedText(data);
-    // An in-grid copy on plain http never reached the system clipboard, so it
-    // is the only thing the user can have meant when the event carries nothing.
+    // A file, image or non-table HTML is a different clipboard, not a
+    // request to replay the previous grid copy. Keep plain-http fallback
+    // for events that expose no payload at all.
+    if (!text && (data?.types?.length || data?.items?.length || data?.files?.length || data?.getData('text/html'))) {
+      clearClipboardRanges();
+      return;
+    }
     if (!text) text = lastCopiedText();
     event.preventDefault();
     pasteText(text, armedAt > 0 && Date.now() - armedAt < PASTE_VALUES_WINDOW_MS);
-  }, [editableRef, onCellValueChangedRef, pasteText]);
+  }, [editableRef, onCellValueChangedRef, pasteText, clearClipboardRanges]);
 
   return {
     handleCopy,

@@ -157,6 +157,11 @@ it('takes what depends on a formula for valid until formulas have results', () =
     expect(createDataValidator([rule], loading).validate(rule, value, 'value', 0)).toBe(true);
     expect(createDataValidator([rule], { ...loading, isLoading: false }).validate(rule, value, 'value', 0)).toBe(false);
   }
+  const literal: IDataValidationRule = { type: 'list', columnIds: ['value'], values: ['Open', 'Closed'] };
+  const validator = createDataValidator([literal], loading);
+  expect(validator.validate(literal, 'Other', 'value', 0)).toBe(false);
+  expect(validator.validate(literal, 'Open', 'value', 0)).toBe(true);
+  expect(validator.validate(literal, '=B1', 'value', 0)).toBe(true);
   // These need no formula.
   expect(createDataValidator([plain], loading).validate(plain, 7, 'value', 0)).toBe(false);
   expect(createDataValidator([plain], loading).validate(plain, '', 'value', 0)).toBe(false);

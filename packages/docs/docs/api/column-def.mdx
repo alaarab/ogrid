@@ -305,6 +305,7 @@ interface ICellValueChangedEvent<T> {
   newValue: unknown;
   rowIndex: number;
   isFormulaResult?: boolean;
+  literalText?: boolean;
 }
 ```
 
@@ -316,6 +317,7 @@ interface ICellValueChangedEvent<T> {
 | `newValue` | `unknown` | The value after editing. |
 | `rowIndex` | `number` | The row index of the edited cell. |
 | `isFormulaResult` | `boolean` | `true` when the formula engine calculated `newValue`. |
+| `literalText` | `boolean` | `true` for text from Paste values only that starts with `=`: keep it as text, not as a formula. |
 
 ## Complete Column Definition Example
 

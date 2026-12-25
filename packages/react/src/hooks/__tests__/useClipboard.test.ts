@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { useClipboard } from '../useClipboard';
+import { copyOf } from '../useClipboardMarks';
 
 describe('useClipboard', () => {
   const items = [
@@ -43,6 +44,56 @@ describe('useClipboard', () => {
     expect(result.current.cutRange).toBeNull();
   });
 
+  it('discards a clipboard read across a round trip to another sheet', async () => {
+    let finish!: (text: string) => void;
+    readTextMock.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
+    const change = jest.fn();
+    const { result, rerender } = renderHook((sheetKey: string) => useClipboard({
+      sheetKey, items, visibleCols: [{ columnId: 'name', name: 'Name', editable: true }], colOffset: 0, selectionRange: null,
+      activeCell: { rowIndex: 0, columnIndex: 0 }, onCellValueChanged: change,
+    }), { initialProps: 'One' });
+    const paste = result.current.handlePasteValues();
+    rerender('Two');
+    rerender('One');
+    await act(async () => { finish('old paste'); await paste; });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('abandons a paste waiting for more rows when switching to a larger sheet', async () => {
+    let finish!: () => void;
+    const growth = new Promise<void>((resolve) => { finish = resolve; });
+    const change = jest.fn();
+    const { result, rerender } = renderHook((sheetKey: string) => useClipboard({
+      sheetKey, items: sheetKey === 'One' ? items.slice(0, 1) : items,
+      visibleCols: [{ columnId: 'name', name: 'Name', editable: true }], colOffset: 0,
+      selectionRange: null, activeCell: { rowIndex: 0, columnIndex: 0 },
+      onCellValueChanged: change, onPasteOverflow: () => growth,
+    }), { initialProps: 'One' });
+    readTextMock.mockResolvedValue('p\nq');
+    await act(async () => { await result.current.handlePaste(); });
+    rerender('Two');
+    await act(async () => { finish(); await growth; });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('remembers a shared owner by token without retaining the engine in the page clipboard', () => {
+    const engine = { workbook: {} };
+    const { result, rerender } = renderHook(copyOwner => useClipboard({
+      items, visibleCols, colOffset: 0, selectionRange: null, activeCell: { rowIndex: 0, columnIndex: 0 },
+      onCellValueChanged: undefined, copyOwner,
+    }), { initialProps: engine });
+    const copyOwner = () => {
+      act(() => result.current.handleCopy());
+      return copyOf('Alice')?.owner;
+    };
+    const token = copyOwner();
+    expect(token).toBeDefined();
+    expect(token).not.toBe(engine);
+    expect(copyOwner()).toBe(token);
+    rerender({ workbook: {} });
+    expect(copyOwner()).not.toBe(token);
+  });
+
   it('handleCopy with no selection and no activeCell does nothing', () => {
     const { result } = renderHook(() =>
       useClipboard({
@@ -60,6 +111,27 @@ describe('useClipboard', () => {
     });
 
     expect(writeTextMock).not.toHaveBeenCalled();
+  });
+
+  it('copies only loaded rows and keeps their absolute formula coordinates for a windowed selection', () => {
+    const sparse = new Array<(typeof items)[number]>(1_000_000);
+    sparse[10] = items[0]!;
+    sparse[900000] = items[1]!;
+    const { result } = renderHook(() => useClipboard({
+      items: sparse, loadedRowIndexes: [10, 900000], visibleCols, colOffset: 0,
+      selectionRange: { startRow: 0, endRow: 999999, startCol: 0, endCol: 1 }, activeCell: null,
+      onCellValueChanged: jest.fn(), formulas: true, flatColumns: visibleCols,
+      hasFormula: (col, row) => col === 1 && row === 900000, getFormula: () => '=A900001', getFormulaValue: () => 20,
+    }));
+    const data: Record<string, string> = {};
+    act(() => result.current.handleCutEvent({
+      clipboardData: { setData: (format, value) => { data[format] = value; } }, preventDefault: jest.fn(),
+    }));
+    const tsv = 'Alice\t10\r\nBob\t=A900001';
+    expect(data['text/plain'] === tsv).toBe(true);
+    expect(data['text/html']?.match(/<tr>/g)).toHaveLength(2);
+    expect(copyOf(tsv)?.source?.sheetRows).toEqual([10, 900000]);
+    expect(copyOf(tsv)?.cells).toHaveLength(2);
   });
 
   it('handleCopy with activeCell writes single cell as TSV', () => {
@@ -207,6 +279,20 @@ describe('useClipboard', () => {
       expect(onCellValueChanged).toHaveBeenCalledTimes(2);
       expect(onCellValueChanged).toHaveBeenNthCalledWith(1, expect.objectContaining({ rowIndex: 1, columnId: 'name', newValue: 'NewName' }));
       expect(onCellValueChanged).toHaveBeenNthCalledWith(2, expect.objectContaining({ rowIndex: 1, columnId: 'score', newValue: '42' }));
+    });
+
+    it('rejects an image-only clipboard without pasting or completing a pending cut', () => {
+      const onCellValueChanged = jest.fn();
+      const { result, rerender } = renderHook((rowIndex: number) =>
+        useClipboard({ items, visibleCols: editableCols, colOffset: 0, selectionRange: null,
+          activeCell: { rowIndex, columnIndex: 0 }, onCellValueChanged }), { initialProps: 0 });
+      act(() => result.current.handleCut());
+      rerender(1);
+      act(() => result.current.handlePasteEvent({
+        clipboardData: { types: ['image/png'], getData: () => '' }, preventDefault: jest.fn(),
+      }));
+      expect(onCellValueChanged).not.toHaveBeenCalled();
+      expect(result.current.cutRange).toBeNull();
     });
 
     it('falls back to the in-page copy when the event carries no text (plain http)', () => {
@@ -599,6 +685,17 @@ describe('useClipboard', () => {
       return { events, state, ...hook };
     }
 
+    it('copies the original value without clearing a newer value under the same id', async () => {
+      const { events, state, result, rerender } = setup(mkRows());
+      act(() => { result.current.handleCut(); });
+      readTextMock.mockResolvedValue('a');
+      state.rows = [{ id: '1', name: 'new' }, ...state.rows.slice(1)];
+      state.selection = { startRow: 1, startCol: 0, endRow: 1, endCol: 0 };
+      rerender();
+      await act(async () => { await result.current.handlePaste(); });
+      expect(events.map(e => [e.item.id, e.newValue])).toEqual([['2', 'a']]);
+    });
+
     it('clears the cut row by id after the rows are re-sorted before paste (S03)', async () => {
       const { events, state, result, rerender } = setup(mkRows());
       act(() => { result.current.handleCut(); }); // cuts row id 1 at index 0
@@ -729,6 +826,19 @@ describe('useClipboard', () => {
       await act(async () => { await result.current.handlePaste(); });
       expect(formulas.get('0,0')).toBe('=B1');
       expect(events.filter((e) => e.rowIndex === 0)).toEqual([]);
+    });
+
+    it('keeps a replacement formula even when the underlying row value is unchanged', async () => {
+      const { formulas, events, state, result, rerender } = setup();
+      act(() => { result.current.handleCut(); });
+      readTextMock.mockResolvedValue('=B1');
+      formulas.set('0,0', '=C1');
+      state.selection = { startRow: 1, startCol: 0, endRow: 1, endCol: 0 };
+      rerender();
+      await act(async () => { await result.current.handlePaste(); });
+      expect(formulas.get('0,0')).toBe('=C1');
+      expect(formulas.get('0,1')).toBe('=B2');
+      expect(events).toEqual([]);
     });
 
     it('preserves a cut formula when the destination is read-only', async () => {

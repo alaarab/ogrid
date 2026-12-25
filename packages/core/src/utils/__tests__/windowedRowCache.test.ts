@@ -305,6 +305,61 @@ describe('WindowedRowCache', () => {
     expect(cache.getRowCount()).toBe(1500);
   });
 
+  it('discards cached and in-flight rows past a reduced total even after regrowth', async () => {
+    let total = 8, name = 'old';
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    const cache = new WindowedRowCache<Row>({ blockSize: 2, dataSource: {
+      getRowCount: async () => total,
+      async getRows({ start }) {
+        const items = [{ id: start, name }, { id: start + 1, name }];
+        const totalCount = total;
+        if (start === 6 && name === 'old') await delayed;
+        return { items, totalCount };
+      },
+    } });
+    cache.ensureRange(4, 8);
+    await flush();
+    expect(cache.hasRow(4)).toBe(true);
+    total = 4;
+    cache.ensureRange(0, 2);
+    await flush();
+    expect(cache.hasRow(4)).toBe(false);
+    total = 8;
+    name = 'new';
+    cache.ensureRange(2, 4);
+    await flush();
+    release();
+    await flush();
+    cache.ensureRange(4, 8);
+    await flush();
+    for (const id of [4, 6]) expect(cache.getRow(id)).toEqual({ status: 'loaded', row: { id, name: 'new' } });
+  });
+
+  it('requests a cancelled block again when some of its rows still exist', async () => {
+    let calls = 0;
+    const cache = new WindowedRowCache<Row>({ blockSize: 4, dataSource: {
+      getRowCount: async () => 8,
+      getRows({ start }) {
+        if (start === 4) return delayed.then(() => ({ items: [], totalCount: 2 }));
+        // The first request for the visible rows is still out when the total drops.
+        if (calls++ === 0) return new Promise(() => {});
+        return Promise.resolve({ items: [{ id: 0, name: 'a' }, { id: 1, name: 'b' }], totalCount: 2 });
+      },
+    } });
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    cache.setContext({ sort: undefined, filters: {} });
+    await flush();
+    expect(cache.getRowCount()).toBe(8);
+    cache.ensureRange(0, 8);
+    release();
+    await flush();
+    expect(cache.getRowCount()).toBe(2);
+    expect(cache.hasRow(0)).toBe(true);
+    expect(cache.hasRow(1)).toBe(true);
+  });
+
   it('loads the rest of the last block once the source has more rows', async () => {
     let total = 250;
     const calls: number[] = [];

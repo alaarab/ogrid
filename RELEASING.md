@@ -99,7 +99,8 @@ That's it. The workflow will:
 - **If a publish fails partway through:** open the failed run and choose
   **Re-run failed jobs**, which builds the same commit again. The publisher
   checks the registry first and skips packages already published at that
-  version, so only the remainder is published. A *new* run with the same version
+  version, so only the remainder is published. A stable release stops before
+  publishing if any package already has a newer version at `latest`. A *new* run with the same version
   works only while `main` hasn't moved: if a package on the registry was built
   from another commit, the publisher stops before publishing anything, and you
   need a new version. Packages that depend on a

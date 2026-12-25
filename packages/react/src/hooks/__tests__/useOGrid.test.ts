@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { renderHook, act } from '@testing-library/react';
+import { useDataGridState } from '../useDataGridState';
 import { useOGrid } from '../useOGrid';
 import type { IOGridApi } from '../../types';
 
@@ -41,6 +42,43 @@ function renderUseOGrid(overrides: Record<string, unknown> = {}) {
 }
 
 describe('useOGrid', () => {
+  it('drops undo, cuts and remembered selections when a new backend reuses row ids', async () => {
+    const api = React.createRef<IOGridApi<Row>>();
+    const wrapperRef = { current: document.createElement('div') };
+    const columns = testColumns.map(column => ({ ...column, editable: true }));
+    const change = jest.fn(), select = jest.fn();
+    const { result, rerender } = renderHook((key: string) => {
+      const grid = useOGrid<Row>({
+        columns, getRowId, dataSourceKey: key,
+        dataSource: { fetchPage: async () => ({ items: key === 'A' ? testData : [{ id: '1', name: 'Other', age: 40 }], totalCount: 5 }) },
+        cellSelection: true, editable: true, onCellValueChanged: change, onSelectionChange: select,
+      }, api);
+      return useDataGridState({ props: grid.dataGridProps, wrapperRef }).interaction;
+    }, { initialProps: 'A' });
+    await act(async () => {});
+    act(() => {
+      api.current!.setSelectedRows(['1', '2']);
+      result.current.setActiveCell({ rowIndex: 0, columnIndex: 0 });
+      result.current.dropTextAt(0, 0, 'Edited');
+    });
+    act(() => result.current.handleCut());
+    rerender('A');
+    expect(result.current.cutRange).not.toBeNull();
+    expect(result.current.canUndo).toBe(true);
+    change.mockClear();
+    rerender('B');
+    await act(async () => {});
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.cutRange).toBeNull();
+    expect(api.current!.getSelectedRows()).toEqual([]);
+    act(() => {
+      result.current.onUndo?.();
+      api.current!.setSelectedRows(['1', '2']);
+    });
+    expect(change).not.toHaveBeenCalled();
+    expect(select.mock.calls.at(-1)?.[0].selectedItems).toEqual([{ id: '1', name: 'Other', age: 40 }]);
+  });
+
   describe('initialization', () => {
     it('initializes with default props (data and columns)', () => {
       const { result } = renderUseOGrid();

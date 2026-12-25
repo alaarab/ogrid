@@ -304,14 +304,19 @@ export function useDataGridState<T>(
   // rows, a sparse array of length rowCount, instead.
   const windowedRows = props.windowed?.loadedRows;
   const rowItems = windowedRows ?? items;
+  const loadedRowIndexes = useMemo(() => props.windowed?.loadedRowIndexes
+    ?? (windowedRows && Object.keys(windowedRows).map(Number)), [props.windowed?.loadedRowIndexes, windowedRows]);
 
+  // Page and sort changes keep the same editing context. A different
+  // backend or sheet may have matching row ids with unrelated values.
+  const editKey = JSON.stringify([props.sourceGeneration, props.sheetKey]);
   // --- Shared state hooks (called at orchestrator level to break circular deps) ---
   const {
     editingCell,
     setEditingCell,
     pendingEditorValue,
     setPendingEditorValue,
-  } = useCellEditing(props.sheetKey);
+  } = useCellEditing(editKey);
 
   const { activeCell, setActiveCell: setActiveCellRaw } = useActiveCell(wrapperRef, editingCell, scrollToIndexRef, ACTIVE_CELL_OPTIONS);
 
@@ -381,6 +386,16 @@ export function useDataGridState<T>(
     colOffset,
     hasCheckboxCol,
   } = layoutResult;
+  const getSheetItemsRef = useLatestRef(props.windowed ? undefined : props.getSheetItems);
+  const sheetRowsRef = useRef<{ items: readonly (T | undefined)[]; rows: Map<RowId, number> }>({ items: [], rows: new Map() });
+  /** The sheet row of an item that isn't on screen, or -1. */
+  const rowInSheet = useCallback((item: T) => {
+    const sheetItems = getSheetItemsRef.current?.() ?? [];
+    if (sheetRowsRef.current.items !== sheetItems) {
+      sheetRowsRef.current = { items: sheetItems, rows: new Map(sheetItems.flatMap((each, row) => each === undefined ? [] : [[getRowId(each), row] as const])) };
+    }
+    return sheetRowsRef.current.rows.get(getRowId(item)) ?? -1;
+  }, [getSheetItemsRef, getRowId]);
   const rawFlatColumns = layoutResult.layout.flatColumns;
   const { getSpillRange, getFormulaValue, formulaVersion } = props;
   // All grid edit paths (typing, paste, fill, Delete, Find/Replace and the bar)
@@ -393,7 +408,7 @@ export function useDataGridState<T>(
     if (!getSpillRange || !getFormulaValue) return null;
     const sheetRowOf = (item: T): number => {
       const row = rowPlaces.get(getRowId(item));
-      return row === undefined ? -1 : props.formulaRowMap?.toSheetRow(row) ?? row;
+      return row === undefined ? rowInSheet(item) : props.formulaRowMap?.toSheetRow(row) ?? row;
     };
     return new Map(rawFlatColumns.map((column, col) => {
       const spillAt = (item: T) => getSpillRange(col, sheetRowOf(item));
@@ -407,7 +422,7 @@ export function useDataGridState<T>(
         valueGetter: (item: T) => child(item) ? getFormulaValue(col, sheetRowOf(item)) : getCellValue(item, column),
       } as IColumnDef<T>] as const;
     }));
-  }, [rawFlatColumns, rowPlaces, getRowId, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
+  }, [rawFlatColumns, rowPlaces, rowInSheet, getRowId, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
   const flatColumns = useMemo(() => protectedColumns ? rawFlatColumns.map(c => protectedColumns.get(c.columnId) ?? c) : rawFlatColumns, [rawFlatColumns, protectedColumns]);
   const visibleCols = useMemo(() => protectedColumns ? rawVisibleCols.map(c => protectedColumns.get(c.columnId) ?? c) : rawVisibleCols, [rawVisibleCols, protectedColumns]);
 
@@ -420,19 +435,19 @@ export function useDataGridState<T>(
   const livePinned = layoutResult.pinning.pinnedColumns;
   // A windowed source holds only some rows, so merges (which need whole spans) are off there.
   const isWindowed = props.windowed != null;
-  const mergeLayout = useMemo<IMergeLayout | null>(() => {
+  const pageMerges = useMemo(() => {
     if (!mergedCells || mergedCells.length === 0 || isWindowed) return null;
     const pinnedSide = new Map<string, 'left' | 'right' | undefined>();
     for (const c of visibleCols) pinnedSide.set(c.columnId, livePinned[c.columnId] ?? c.pinned);
-    return resolveMergedCells({
-      mergedCells,
-      rowIndexOf: (id) => rowIndexByRowId.get(id),
-      rowCount: items.length,
-      columnIds: visibleCols.map((c) => c.columnId),
-      pinnedSideOf: (id) => pinnedSide.get(id),
-      frozenRows,
+    const columnIds = visibleCols.map(c => c.columnId);
+    return (rows: ReadonlyMap<RowId, number>, rowCount: number) => resolveMergedCells({
+      mergedCells, rowIndexOf: id => rows.get(id), rowCount, columnIds,
+      pinnedSideOf: id => pinnedSide.get(id),
+      frozenRows: resolveFrozenRowCount(props.frozenRows, rowCount),
     });
-  }, [mergedCells, isWindowed, rowIndexByRowId, items.length, visibleCols, livePinned, frozenRows]);
+  }, [mergedCells, isWindowed, visibleCols, livePinned, props.frozenRows]);
+  const mergeLayout = useMemo(() => pageMerges?.(rowIndexByRowId, items.length) ?? null,
+    [pageMerges, rowIndexByRowId, items.length]);
   const mergeLayoutRef = useLatestRef(mergeLayout);
   const colOffsetRef = useLatestRef(colOffset);
   // The active cell of a merged block is always its anchor (top-left) cell.
@@ -471,16 +486,6 @@ export function useDataGridState<T>(
     (rowIndex: number) => formulaRowMapRef.current?.toSheetRow(rowIndex) ?? rowIndex,
     [formulaRowMapRef]
   );
-  const getSheetItemsRef = useLatestRef(props.windowed ? undefined : props.getSheetItems);
-  const sheetRowsRef = useRef<{ items: readonly (T | undefined)[]; rows: Map<RowId, number> }>({ items: [], rows: new Map() });
-  /** The sheet row of an item that isn't on screen, or -1. */
-  const rowInSheet = useCallback((item: T) => {
-    const sheetItems = getSheetItemsRef.current?.() ?? [];
-    if (sheetRowsRef.current.items !== sheetItems) {
-      sheetRowsRef.current = { items: sheetItems, rows: new Map(sheetItems.flatMap((each, row) => each === undefined ? [] : [[getRowId(each), row] as const])) };
-    }
-    return sheetRowsRef.current.rows.get(getRowId(item)) ?? -1;
-  }, [getSheetItemsRef, getRowId]);
   // Every value change goes through the undo wrapper, which uses these to clear
   // a formula the value overwrites, record formula changes, and notify the engine.
   const { formulas: formulasOn, getFormula, setFormula, onFormulaCellChanged } = props;
@@ -498,7 +503,7 @@ export function useDataGridState<T>(
     };
   }, [formulasOn, getFormula, setFormula, onFormulaCellChanged, formulaCol, formulaRow, rowInSheet]);
 
-  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange);
+  const validationRules = useValidationRules(props.dataValidations, props.onDataValidationsChange, props.sheetKey);
   const validationOn = validationRules.rules.length > 0;
   // Without rules the validator reads no cell values, so a data change must not
   // replace it: the cell renderer depends on it, and a new one repaints every row.
@@ -508,7 +513,7 @@ export function useDataGridState<T>(
   const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
-  const validation = useDataValidation({ rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
+  const validation = useDataValidation({ editKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
 
   // --- 2. Row selection ---
   const rowSelectionResult = useRowSelection({
@@ -543,7 +548,7 @@ export function useDataGridState<T>(
 
   // --- 4. Interaction (selection, keyboard, clipboard, fill handle, undo/redo) ---
   const interactionResult = useDataGridInteraction<T>({
-    items: rowItems,
+    items: rowItems, loadedRowIndexes,
     visibleCols,
     colOffset,
     hasCheckboxCol,
@@ -577,7 +582,7 @@ export function useDataGridState<T>(
     hasFormula: props.hasFormula,
     setFormula: props.setFormula,
     getFormulaValue: props.getFormulaValue,
-    sheetKey: props.sheetKey,
+    sheetKey: editKey, sourceGeneration: props.sourceGeneration,
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,
@@ -741,7 +746,7 @@ export function useDataGridState<T>(
     getFormulaValue: props.getFormulaValue,
     formulaCol,
     formulaRow,
-    mergeLayout,
+    mergeLayout, pageMerges,
     wrapperRef,
   });
 

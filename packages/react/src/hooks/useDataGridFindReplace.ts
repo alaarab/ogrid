@@ -47,6 +47,7 @@ export interface UseDataGridFindReplaceParams<T> {
   formulaCol: (columnId: string) => number;
   formulaRow: (displayRow: number) => number;
   mergeLayout: IMergeLayout | null;
+  pageMerges?: ((rows: ReadonlyMap<RowId, number>, count: number) => IMergeLayout | null) | null;
   wrapperRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -78,7 +79,7 @@ export function useDataGridFindReplace<T>(params: UseDataGridFindReplaceParams<T
     enabled, items, findRows, onFindPageChange, currentPage, pageSize, visibleCols, colOffset, getRowId,
     activeCell, setActiveCell, selectionRange, setSelectionRange, editingCell, editable,
     onCellValueChanged, beginBatch, endBatch, afterBatch, getFormula, setFormula, getFormulaValue,
-    formulaCol, formulaRow, mergeLayout, wrapperRef,
+    formulaCol, formulaRow, mergeLayout, pageMerges, wrapperRef,
   } = params;
   // Set after mounting: the server counts on its own, and an id that differs
   // from the server's markup would leave the highlight rules pointing nowhere.
@@ -104,9 +105,23 @@ export function useDataGridFindReplace<T>(params: UseDataGridFindReplaceParams<T
   );
 
   const isCoveredCell = useMemo(() => {
+    if (pageMerges && findRows && typeof pageSize === 'number' && pageSize > 0) {
+      // Resolve only pages searched. A span ends at the page edge, even when
+      // the next row in the filtered sequence would be covered without paging.
+      const layouts = new Map<number, IMergeLayout | null>([[pageOffset, mergeLayout]]);
+      return (row: number, col: number) => {
+        const start = row - row % pageSize;
+        if (!layouts.has(start)) {
+          const rows = findRows.slice(start, start + pageSize);
+          const indexes = new Map(rows.map((item, i) => [getRowId(item), i] as const));
+          layouts.set(start, pageMerges(indexes, rows.length));
+        }
+        return isCoveredMergeCell(layouts.get(start) ?? null, row - start, col);
+      };
+    }
     if (!mergeLayout) return undefined;
     return (rowIndex: number, columnIndex: number) => isCoveredMergeCell(mergeLayout, rowIndex - pageOffset, columnIndex);
-  }, [mergeLayout, pageOffset]);
+  }, [mergeLayout, pageMerges, findRows, pageSize, pageOffset, getRowId]);
 
   const formulaAccessors = useMemo(() => {
     if (!getFormula) return { getFormula: undefined, getFormulaValue: undefined };

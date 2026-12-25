@@ -290,7 +290,8 @@ export function XlsxGrid({
     const key = cellKey(rowId, e.columnId);
     const typed = typedFormats.get(key);
     typedFormats.delete(key);
-    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: e.newValue }]);
+    const value = e.literalText && isFormulaText(e.newValue) ? "'" + e.newValue : e.newValue;
+    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value }]);
     if (typed && Object.is(typed.value, e.newValue)) doc.applyStyle(sheetName, { rowIds: [rowId], columnIds: [e.columnId] }, { kind: 'numFmt', value: typed.numFmt ?? null });
     // A line break typed into a cell (Alt+Enter) turns on Wrap Text, as in Excel.
     // Same task as the value change, so one undo step reverts both.
@@ -385,11 +386,9 @@ export function XlsxGrid({
     rangeMove: editable,
     cellDrop: editable,
     ...(editable ? { onCellValueChanged, onCellsMoved, onCellsCopied, onPasteOverflow, onRowsChange, onColumnsChange, createRow } : {}),
-    onUndo,
-    onRedo,
-    canUndo: doc.canUndo(sheetName),
-    canRedo: doc.canRedo(sheetName),
-    onColumnResized,
+    ...(editable ? { onUndo, onRedo, onColumnResized, onRowResized } : {}),
+    canUndo: editable && doc.canUndo(sheetName),
+    canRedo: editable && doc.canRedo(sheetName),
     // Excel notes: shown read-only, editable (undoable, exported) with the grid.
     cellNotes: state.notes,
     ...(editable ? { onCellNotesChange } : {}),
@@ -397,9 +396,8 @@ export function XlsxGrid({
     ...(conditionalFormats?.length ? { conditionalFormats } : {}),
     // Sheet row heights render (variable-height virtual scrolling); dragging a
     // row number's bottom edge resizes a row and is saved on export.
-    rowResize: true,
+    rowResize: editable,
     rowHeights,
-    onRowResized,
     // Merged cells and frozen panes: the document's current freeze is shown;
     // editable grids can change it from the cell context menu (the freeze is
     // saved on export).
@@ -423,6 +421,7 @@ export function XlsxGrid({
       <style>{FILL_OVERLAY_CSS}</style>
       {showToolbar && (
         <FormatToolbar
+          readOnly={!editable}
           document={doc}
           sheetName={sheetName}
           selection={selection}

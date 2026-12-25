@@ -125,6 +125,17 @@ describe('an engine with the formulas of several sheets', () => {
     expect(engine.getValue(2, 0, 'One')).toBe(4);
   });
 
+  it('keeps cached results of unsupported formulas when INDIRECT requests a fresh read', () => {
+    const engine = new FormulaEngine();
+    engine.registerSheet('One', { getCellValue: () => 1, getRowCount: () => 1, getColumnCount: () => 3 });
+    engine.take([
+      { sheet: 'One', col: 1, row: 0, formula: '=CUBEVALUE("x",A1)', result: 7 },
+      { sheet: 'One', col: 2, row: 0, formula: '=INDIRECT("B1")' },
+    ]);
+    engine.update([]);
+    expect([engine.getValue(1, 0, 'One'), engine.getValue(2, 0, 'One')]).toEqual([7, 7]);
+  });
+
   it('calculates stale results anew, and keeps them where it cannot', () => {
     const engine = new FormulaEngine();
     engine.registerSheet('One', { getCellValue: (col) => col === 0 ? 1 : undefined, getRowCount: () => 1, getColumnCount: () => 1 });

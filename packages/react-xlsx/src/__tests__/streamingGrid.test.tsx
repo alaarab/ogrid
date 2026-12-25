@@ -52,6 +52,27 @@ test('a streamed file switches to the editable model only after Enable editing',
   expect(screen.queryByRole('button', { name: 'Enable editing' })).not.toBeInTheDocument();
 }, 20000);
 
+for (const streaming of [false, true]) test(`changing date order keeps edits and undo (streaming=${streaming})`, async () => {
+  const wb = new Workbook();
+  wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
+  const docs: XlsxWorkbookDocument[] = [];
+  const props = { blob: await saveXlsx(wb), streaming, editable: true, height: 400, onDocument: (doc: XlsxWorkbookDocument) => { docs.push(doc); } };
+  const { rerender } = render(<XlsxWorkbookGrid {...props} dateOrder="mdy" />);
+  if (streaming) {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enable editing' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Enable editing' }));
+  }
+  await screen.findByText('Alice');
+  const doc = docs[0]!;
+  await act(async () => { doc.setCellValues('Values', [{ rowId: 0, columnId: 'A', value: 'Edited' }]); });
+  await screen.findByText('Edited');
+  rerender(<XlsxWorkbookGrid {...props} dateOrder="dmy" />);
+  expect(screen.getByText('Edited')).toBeInTheDocument();
+  expect(docs).toHaveLength(1);
+  act(() => { doc.undo('Values'); });
+  await screen.findByText('Alice');
+}, 20000);
+
 test('Enable editing preserves validation enforcement and formula-bound exports', async () => {
   const wb = new Workbook();
   const ws = wb.addWorksheet('Values');

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createDataValidator, getCellValue, indexToColumnLetter } from '@alaarab/ogrid-core';
 import type { IDataValidationContext, IDataValidationRule, IDataValidationFailure, OnValidationFail } from '@alaarab/ogrid-core';
 import type { ICellValueChangedEvent } from '../types';
@@ -14,6 +14,7 @@ export interface DataValidationState<T> {
   stage: (action: () => void, event?: ICellValueChangedEvent<T>) => void;
   alert: IDataValidationFailure<T> | null;
   respond: (accept: boolean) => void;
+  cancelRemaining?: () => void;
 }
 
 interface ValidationChange<T> {
@@ -23,7 +24,15 @@ interface ValidationChange<T> {
   api?: boolean;
   approved?: boolean;
 }
+interface Notice<T> {
+  failure: IDataValidationFailure<T>;
+  operation?: ValidationBatch<T>;
+  respond?: (accept: boolean) => void;
+  count: number;
+}
 interface ValidationBatch<T> {
+  notices?: Map<string, Notice<T>>;
+  cancelWarnings?: boolean;
   begin: () => void;
   end: () => void;
   changes: ValidationChange<T>[];
@@ -38,6 +47,7 @@ interface ValidationBatch<T> {
 
 /** Central mutation gate. Rejected values never enter the undo stack or formula engine. */
 export function useDataValidation<T>(params: {
+  editKey?: string;
   rules: IDataValidationRule<T>[] | undefined;
   context: IDataValidationContext<T>;
   sheetRow: (item: T, displayRow: number) => number;
@@ -45,9 +55,17 @@ export function useDataValidation<T>(params: {
 }): DataValidationState<T> {
   const validator = useMemo(() => createDataValidator(params.rules ?? [], params.context), [params.rules, params.context]);
   const latest = useLatestRef({ ...params, validator });
-  const [alert, setAlert] = useState<IDataValidationFailure<T> | null>(null);
-  const queue = useRef<{ failure: IDataValidationFailure<T>; respond?: (accept: boolean) => void }[]>([]);
+  const [notice, setNotice] = useState<Notice<T> | null>(null);
+  const queue = useRef<Notice<T>[]>([]);
   const batch = useRef<ValidationBatch<T> | null>(null);
+  // A pending warning belongs to the sheet and backend that proposed the edits. Discard
+  // the whole proposal, including any source erasures waiting for approval.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a switch invalidates the queue
+  useLayoutEffect(() => {
+    queue.current = [];
+    batch.current = null;
+    setNotice(null);
+  }, [params.editKey]);
   const checkRef = useRef<(operation: ValidationBatch<T>) => void>(() => {});
   const finish = useCallback((operation: ValidationBatch<T>) => {
     if (!operation.closed || operation.pending) return;
@@ -94,8 +112,15 @@ export function useDataValidation<T>(params: {
       source: api ? 'api' : 'interactive',
     };
     const notify = (respond?: (accept: boolean) => void) => {
-      queue.current.push({ failure, respond });
-      if (queue.current.length === 1) setAlert(failure);
+      const entry = { failure, respond, operation: respond ? operation : undefined, count: 1 };
+      if (operation && style !== 'warning') {
+        const notices = operation.notices ??= new Map<string, Notice<T>>();
+        const first = notices.get(style);
+        if (first) { first.count++; return; }
+        notices.set(style, entry);
+      }
+      queue.current.push(entry);
+      if (queue.current.length === 1) setNotice(entry);
     };
     const approved = st.onValidationFail?.(failure) === true;
     if (rule.errorAlert?.show === false || style === 'information' || (api && style === 'warning' && approved)) {
@@ -105,7 +130,8 @@ export function useDataValidation<T>(params: {
     }
     const apply = change.apply;
     change.apply = undefined;
-    if (operation && (api || style !== 'warning')) operation.failed = true;
+    if (operation && (api || style !== 'warning' || operation.cancelWarnings)) operation.failed = true;
+    if (operation?.cancelWarnings && style === 'warning') return false;
     if (!api) {
       if (operation && style === 'warning') operation.pending++;
       notify(style === 'warning' ? (accept) => {
@@ -127,7 +153,7 @@ export function useDataValidation<T>(params: {
     let removed: boolean;
     do {
       const entries = operation.changes.filter(change => change.apply && change.event);
-      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.event?.rowIndex === row && change.event.columnId === id)));
+      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.row === row && change.event?.columnId === id)));
       const changes = [...entries, ...clears.map(event => ({ event, row: st.sheetRow(event.item, event.rowIndex) }))].map(change => ({
         col: st.context.columns.findIndex(col => col.columnId === change.event?.columnId), row: change.row ?? 0, value: change.event?.newValue,
       }));
@@ -155,11 +181,26 @@ export function useDataValidation<T>(params: {
     apply(); return true;
   }, [latest, decide]);
   const respond = useCallback((accept: boolean) => {
+    // A late click from a dismissed dialog must not answer a newer warning.
+    if (!notice || queue.current[0] !== notice) return;
     const pending = queue.current.shift();
     pending?.respond?.(accept);
-    setAlert(queue.current[0]?.failure ?? null);
+    setNotice(queue.current[0] ?? null);
+  }, [notice]);
+  const cancelWarnings = useCallback(() => {
+    const operation = queue.current[0]?.operation;
+    if (!operation) return;
+    operation.cancelWarnings = true;
+    const pending = queue.current.filter(entry => entry.operation === operation && entry.respond);
+    queue.current = queue.current.filter(entry => entry.operation !== operation || !entry.respond);
+    for (const entry of pending) entry.respond?.(false);
+    setNotice(queue.current[0] ?? null);
   }, []);
-  return { validator, guard, alert, respond, beginBatch, endBatch, afterBatch, previewClears, stage };
+  const cancelRemaining = notice?.respond && (notice.operation?.pending ?? 0) > 1 ? cancelWarnings : undefined;
+  const alert = notice && (notice.count === 1 ? notice.failure : {
+    ...notice.failure, message: `${notice.count} cells failed validation. ${notice.failure.message}`,
+  });
+  return { validator, guard, alert, respond, cancelRemaining, beginBatch, endBatch, afterBatch, previewClears, stage };
 }
 
 /** OGrid uses sheet data; stand-alone DataGridTable can use its displayed data. */

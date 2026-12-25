@@ -10,6 +10,7 @@ export interface UseGridViewParams<T> extends Pick<IOGridDataGridProps<T>, 'view
   wrapperRef: React.RefObject<HTMLElement | null>;
   /** Displayed rows; sparse for a windowed source. */
   rows: readonly T[];
+  loadedRowIndexes?: readonly number[];
   visibleCols: readonly IColumnDef<T>[];
   colOffset: number;
   activeCell: IActiveCell | null;
@@ -70,9 +71,15 @@ export function useGridView<T>(params: UseGridViewParams<T>): void {
         : activeCell && activeCol >= 0 ? { startRow: activeCell.rowIndex, endRow: activeCell.rowIndex, startCol: activeCol, endCol: activeCol } : null;
       if (!range) return null;
       const rowIds: RowId[] = [];
-      for (let row = range.startRow; row <= range.endRow; row++) {
+      const take = (row: number) => {
         const item = rows[row];
         if (item !== undefined) rowIds.push(getRowId(item));
+      };
+      const indexes = latest.current.loadedRowIndexes;
+      if (indexes) {
+        for (const row of indexes) if (row >= range.startRow && row <= range.endRow) take(row);
+      } else {
+        for (let row = range.startRow; row <= range.endRow; row++) take(row);
       }
       const columnIds = visibleCols.slice(range.startCol, range.endCol + 1).map(({ columnId }) => columnId);
       if (!rowIds.length || !columnIds.length) return null;

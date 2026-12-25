@@ -2,6 +2,7 @@
 // and the text a cell gives to edit.
 
 import { dateToEditText } from '@alaarab/ogrid-core';
+import { ERROR_CODES } from './workbook/types';
 import { isBlank, isFormulaText, isKeptText } from './cellValues';
 import { readTypedText, type DateOrder, type TypedValue } from './workbook/typedText';
 
@@ -11,7 +12,7 @@ const isPercent = (numFmt: string | undefined) => !!numFmt?.includes('%') && num
 
 /** What a cell with this number format makes of typed text. The result has a number format when the cell should get one. */
 export function typeInto(text: string, numFmt: string | undefined, order: DateOrder): TypedValue {
-  if (numFmt === '@') return { value: isKeptText(text.trim()) ? text.trim() : text };
+  if (numFmt === '@') return { value: ERROR_CODES.has(text) ? `'${text}` : isKeptText(text.trim()) ? text.trim() : text };
   const typed = readTypedText(text, order);
   const { value } = typed;
   // 5 is 5% where percentages are shown, and 0.5 is 50%.

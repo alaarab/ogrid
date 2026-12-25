@@ -138,6 +138,71 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     });
   }
 
+  it('drops history, open editors and remembered records when the backend changes', async () => {
+    const ref = React.createRef<IOGridApi<Row>>();
+    const onChange = jest.fn();
+    const selection = jest.fn();
+    const grid = (key: string, items: Row[]) => (
+      <OGrid ref={ref} columns={columns} getRowId={r => r.id} dataSourceKey={key}
+        dataSource={{ fetchPage: async () => ({ items, totalCount: items.length }) }}
+        editable rowSelection="multiple" onSelectionChange={selection} onCellValueChanged={onChange} />
+    );
+    const { container, rerender } = render(grid('one', sheetOne));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+    act(() => ref.current!.setSelectedRows(['r3']));
+    select(container, ['r1', 'a']);
+    clipboardEvent(container, 'paste', { 'text/plain': '42' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    rerender(grid('one', sheetOne));
+    expect(ref.current!.getSelectedRows()).toEqual(['r3']);
+    await openEditor(container, 'r1', 'b');
+    rerender(grid('two', sheetTwo));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+    expect(editor(container)).toBeNull();
+    undo(container);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(ref.current!.getSelectedRows()).toEqual([]);
+    act(() => ref.current!.setSelectedRows(['r1', 'r3']));
+    expect(selection.mock.calls[selection.mock.calls.length - 1]?.[0].selectedItems).toEqual([sheetTwo[0]]);
+  });
+
+  it('discards a pending warning and its paste when switching sheets', async () => {
+    const { host, container } = renderBook({ dataValidations: [{
+      type: 'whole', columnIds: ['a'], operator: 'lessThan', value: 10, errorAlert: { style: 'warning' },
+    }] });
+    select(container, ['r1', 'a']);
+    clipboardEvent(container, 'paste', { 'text/plain': '11\tnew' });
+    await screen.findByRole('button', { name: 'Accept value' });
+    host.open('two');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Accept value' })).toBeNull());
+    expect(host.changes).toEqual([]);
+  });
+
+  it('drops local formulas and an unfinished formula bar edit on a source switch', async () => {
+    const change = jest.fn();
+    const grid = (key: string, items: Row[]) => (
+      <OGrid columns={columns} getRowId={r => r.id} dataSourceKey={key} formulas editable
+        dataSource={{ fetchPage: async () => ({ items, totalCount: items.length }) }} onCellValueChanged={change} />
+    );
+    const { container, rerender } = render(grid('one', sheetOne));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+    select(container, ['r1', 'c']);
+    clipboardEvent(container, 'paste', { 'text/plain': '=A1*2' });
+    await waitFor(() => expect(text(container, 'r1', 'c')).toBe('10'));
+    select(container, ['r1', 'b']);
+    const bar = container.querySelector('[aria-label="Formula input"]') as HTMLInputElement;
+    act(() => bar.focus());
+    fireEvent.click(bar);
+    await waitFor(() => expect(bar.readOnly).toBe(false));
+    fireEvent.change(bar, { target: { value: 'pending' } });
+    change.mockClear();
+    rerender(grid('two', sheetTwo));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+    expect(text(container, 'r1', 'c')).toBe('');
+    expect(bar.readOnly).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+  });
+
   describe('copy, cut and move', () => {
     it('pastes the value that a cell holds, not its text, on another sheet too', () => {
       const shown = columns.map((c) => (c.columnId === 'a' ? { ...c, valueFormatter: (v: unknown) => `$${String(v)}.00` } : c));
@@ -304,6 +369,31 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       select(container, ['r2', 'a']);
       clipboardEvent(container, 'paste', { 'text/plain': '1\n2\n3\n4\n5' });
       expect(onPasteOverflow.mock.calls.map(([event]) => event.rows)).toEqual([2]);
+    });
+
+    it('validates formulas pasted onto the next page before committing them', async () => {
+      const fail = jest.fn();
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10], onValidationFail: fail,
+        dataValidations: [{ type: 'whole', columnIds: ['a'], rows: { start: 2, end: 2 }, operator: 'lessThanOrEqual', value: 10 }],
+      });
+      select(container, ['r2', 'a']);
+      clipboardEvent(container, 'paste', { 'text/plain': '1\n=99' });
+      await waitFor(() => expect(fail).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 2, value: '=99' })));
+      expect(host.api().getCellValue('r3', 'a')).toBe(9);
+    });
+
+    it('skips spill children on the next page', async () => {
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],
+        initialFormulas: [{ col: 0, row: 2, formula: '=SEQUENCE(1,2,9)' }],
+      }, [sheetOne[0]!, sheetOne[1]!, { id: 'r3' }]);
+      // Rows are sorted by A, so the 9 keeps this row on the second page.
+      await waitFor(() => expect(host.api().getCellValue('r3', 'b')).toBe(10));
+      select(container, ['r2', 'b']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\nq' });
+      expect(host.rows()[1]?.b).toBe('p');
+      expect(host.rows()[2]?.b).toBeUndefined();
     });
 
     it('formulas that are pasted over the end of a page read the cells next to them', async () => {

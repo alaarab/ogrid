@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { processClientSideData } from '../utils';
 import {
   computeHiddenGaps,
+  conditionFilterNeedsColumnValues,
   processClientSideDataAsync,
   shouldUseWorkerSort,
   isWindowedDataSource,
@@ -27,6 +28,15 @@ function pageWindow<T>(rows: T[], page: number, pageSize: PageSize): T[] {
 interface HiddenApplied<T> {
   rows: T[];
   gaps: IHiddenGaps<RowId> | null;
+}
+
+function sameGaps(a: IHiddenGaps<RowId> | null, b: IHiddenGaps<RowId> | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.lastShown !== b.lastShown || a.before.size !== b.before.size) return false;
+  const sameIds = (ids: RowId[], other?: RowId[]) => ids.length === other?.length && ids.every((id, i) => id === other[i]);
+  if (!sameIds(a.after, b.after)) return false;
+  for (const [key, ids] of a.before) if (!sameIds(ids, b.before.get(key))) return false;
+  return true;
 }
 
 /** Drops hidden rows from an ordered row list, recording the gaps they leave. */
@@ -137,6 +147,8 @@ export interface UseOGridDataFetchingParams<T> {
 }
 
 export interface UseOGridDataFetchingState<T> {
+  /** Changes only on backend switches, including a return to a previous key. */
+  sourceGeneration?: number;
   /**
    * Client-side only: every filtered + sorted row, before the page slice.
    * Empty in server-side mode (the full set isn't loaded).
@@ -250,6 +262,9 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const placeAddedInSourceOrderRef = useRef(false);
   placeAddedInSourceOrderRef.current = structureChanged;
 
+  const needsWholeColumn = Object.values(stableFilters).some(filter =>
+    filter?.type === 'condition' && conditionFilterNeedsColumnValues(filter.value));
+
   // Current filters only (no sort): applied to rows inserted since the snapshot
   // was taken, so a new row that doesn't match stays hidden.
   const filterRows = useCallback(
@@ -268,7 +283,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // replaced dataset) and a full re-sort is due.
     const snapshot = snapshotRef.current;
     const applied = snapshot
-      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current)
+      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current, needsWholeColumn)
       : null;
     let orderedRows: T[];
     if (applied) {
@@ -292,7 +307,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     return { items: pageWindow(shownRows, page, pageSize), totalCount: total, all: shownRows, gaps };
     // Note: sortVersion is implicitly tracked via trackResort / snapshotRef.current === null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClientSide, useWorker, displayData, columns, stableFilters, clientDataOptions, sortVersion, sortKey, page, pageSize, paginate, filterRows, getRowIdRef, hiddenRowIds]);
+  }, [isClientSide, useWorker, displayData, columns, stableFilters, clientDataOptions, sortVersion, sortKey, page, pageSize, paginate, filterRows, getRowIdRef, hiddenRowIds, needsWholeColumn]);
 
   // Stabilize callback refs so inline dataSource/onError don't cause infinite re-fetches.
   const dataSourceRef = useLatestRef(dataSource);
@@ -333,7 +348,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       const items = paginate ? pageWindow(rows, page, pageSize) : rows;
       // The same rows again: `columns` or `data` made inline are new in every
       // render, and new state here would render the host, without end.
-      setAsyncItems((prev) => prev && !gaps && !prev.gaps && prev.all.length === rows.length && prev.items.length === items.length
+      setAsyncItems((prev) => prev && sameGaps(gaps, prev.gaps) && prev.all.length === rows.length && prev.items.length === items.length
         && rows.every((row, i) => row === prev.all[i]) && items.every((row, i) => row === prev.items[i])
         ? prev : { items, totalCount: rows.length, all: rows, gaps });
     };
@@ -342,7 +357,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // O(n) by id or position - no worker round trip needed). `null` means a
     // full re-sort is due (invalidated above, duplicate ids, replaced dataset).
     const snapshot = asyncSnapshotRef.current;
-    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current) : null;
+    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current, needsWholeColumn) : null;
     if (applied) {
       asyncSnapshotRef.current = applied.snapshot;
       commitRows(applied.rows);
@@ -371,7 +386,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds]);
+  }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds, needsWholeColumn]);
 
   // --- Server-side data fetching ---
   const [serverItems, setServerItems] = useState<T[]>([]);
@@ -438,6 +453,18 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const [windowedCountPending, setWindowedCountPending] = useState(true);
   const windowedCacheRef = useRef<WindowedRowCache<T> | null>(null);
 
+  // A new backend can reuse row ids. Drop the previous rows before the
+  // selection and editing hooks can see them with the new callbacks.
+  const [source, setSource] = useState({ version: dataSourceVersion, generation: 0 });
+  if (source.version !== dataSourceVersion) {
+    setSource({ version: dataSourceVersion, generation: source.generation + 1 });
+    setServerItems([]);
+    setServerTotalCount(0);
+    setServerLoading(true);
+    setWindowedRowCount(0);
+    setWindowedCountPending(true);
+  }
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: isWindowed and dataSourceVersion are deliberate triggers so the cache is re-created when the data-source mode or identity changes (see note below); the effect reads the source via dataSourceRef instead
   useEffect(() => {
     const ds = dataSourceRef.current;
@@ -446,8 +473,17 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       windowedCacheRef.current = null;
       return;
     }
+    // A stable key keeps the cache, but each new request uses the host's
+    // current callbacks (including methods that depend on their receiver).
+    const source = () => {
+      const current = dataSourceRef.current;
+      return isWindowedDataSource(current) ? current : ds;
+    };
     const cache = new WindowedRowCache<T>({
-      dataSource: ds,
+      dataSource: {
+        getRows: params => source().getRows(params),
+        getRowCount: params => source().getRowCount(params),
+      },
       onChange: () => {
         // The count is unknown between an invalidate and the new total: keep
         // the previous one so the grid doesn't collapse (and lose its scroll
@@ -521,8 +557,12 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // selection read rows by absolute index, so they work over this window.
     const loadedRows: T[] = [];
     loadedRows.length = windowedRowCount;
+    const loadedRowIndexes: number[] = [];
     windowedCacheRef.current?.forEachLoadedRow((row, index) => {
-      if (index < windowedRowCount) loadedRows[index] = row;
+      if (index < windowedRowCount) {
+        loadedRows[index] = row;
+        loadedRowIndexes.push(index);
+      }
     });
     return {
       rowCount: windowedRowCount,
@@ -530,6 +570,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       requestWindow,
       retryRow: retryWindowedRow,
       loadedRows,
+      loadedRowIndexes: loadedRowIndexes.sort((a, b) => a - b),
     };
     // windowedTick is a dependency so consumers re-read rows after a fetch resolves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -568,6 +609,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const refreshData = useCallback(() => setRefreshCounter((prev) => prev + 1), []);
 
   return {
+    sourceGeneration: source.generation,
     displayItems,
     allFilteredItems,
     displayTotalCount,

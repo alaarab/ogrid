@@ -48,6 +48,24 @@ describe('XlsxWorkbookGrid formatting', () => {
     expect(screen.getByRole('tab', { name: 'Other' }).style.boxShadow).toContain('#00B050');
   });
 
+  test('a read-only toolbar allows export and protects the contents of a selected range', async () => {
+    let doc: XlsxWorkbookDocument | undefined;
+    render(<XlsxWorkbookGrid workbook={await styledWorkbook()} height={400} editable={false}
+      toolbar exportFileName="sales.xlsx" onDocument={d => { doc = d; }} />);
+    await screen.findByText('Apples');
+    fireEvent.pointerDown(cellOf('Apples'));
+    fireEvent.pointerUp(window);
+    fireEvent.pointerDown(cellOf('$1,234.50'), { shiftKey: true });
+    fireEvent.pointerUp(window);
+    const merge = await screen.findByRole('button', { name: 'Merge cells' });
+    expect(merge).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bold' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Export .xlsx' })).toBeEnabled();
+    fireEvent.click(merge);
+    expect(doc?.getValue('Sales', 0, 'B')).toBe(1234.5);
+    expect(doc?.canUndo('Sales')).toBe(false);
+  });
+
   test('the toolbar formats all selected rows, not only those on screen', async () => {
     const wb = new Workbook();
     wb.addWorksheet('Long').addRows([['Name'], ...Array.from({ length: 300 }, (_, i) => [`row ${i}`])]);

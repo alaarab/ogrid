@@ -11,7 +11,7 @@
 import type { ISpillRange } from '@alaarab/ogrid-core';
 import { FormulaEngine, FormulaError, type FormulaErrorType, type IFormulaCellChange, type IFormulaFunction, type IFormulaShift, type IGridDataAccessor, type IKnownFormula } from '@alaarab/ogrid-core/formula';
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
-import { cellInput, formulaResult, isBlank, isFormulaText, withoutMark } from './cellValues';
+import { cellInput, formulaResult, isBlank, isFormulaText, isKeptText, withoutMark } from './cellValues';
 import { FileFormulas, formulaNames, formulaTables } from './fileFormulas';
 import type { SheetState } from './sheetState';
 import { ERROR_CODES, type Workbook, type Worksheet } from './workbook';
@@ -173,7 +173,7 @@ export class Calculator {
         const cells = columnId === undefined ? undefined : state?.rows[row - state.offset];
         if (state && cells && columnId !== undefined) {
           const value = cells[columnId];
-          if (!isBlank(value) && !(isFormulaText(value) && state.formulaAt(row - state.offset, columnId))) return typedValue(withoutMark(value));
+          if (!isBlank(value) && !(isFormulaText(value) && state.formulaAt(row - state.offset, columnId))) return isKeptText(value) ? withoutMark(value) : typedValue(value);
           // It was emptied. What had nothing to show before can still be empty text, or covered by a merged block.
           if (isBlank(value) && !isBlank(state.initialRows[row - state.offset]?.[columnId])) return null;
         }
@@ -503,7 +503,7 @@ export class Calculator {
       if (row === anchor.row && col === anchor.col) continue;
       const value = this.engine.getValue(col - 1, row - 1, sheet);
       const cell = target.getCell(row, col);
-      if (!this.isSame(value, cellValueOf(cell.stored))) cell.value = cellInput(value);
+      if (!this.isSame(value, cellValueOf(cell.stored))) cell.value = typeof value === 'string' ? value : cellInput(value);
     }
   }
 

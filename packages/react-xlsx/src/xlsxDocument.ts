@@ -11,7 +11,7 @@ import { FormulaError, type FormulaEngine, type IFormulaFunction, type IGridData
 import { arrayBlock, Calculator, isCalculated, type Place, type ShiftSince } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { writeSheetNotes } from './cellNotes';
-import { cellInput, isBlank, isKeptText, withoutMark } from './cellValues';
+import { cellInput, isBlank, isKeptText } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
@@ -24,7 +24,7 @@ import { FormulaValue } from './workbook/cells';
 import { moveIndex, moveSpan } from './workbook/references';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
-import { fittingName } from './workbook/writeWorkbook';
+import { copyForExport, fittingName } from './workbook/writeWorkbook';
 
 export type { XlsxSheetState };
 
@@ -820,6 +820,8 @@ export class XlsxWorkbookDocument {
     if (!entries) return;
     const copied = new Set<SheetState>();
     for (const { sheetName, op } of entries) {
+      // A structure snapshot predates sheets first opened after that edit.
+      if (!this.state(sheetName)) continue;
       if (op.t === 'cell') this.makeRoomFor(sheetName, op.rowId, op.columnId);
       const state = this.sheets.get(sheetName);
       if (!state) continue;
@@ -869,7 +871,7 @@ export class XlsxWorkbookDocument {
   }
   /** A copy of the workbook with the edits, but not what formulas come to now. */
   private write(): { workbook: Workbook; isEdited: boolean } {
-    const workbook = this.current.clone();
+    const workbook = copyForExport(this.current);
     let isEdited = this.current !== this.workbook;
     for (const state of this.sheets.values()) {
       const sheet = workbook.getWorksheet(state.name);
@@ -926,7 +928,8 @@ export class XlsxWorkbookDocument {
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      cell.value = formula === undefined ? cellInput(withoutMark(value)) : formulas.write(formula, cell.row, cell.col);
+      if (formula !== undefined) cell.value = formulas.write(formula, cell.row, cell.col);
+      else cell.value = isKeptText(value) ? value.slice(1) : cellInput(value);
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.

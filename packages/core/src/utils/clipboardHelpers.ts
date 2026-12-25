@@ -302,6 +302,8 @@ export function applyPastedValues<T>(
     setFormula?: (col: number, row: number, formula: string | null) => void;
     /** Where the pasted block was copied from in this grid; pasted formulas shift relative references by the offset. */
     source?: IPasteFormulaSource;
+    /** A formula that is moving keeps its references. Other cells copy normally. */
+    isMove?: (row: number, col: number) => boolean;
     /** Sheet row of a displayed row (sorting/filtering). Defaults to the display row. */
     formulaRow?: (rowIndex: number) => number;
     /** Defined names, in capitals, so that one such as `TAX2024` isn't taken for a cell. */
@@ -332,7 +334,7 @@ export function applyPastedValues<T>(
       if (typeof cellText === 'string' && cellText.startsWith('=') && formulaOptions?.setFormula) {
         const flatColIndex = flatColIndexById?.get(col.columnId) ?? -1;
         if (flatColIndex >= 0) {
-          const source = formulaOptions.source;
+          const source = formulaOptions.isMove?.(targetRow, targetCol) ? undefined : formulaOptions.source;
           const srcRow = source?.sheetRows[r % source.sheetRows.length];
           const srcCol = source?.flatCols[c % source.flatCols.length];
           let formula = cellText;
@@ -411,6 +413,12 @@ export interface ICutSource {
   text: string;
 }
 
+// Keep the original inputs private so the public cut descriptor stays serializable.
+const cutInputs = new WeakMap<ICutSource, { formula: string | undefined; value: unknown }[][]>();
+/** A host can change a date in place, or make a new one of the same moment. */
+const comparable = (value: unknown): unknown => value instanceof Date ? value.getTime() : value;
+type CutFormula = (row: number, columnId: string) => string | undefined;
+
 /**
  * Capture the cells of `range` as a pending cut (see `ICutSource`).
  *
@@ -425,7 +433,8 @@ export function captureCutSource<T>(
   items: T[],
   visibleCols: IColumnDef<T>[],
   rowKeyOf: (item: T) => unknown,
-  text: string
+  text: string,
+  getFormula?: CutFormula,
 ): ICutSource {
   const norm = normalizeSelectionRange(range);
   const rowKeys: unknown[] = [];
@@ -435,7 +444,14 @@ export function captureCutSource<T>(
   }
   const columnIds: string[] = [];
   for (let c = norm.startCol; c <= norm.endCol; c++) columnIds.push(visibleCols[c]?.columnId ?? '');
-  return { rowKeys, columnIds, text };
+  const cut = { rowKeys, columnIds, text };
+  cutInputs.set(cut, rowKeys.map((_, r) => columnIds.map((id, c) => {
+    const row = norm.startRow + r;
+    const item = items[row], column = visibleCols[norm.startCol + c];
+    const value = item !== undefined && column ? getCellValue(item, column) : undefined;
+    return { formula: getFormula?.(row, id), value: comparable(value) };
+  })));
+  return cut;
 }
 
 /** Inputs for `resolveCutClear`. */
@@ -457,6 +473,14 @@ export interface ResolveCutClearParams<T> {
   visibleCols: IColumnDef<T>[];
   /** Row identity used when the cut was captured. */
   rowKeyOf: (item: T) => unknown;
+  /** Drag-copy reports destinations even when the source is read-only. */
+  copy?: boolean;
+  /** Eligible sources resolved before any overlapping writes. */
+  sources?: readonly IMovedCell[];
+  /** Collect source erasures from the same decisions as the move list. */
+  onClear?: (event: ICellValueChangedEvent<T>) => void;
+  /** Read the source formula at its current position, even after a page change. */
+  getFormula?: CutFormula;
   /** Cells covered by a merged cell keep what they hold: it was not copied either. */
   isCoveredCell?: (row: number, col: number) => boolean;
 }
@@ -469,17 +493,10 @@ export interface IMovedCell {
   toCol: number;
 }
 
-/**
- * The cells of a cut that have been pasted, where they are now. Nothing when
- * the pasted text is not what the cut put on the clipboard. Cells are left out
- * when their destination did not accept the paste (read-only, invalid, or
- * clipped at the grid edge).
- */
-export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell[] {
-  const { cut, text, pasteEvents, pastedFormulaCells, anchorRow, anchorCol, items, visibleCols, rowKeyOf } = params;
+/** Match sources before an overlapping paste replaces any of their formulas. */
+export function resolveCutSources<T>(params: Omit<ResolveCutClearParams<T>, 'pasteEvents' | 'pastedFormulaCells' | 'sources' | 'onClear'>): IMovedCell[] {
+  const { cut, text, anchorRow, anchorCol, items, visibleCols, rowKeyOf } = params;
   if (!isSameClipboardText(text, cut.text)) return [];
-  const pasted = new Set(pastedFormulaCells);
-  for (const event of pasteEvents) pasted.add(`${event.rowIndex}|${event.columnId}`);
   const rowIndexByKey = new Map<unknown, number>();
   items.forEach((item, i) => {
     const key = item === undefined ? undefined : rowKeyOf(item);
@@ -489,9 +506,37 @@ export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell
   visibleCols.forEach(({ columnId }, i) => { if (!colIndexById.has(columnId)) colIndexById.set(columnId, i); });
   return cut.rowKeys.flatMap((key, r) => cut.columnIds.flatMap((columnId, c) => {
     const [fromRow, fromCol, toRow, toCol] = [rowIndexByKey.get(key), colIndexById.get(columnId), anchorRow + r, anchorCol + c];
-    if (fromRow === undefined || fromCol === undefined || !pasted.has(`${toRow}|${visibleCols[toCol]?.columnId}`)) return [];
-    return [{ fromRow, fromCol, toRow, toCol }];
+    if (fromRow === undefined || fromCol === undefined) return [];
+    const move = { fromRow, fromCol, toRow, toCol };
+    if (params.copy) return [move];
+    const item = items[fromRow], column = visibleCols[fromCol];
+    if (!column || item === undefined || params.isCoveredCell?.(fromRow, fromCol) || !isColumnEditable(column, item)) return [];
+    const input = cutInputs.get(cut)?.[r]?.[c];
+    if (input && (input.formula !== params.getFormula?.(fromRow, columnId)
+      || (input.formula === undefined && !Object.is(input.value, comparable(getCellValue(item, column)))))) return [];
+    return [move];
   }));
+}
+
+/** Only accepted destinations with an erasable source relocate references. */
+export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell[] {
+  if (!isSameClipboardText(params.text, params.cut.text)) return [];
+  const { items, visibleCols } = params;
+  const pasted = new Set(params.pastedFormulaCells);
+  for (const event of params.pasteEvents) pasted.add(`${event.rowIndex}|${event.columnId}`);
+  return (params.sources ?? resolveCutSources(params)).filter(({ fromRow, fromCol, toRow, toCol }) => {
+    if (!pasted.has(`${toRow}|${visibleCols[toCol]?.columnId}`)) return false;
+    if (params.copy) return true;
+    const columnId = visibleCols[fromCol]?.columnId;
+    // An overlap is already written by the paste. Otherwise the source must
+    // accept the erase before dependent references can follow it.
+    if (!pasted.has(`${fromRow}|${columnId}`)) {
+      const [clear] = applyCutClear({ startRow: fromRow, endRow: fromRow, startCol: fromCol, endCol: fromCol }, items, visibleCols);
+      if (!clear) return false;
+      params.onClear?.(clear);
+    }
+    return true;
+  });
 }
 
 /**
@@ -502,10 +547,9 @@ export function resolveCutMoves<T>(params: ResolveCutClearParams<T>): IMovedCell
  * wrote is never cleared (cut and paste overlapping: the paste wins).
  */
 export function resolveCutClear<T>(params: ResolveCutClearParams<T>): ICellValueChangedEvent<T>[] {
-  const moves = resolveCutMoves(params);
-  const written = new Set(moves.map(({ toRow, toCol }) => `${toRow}|${toCol}`));
-  return moves.flatMap(({ fromRow: row, fromCol: col }) => written.has(`${row}|${col}`) || params.isCoveredCell?.(row, col) ? []
-    : applyCutClear({ startRow: row, endRow: row, startCol: col, endCol: col }, params.items, params.visibleCols));
+  const clears: ICellValueChangedEvent<T>[] = [];
+  resolveCutMoves({ ...params, onClear: event => clears.push(event) });
+  return clears;
 }
 
 /**

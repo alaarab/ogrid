@@ -27,6 +27,9 @@ const defaultProps: IOGridDataGridProps<Row> = {
 };
 
 // ResizeObserver is not in jsdom
+const OriginalResizeObserver = globalThis.ResizeObserver;
+// Files share one page: a mock left behind breaks the ones after it.
+afterAll(() => { globalThis.ResizeObserver = OriginalResizeObserver; });
 const mockResizeObserver = jest.fn().mockImplementation((cb: () => void) => {
   return {
     observe: jest.fn(() => {
@@ -47,6 +50,51 @@ beforeEach(() => {
 });
 
 describe('useDataGridState', () => {
+  it('cuts between loaded rows without visiting missing rows when updating references', () => {
+    const wrapperRef = { current: document.createElement('div') };
+    const loadedRows = defaultProps.items.slice();
+    loadedRows.length = 500;
+    const onCellValueChanged = jest.fn();
+    const props: IOGridDataGridProps<Row> = {
+      ...defaultProps, items: [], editable: true, onCellValueChanged,
+      columns: [{ columnId: 'name', name: 'Name', editable: true }],
+      windowed: { loadedRows, rowCount: 500, requestWindow: jest.fn(), retryRow: jest.fn(), getRow: () => ({ status: 'loading' }) },
+    };
+    const { result } = renderHook(() => useDataGridState<Row>({ props, wrapperRef }));
+    const select = (rowIndex: number) => act(() => result.current.interaction.setActiveCell({ rowIndex, columnIndex: 0 }));
+    const event = { target: wrapperRef.current, currentTarget: wrapperRef.current, preventDefault: jest.fn(),
+      clipboardData: { setData: jest.fn(), getData: () => 'Alice' } } as unknown as React.ClipboardEvent;
+    select(0);
+    act(() => result.current.interaction.handleGridCut(event));
+    select(1);
+    act(() => result.current.interaction.handleGridPaste(event));
+    expect(onCellValueChanged.mock.calls.map(([e]) => [e.rowIndex, e.newValue])).toEqual([[1, 'Alice'], [0, '']]);
+  });
+
+  it('cancels an editor and pending validation warning on backend replacement', () => {
+    const wrapperRef = { current: document.createElement('div') };
+    const apply = jest.fn();
+    const { result, rerender } = renderHook((sourceGeneration: number) => useDataGridState<Row>({
+      wrapperRef, props: {
+        ...defaultProps, sourceGeneration,
+        dataValidations: [{ type: 'list', columnIds: ['name'], values: ['Alice'], errorAlert: { style: 'warning' } }],
+      },
+    }), { initialProps: 0 });
+    act(() => {
+      result.current.editing.setEditingCell({ rowId: '1', columnId: 'name' });
+      result.current.validation.guard({
+        item: defaultProps.items[0]!, columnId: 'name', rowIndex: 0, oldValue: 'Alice', newValue: 'Other',
+      }, apply);
+    });
+    const old = result.current.validation;
+    expect(old.alert?.style).toBe('warning');
+    rerender(1);
+    expect(result.current.editing.editingCell).toBeNull();
+    expect(result.current.validation.alert).toBeNull();
+    act(() => old.respond(true));
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('returns all expected state and handlers', () => {
     const wrapperRef = { current: document.createElement('div') };
     const { result } = renderHook(

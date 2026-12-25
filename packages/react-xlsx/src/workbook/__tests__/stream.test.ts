@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 // The test page's own streams are something else.
 import { WritableStream } from 'node:stream/web';
 import { openXlsxStream, readXlsx, Workbook, writeXlsx, XlsxStreamWriter, type XlsxStreamWriterOptions } from '../index';
+import { zipSync, unzipSync } from 'fflate';
+import { ZipReader } from '../zip';
 import { partsOf, withExcelJs, zipEntries } from './helpers';
 
 const blobOf = (bytes: Uint8Array) => new Blob([bytes.slice()]);
@@ -26,6 +28,22 @@ describe('reading a file bit by bit', () => {
     workbook.addWorksheet('Empty');
     return writeXlsx(workbook);
   }
+
+  test('reports the worksheet when a digit changes in a stored ZIP entry', async () => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('Data').addRow([1234567]);
+    const bytes = zipSync(unzipSync(writeXlsx(workbook)), { level: 0 });
+    const part = 'xl/worksheets/sheet1.xml';
+    const data = ZipReader.from(bytes).raw(part)!.data;
+    const at = new TextDecoder().decode(data).indexOf('1234567');
+    expect(at).toBeGreaterThan(0);
+    data[at] = 57;
+    const message = `Damaged XLSX entry: ${part}`;
+    expect(() => ZipReader.from(bytes).read(part)).toThrow(message);
+    expect(() => readXlsx(bytes).getWorksheet('Data')?.getCell('A1')).toThrow(message);
+    const file = await openXlsxStream(blobOf(bytes));
+    await expect(file.rows('Data').next()).rejects.toThrow(message);
+  });
 
   test('gives the same rows as reading it whole', async () => {
     const bytes = book();
@@ -81,6 +99,90 @@ describe('reading a file bit by bit', () => {
 });
 
 describe('writing a file bit by bit', () => {
+  test('aborting from a callback stops the current flush and prevents completion', async () => {
+    const reason = new Error('cancelled');
+    let calls = 0;
+    const writer: XlsxStreamWriter = new XlsxStreamWriter(() => {
+      calls++;
+      return writer.abort(reason);
+    });
+    const sheet = writer.addWorksheet();
+    sheet.addRow(['partial']);
+    await expect(writer.flush(sheet)).rejects.toBe(reason);
+    await writer.abort();
+    await expect(writer.finish()).rejects.toBe(reason);
+    expect(calls).toBe(1);
+  });
+
+  test('an interrupted row source aborts the stream and preserves the source error', async () => {
+    const reason = new Error('source disconnected');
+    const aborted: unknown[] = [];
+    const target = new WritableStream<Uint8Array>({
+      abort(error) { aborted.push(error); throw new Error('cleanup failed'); },
+    });
+    const writer = new XlsxStreamWriter(target as globalThis.WritableStream<Uint8Array>);
+    async function* interrupted() {
+      yield [1];
+      throw reason;
+    }
+    await expect(writer.addRows(writer.addWorksheet(), interrupted(), 1)).rejects.toBe(reason);
+    await expect(writer.finish()).rejects.toBe(reason);
+    expect(target.locked).toBe(false);
+    expect(aborted).toEqual([reason]);
+  });
+
+  test('finishes and releases a stream with zero high water mark', async () => {
+    const chunks: Uint8Array[] = [];
+    const target = new WritableStream<Uint8Array>({ write(chunk) { chunks.push(chunk); } }, { highWaterMark: 0 });
+    const writer = new XlsxStreamWriter(target as globalThis.WritableStream<Uint8Array>);
+    writer.addWorksheet().addRow([42]);
+    await writer.finish();
+    expect(target.locked).toBe(false);
+    const bytes = new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
+    expect(readXlsx(bytes).worksheets[0]?.getCell('A1').value).toBe(42);
+  }, 2000);
+
+  test.each(['write', 'close'])('releases a stream after a failed %s', async step => {
+    const error = new Error(step);
+    const target = new WritableStream<Uint8Array>({
+      write() { if (step === 'write') throw error; },
+      close() { if (step === 'close') throw error; },
+    });
+    const writer = new XlsxStreamWriter(target as globalThis.WritableStream<Uint8Array>);
+    writer.addWorksheet().addRow([42]);
+    await expect(writer.finish()).rejects.toBe(error);
+    expect(target.locked).toBe(false);
+    await expect(writer.finish()).rejects.toBe(error);
+  });
+
+  test('a rejected output chunk permanently fails the export with the original error', async () => {
+    const full = new Error('disk full');
+    let calls = 0;
+    const writer = new XlsxStreamWriter(async () => { if (++calls === 1) throw full; });
+    const sheet = writer.addWorksheet();
+    sheet.addRow([1]);
+    await expect(writer.flush(sheet)).rejects.toBe(full);
+    await expect(writer.flush(sheet)).rejects.toBe(full);
+    await expect(writer.addRows(sheet, [[2]])).rejects.toBe(full);
+    await expect(writer.finish()).rejects.toBe(full);
+    expect(calls).toBe(1);
+  });
+
+  test('switching sheets writes rows added after the previous flush', async () => {
+    const bytes = await written(async writer => {
+      const first = writer.addWorksheet('A');
+      first.addRow([1]);
+      await writer.flush(first);
+      first.addRow([2]);
+      const second = writer.addWorksheet('B');
+      second.addRow([3]);
+      await writer.flush(second);
+    });
+    const workbook = readXlsx(bytes);
+    expect(workbook.getWorksheet('A')?.getCell('A2').value).toBe(2);
+    expect(workbook.getWorksheet('B')?.getCell('A1').value).toBe(3);
+  });
+
   test.each(['inline', 'shared'] as const)('with %s strings', async (strings) => {
     const bytes = await written(async (writer) => {
       writer.workbook.title = 'Streamed';

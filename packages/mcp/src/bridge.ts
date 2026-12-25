@@ -61,6 +61,8 @@ export interface GridCommand {
   type: GridCommandType;
   payload: Record<string, unknown>;
   createdAt: number;
+  /** Epoch milliseconds, once a caller starts waiting for this command. */
+  expiresAt?: number;
   status: 'pending' | 'completed' | 'error';
   result?: unknown;
   error?: string;
@@ -113,6 +115,16 @@ export class BridgeStore {
   claimGrid(gridId: string, page: string, connecting = false, now = Date.now()): boolean {
     const current = this.pages.get(gridId);
     if (current && current.page !== page && !connecting && now - current.lastSeen <= PAGE_TTL_MS) return false;
+    if (current && current.page !== page) {
+      // The queue and snapshot belong to this ownership period. Neither
+      // unsent commands nor late results can cross a takeover, even A → B → A.
+      const pending = this.commandQueues.get(gridId) ?? [];
+      this.commandQueues.delete(gridId);
+      this.grids.delete(gridId);
+      for (const cmd of pending) {
+        this.commandResults.set(cmd.id, { ...cmd, status: 'error', error: 'Grid ownership changed' });
+      }
+    }
     this.pages.set(gridId, { page, lastSeen: now });
     return true;
   }
@@ -147,7 +159,8 @@ export class BridgeStore {
 
   popPendingCommands(gridId: string): GridCommand[] {
     const queue = this.commandQueues.get(gridId) ?? [];
-    const pending = queue.filter((c) => c.status === 'pending');
+    const now = Date.now();
+    const pending = queue.filter((c) => c.status === 'pending' && (c.expiresAt === undefined || now < c.expiresAt));
     // Mark them as in-flight (still pending until result arrives, but don't re-send)
     // Return only once
     const unsent = pending.filter((c) => !(c as GridCommand & { sent?: boolean }).sent);
@@ -215,6 +228,11 @@ export class BridgeStore {
   waitForResult(cmdId: string, timeoutMs = 5000): Promise<GridCommand> {
     return new Promise((resolve, reject) => {
       const deadline = Date.now() + timeoutMs;
+      // Set this before the next HTTP poll can hand the batch to the page.
+      for (const queue of this.commandQueues.values()) {
+        const command = queue.find(c => c.id === cmdId);
+        if (command) { command.expiresAt = deadline; break; }
+      }
       const poll = () => {
         const cmd = this.commandResults.get(cmdId);
         if (cmd) {
@@ -222,7 +240,7 @@ export class BridgeStore {
           resolve(cmd);
           return;
         }
-        if (Date.now() > deadline) {
+        if (Date.now() >= deadline) {
           this.cancelCommand(cmdId);
           reject(new Error(`Command ${cmdId} timed out after ${timeoutMs}ms`));
           return;

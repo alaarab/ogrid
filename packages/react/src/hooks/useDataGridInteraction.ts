@@ -30,6 +30,7 @@ const NOOP_KEY = (_e: React.KeyboardEvent) => {};
 const NOOP_MOVE_RANGE = (_row: number, _col: number, _copy: boolean) => {};
 
 export interface UseDataGridInteractionParams<T> {
+  loadedRowIndexes?: readonly number[];
   items: T[];
   visibleCols: IColumnDef<T>[];
   colOffset: number;
@@ -96,6 +97,7 @@ export interface UseDataGridInteractionParams<T> {
   /** Computed value of a formula cell (flat column + sheet row), for "paste values only". */
   getFormulaValue?: (col: number, row: number) => unknown;
   sheetKey?: string;
+  sourceGeneration?: number;
   sheetName?: string;
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
   getSheetItems?: IOGridDataGridProps<T>['getSheetItems'];
@@ -286,7 +288,7 @@ export function useDataGridInteraction<T>(
   const undoRedo = useUndoRedo<T>({
     onCellValueChanged: hostFormulaHistory ? undefined : onCellValueChangedProp,
     formulaCells: hostFormulaHistory ? undefined : formulaCells,
-    historyKey: params.sheetKey,
+    historyKey: params.sheetKey, sourceGeneration: params.sourceGeneration,
   });
   const onCellValueChangedPropRef = useLatestRef(onCellValueChangedProp);
   const formulaCellsRef = useLatestRef(formulaCells);
@@ -383,11 +385,15 @@ export function useDataGridInteraction<T>(
   const rawFormulaRef = useLatestRef(rawWriteSheetFormula);
   const writeSheetFormula = useMemo(() => rawWriteSheetFormula ? (col: number, row: number, formula: string | null, displayRow: number, onAccepted?: () => void) => {
     const apply = () => { rawFormulaRef.current?.(col, row, formula, displayRow); onAccepted?.(); };
-    const item = itemsRef.current[displayRow], column = flatColumnsRef.current?.[col];
-    if (formula !== null && item !== undefined && column && validationGuardRef.current) {
+    const item = displayRow < 0 ? getSheetItemsRef.current?.()[row] : itemsRef.current[displayRow];
+    const column = flatColumnsRef.current?.[col];
+    if (item === undefined || !column) return false;
+    if (formula !== null && validationGuardRef.current) {
       return validationGuardRef.current({ item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula }, apply, false, row);
-    } else { stage(apply, item !== undefined && column ? { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula } : undefined); return true; }
-  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, flatColumnsRef, validationGuardRef, stage]);
+    }
+    stage(apply, { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula });
+    return true;
+  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage]);
   const internalRecordAction = undoRedo.recordAction;
   const recordAction = useCallback(
     (action: UndoableAction) => {
@@ -451,10 +457,13 @@ export function useDataGridInteraction<T>(
       .filter(({ from, to }) => Math.min(from.col, from.row, to.col, to.row) >= 0 && (from.col !== to.col || from.row !== to.row));
     if (cells.length === 0) return;
     if (report) { report({ cells }); return; }
+    const formulas = getAllFormulas?.();
+    if (!formulas?.length) return;
     const newPlaces = new Map(cells.map(({ from, to }) => [`${from.col},${from.row}`, to]));
-    const displayRows = new Map(itemsRef.current.map((_, row) => [formulaRowRef.current?.(row) ?? row, row]));
+    const displayRows = new Map<number, number>();
+    itemsRef.current.forEach((_, row) => { displayRows.set(formulaRowRef.current?.(row) ?? row, row); });
     const isThisSheet = (sheet: string | undefined) => sheet === undefined || sheet.toUpperCase() === sheetName?.toUpperCase();
-    for (const { col, row, formula } of getAllFormulas?.() ?? []) {
+    for (const { col, row, formula } of formulas) {
       const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names });
       if (next !== formula) rawFormulaRef.current?.(col, row, next, displayRows.get(row) ?? -1);
     }
@@ -487,7 +496,7 @@ export function useDataGridInteraction<T>(
     handleCopy, handleCut, handleCopyEvent, handleCutEvent, handlePaste, handlePasteEvent,
     handlePasteValues: handlePasteValuesAsync, armPasteValues, cutRange, copyRange, clearClipboardRanges,
   } = useClipboard({
-    items,
+    items, loadedRowIndexes: params.loadedRowIndexes,
     getRowId,
     onClipboardError,
     afterBatch,
@@ -499,6 +508,7 @@ export function useDataGridInteraction<T>(
     getSheetItems: params.getSheetItems,
     getRowsBelow: params.getRowsBelow,
     rowInSheet: params.rowInSheet,
+    getSheetFormula: getFormula,
     setSheetFormula: writeSheetFormula,
     onCellsMoved,
     onCellsCopied: params.onCellsCopied && onCellsCopied,
@@ -605,7 +615,7 @@ export function useDataGridInteraction<T>(
           const cells = resolveCutMoves({
             cut: captureCutSource(source, items, visibleCols, getRowId, ''), text: '',
             pasteEvents: events.filter((event) => !isClear(event)), pastedFormulaCells: movedFormulas,
-            anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId,
+            anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId, copy,
           });
           if (copy) onCellsCopied(cells.map(({ fromRow, fromCol, toRow, toCol }) => ({ from: placeInSheet(fromRow, fromCol), toRow, toCol })));
           else onCellsMoved(cells);
@@ -699,7 +709,7 @@ export function useDataGridInteraction<T>(
   });
 
   const { handleGridKeyDown, handleGridPaste, handleGridCopy, handleGridCut } = useKeyboardNavigation({
-    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, isSpreadsheet: params.isSpreadsheet },
+    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, loadedRowIndexes: params.loadedRowIndexes, isSpreadsheet: params.isSpreadsheet },
     state: { activeCell, selectionRange, editingCell, selectedRowIds },
     handlers: { setActiveCell, setSelectionRange, setEditingCell, handleRowCheckboxChange, handleCopyEvent, handleCutEvent, handlePasteEvent, armPasteValues, setContextMenu: setContextMenuPosition, onUndo: undo, onRedo: redo, clearClipboardRanges, beginBatch, endBatch, setPendingEditorValue: params.setPendingEditorValue },
     features: { editable, onCellValueChanged, rowSelection: rowSelection ?? 'none', wrapperRef, scrollToIndexRef, onKeyDown, onRowReorderKeyDown: params.onRowReorderKeyDown, fillDown, fillRight },

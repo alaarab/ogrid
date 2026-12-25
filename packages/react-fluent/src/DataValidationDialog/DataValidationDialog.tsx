@@ -19,7 +19,7 @@ export default function DataValidationDialog(p: DataValidationDialogProps) {
             renderTabs={(tab, change) => <TabList className={styles.tabs} selectedValue={tab} onTabSelect={(_e, data) => change(data.value as ValidationTab)}><Tab value="settings">Settings</Tab><Tab value="input">Input message</Tab><Tab value="error">Error alert</Tab></TabList>}
             renderActions={(clear) => <div className={styles.footer}><Button type="button" appearance="subtle" className={styles.clear} onClick={clear}>Clear all</Button><Button type="button" onClick={p.onClose}>Cancel</Button><Button type="submit" appearance="primary">Apply</Button></div>} />}
         </DialogContent>
-        {p.alert && <DialogActions>{p.alert.style === 'warning' ? <><Button appearance="primary" onClick={() => p.onRespond(true)}>Accept value</Button><Button onClick={() => p.onRespond(false)}>Cancel</Button></> : <Button onClick={() => p.onRespond(false)}>OK</Button>}</DialogActions>}
+        {p.alert && <DialogActions>{p.alert.style === 'warning' ? <><Button appearance="primary" onClick={() => p.onRespond(true)}>Accept value</Button><Button onClick={() => p.onRespond(false)}>Cancel</Button>{p.onCancelRemaining && <Button onClick={p.onCancelRemaining}>Cancel remaining</Button>}</> : <Button onClick={() => p.onRespond(false)}>OK</Button>}</DialogActions>}
       </DialogBody>
     </DialogSurface>
   </Dialog>;

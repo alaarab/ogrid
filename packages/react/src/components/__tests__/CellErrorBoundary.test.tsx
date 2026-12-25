@@ -1,4 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { lazy, useState } from 'react';
+import { ValidationDialogBoundary } from '../ValidationDialogBoundary';
+import type { DataGridStyles } from '../BaseDataGridTable.types';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { CellErrorBoundary } from '../CellErrorBoundary';
 
 // Suppress console.error during error boundary tests (React logs caught errors)
@@ -11,6 +14,27 @@ afterAll(() => {
 });
 
 describe('CellErrorBoundary', () => {
+  it('can cancel a failed validation import without losing changes in the grid', async () => {
+    const Dialog = lazy(async () => { throw new Error('offline'); });
+    function Grid() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <input aria-label="Cell" />
+        <button type="button" onClick={() => setOpen(true)}>Validate</button>
+        {open && <ValidationDialogBoundary container={document.body} styles={{} as DataGridStyles} onClose={() => setOpen(false)}>
+          <Dialog />
+        </ValidationDialogBoundary>}
+      </>;
+    }
+    render(<Grid />);
+    fireEvent.change(screen.getByLabelText('Cell'), { target: { value: 'Edited' } });
+    fireEvent.click(screen.getByText('Validate'));
+    await screen.findByText('Could not open data validation.');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Cell')).toHaveValue('Edited');
+  });
+
   it('renders children normally when no error occurs', () => {
     render(
       <CellErrorBoundary>

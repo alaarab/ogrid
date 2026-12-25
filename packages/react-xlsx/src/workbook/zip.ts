@@ -124,11 +124,10 @@ export class ZipReader {
   read(name: string): Uint8Array | undefined {
     const entry = this.raw(name);
     if (!entry) return undefined;
-    if (entry.method === 0) return entry.data;
-    if (entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
+    if (entry.method !== 0 && entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
     // The declared size bounds the output, so a lying directory can't exhaust memory.
-    const out = inflateSync(entry.data, { out: new Uint8Array(entry.size) });
-    if (out.length !== entry.size) throw new Error(`Damaged XLSX entry: ${name}`);
+    const out = entry.method === 0 ? entry.data : inflateSync(entry.data, { out: new Uint8Array(entry.size) });
+    if (out.length !== entry.size || crc32(out) !== entry.crc) throw new Error(`Damaged XLSX entry: ${name}`);
     return out;
   }
 
@@ -188,9 +187,11 @@ class TextUnpacker {
   private decoder: TextDecoder | undefined;
   private text = '';
   private size = 0;
+  private crc = 0;
 
   constructor(private readonly entry: Entry, private readonly name: string) {
     if (entry.method !== 0 && entry.method !== 8) throw new Error(`Unsupported ZIP compression in ${name}`);
+    if (!entry.compressed && (entry.size || entry.crc)) throw new Error(`Damaged XLSX entry: ${name}`);
     this.slice = Math.max(1024, Math.min(1 << 16, Math.ceil(PIECE * entry.compressed / Math.max(1, entry.size))));
     if (entry.method === 8) this.inflate = new Inflate((chunk, last) => this.add(chunk, last));
   }
@@ -199,6 +200,8 @@ class TextUnpacker {
     this.size += chunk.length;
     // The declared sizes were checked against the limit, so a lying entry can't get past it.
     if (this.size > this.entry.size || (last && this.size < this.entry.size)) throw new Error(`Damaged XLSX entry: ${this.name}`);
+    this.crc = crc32(chunk, this.crc);
+    if (last && this.crc !== this.entry.crc) throw new Error(`Damaged XLSX entry: ${this.name}`);
     this.decoder ??= decoderFor(chunk);
     this.text += this.decoder.decode(chunk, { stream: !last });
   }

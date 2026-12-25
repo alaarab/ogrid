@@ -31,9 +31,21 @@ export interface GridClipboard {
   cells: (ICopiedCell | undefined)[][];
   /** Where the cells were in their sheet, to shift the references of formulas. */
   source?: IPasteFormulaSource;
-  /** The grid, or the engine it shares with others, and the sheet. */
+  /** The identity token for the grid or shared engine, and the sheet. */
   owner?: object;
   sheetName?: string | undefined;
+}
+
+// The page clipboard can outlive the grid. Never keep its engine (and the
+// workbook behind its accessors) alive just to recognize a related sheet.
+const ownerTokens = new WeakMap<object, object>();
+export function clipboardOwnerToken(owner: object): object {
+  let token = ownerTokens.get(owner);
+  if (!token) {
+    token = {};
+    ownerTokens.set(owner, token);
+  }
+  return token;
 }
 
 // One for the page, like the clipboard itself, so that a copy keeps its values

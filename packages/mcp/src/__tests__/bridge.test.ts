@@ -132,6 +132,23 @@ describe('bridge server request guards', () => {
 });
 
 describe('BridgeStore.prune', () => {
+  it('fails queued and in-flight edits when another tab takes the grid', async () => {
+    const store = new BridgeStore();
+    store.claimGrid('g', 'A', true);
+    store.upsertGrid('g', { data: ['old'] });
+    const sent = store.enqueueCommand('g', 'update_cell', { rowIndex: 0 })!;
+    store.popPendingCommands('g');
+    const queued = store.enqueueCommand('g', 'update_cell', { rowIndex: 0 })!;
+    store.claimGrid('g', 'B', true);
+    store.upsertGrid('g', {});
+    expect(store.getState('g')?.data).toEqual([]);
+    expect(store.popPendingCommands('g')).toEqual([]);
+    store.resolveCommand('g', sent.id, 'late');
+    for (const cmd of [sent, queued]) {
+      expect(await store.waitForResult(cmd.id, 250)).toMatchObject({ status: 'error', error: 'Grid ownership changed' });
+    }
+  });
+
   it('serves one page per grid id: the last to connect, until it goes quiet', () => {
     const store = new BridgeStore();
     expect(store.claimGrid('g', 'tab-a', true, 0)).toBe(true);
@@ -154,6 +171,19 @@ describe('BridgeStore.prune', () => {
 });
 
 describe('BridgeStore command timeout', () => {
+  it('includes the caller deadline when handing a command to the page', async () => {
+    const store = new BridgeStore();
+    store.upsertGrid('g', {});
+    const cmd = store.enqueueCommand('g', 'clear_filters', {})!;
+    const start = Date.now();
+    const waiting = store.waitForResult(cmd.id, 500);
+    const [delivered] = store.popPendingCommands('g');
+    store.resolveCommand('g', cmd.id, {});
+    await waiting;
+    expect(delivered?.expiresAt).toBeGreaterThanOrEqual(start + 500);
+    expect(delivered?.expiresAt).toBeLessThanOrEqual(Date.now() + 500);
+  });
+
   it('drops a timed-out command so the app never runs it late', async () => {
     const store = new BridgeStore();
     store.upsertGrid('slow', {});

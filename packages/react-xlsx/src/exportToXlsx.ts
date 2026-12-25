@@ -3,7 +3,7 @@
 // the two exporters are interchangeable at the call site.
 
 import { triggerBlobDownload, type CsvColumn, type ISpillRange } from '@alaarab/ogrid-core';
-import { cellInput, formulaResult } from './cellValues';
+import { cellInput, shownResult } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { saveXlsx, Workbook } from './workbook';
 import { encodeRange } from './workbook/address';
@@ -55,7 +55,7 @@ export function workbookFromGridData<T>(
     const [top, left] = [row + 1 + down, col + 1];
     sheet.getCell(top, left).value = {
       ...formulasInFile.write(down ? shiftReferences(formula.replace(/^=/, ''), '', '', 'row', 1, down) : formula, top, left),
-      result: formulaResult(getValue(item, column.columnId)),
+      result: shownResult(getValue(item, column.columnId)),
       ...(spill ? { shareType: 'array', dynamic: true, ref: encodeRange({ top, left, bottom: spill.endRow + 1 + down, right: spill.endCol + 1 }) } : {}),
     };
   }

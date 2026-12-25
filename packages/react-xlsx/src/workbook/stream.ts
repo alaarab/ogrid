@@ -91,9 +91,11 @@ export class XlsxStreamWriter {
   /** For document properties, defined names, images. Add worksheets with `addWorksheet`. */
   readonly workbook = new Workbook();
   private readonly queue: Uint8Array[] = [];
+  private failure?: { error: unknown; cleanup?: Promise<void> };
+  private finished = false;
   private readonly zip: ZipWriter;
   private readonly send: (chunk: Uint8Array) => unknown;
-  private readonly close: () => Promise<void>;
+  private readonly writer?: WritableStreamDefaultWriter<Uint8Array>;
   private output: WorkbookOutput | undefined;
   private current: { sheet: Worksheet; xml: SheetXml; entry: ReturnType<ZipWriter['stream']>; nextId: number } | undefined;
   private readonly done = new Set<Worksheet>();
@@ -102,16 +104,26 @@ export class XlsxStreamWriter {
     this.zip = new ZipWriter((chunk) => { this.queue.push(chunk); }, options.compressionLevel);
     if (typeof target === 'function') {
       this.send = target;
-      this.close = async () => {};
     } else {
       const writer = target.getWriter();
-      // Waiting for `ready` keeps the queue short when the receiver is slow.
-      this.send = async (chunk) => { await writer.ready; writer.write(chunk).catch(() => { /* `ready` and `close` report it. */ }); };
-      this.close = () => writer.close();
+      this.writer = writer;
+      // With a zero high water mark, ready can stay pending forever.
+      this.send = chunk => writer.write(chunk);
     }
   }
 
+  private checkOutput(): void {
+    if (this.failure) throw this.failure.error;
+    if (this.finished) throw new Error('The workbook has already been finished');
+  }
+
+  /** Stop sending chunks and abort a writable stream. Discard any partial file. */
+  async abort(reason: unknown = new Error('Excel export aborted')): Promise<void> {
+    await this.stop(reason);
+  }
+
   addWorksheet(name?: string, options?: AddWorksheetOptions): Worksheet {
+    this.checkOutput();
     return this.workbook.addWorksheet(name, options);
   }
 
@@ -121,9 +133,22 @@ export class XlsxStreamWriter {
    * the other: starting the next one finishes the one before.
    */
   async flush(sheet: Worksheet): Promise<void> {
+    this.checkOutput();
+    try {
+      await this.writeRows(sheet);
+    } catch (error) {
+      return this.fail(error);
+    }
+  }
+
+  private async writeRows(sheet: Worksheet): Promise<void> {
     const { rows } = sheet.content;
     if (this.done.has(sheet)) throw new Error(`Worksheet ${sheet.name} has already been finished`);
-    if (this.current?.sheet !== sheet) this.begin(sheet);
+    if (this.current?.sheet !== sheet) {
+      // The caller may have appended rows since the last flush.
+      if (this.current) await this.writeRows(this.current.sheet);
+      this.begin(sheet);
+    }
     const { current, output } = this;
     if (!current || !output) return;
     const batch = rows.take();
@@ -140,21 +165,37 @@ export class XlsxStreamWriter {
 
   /** Add rows and write them as they come. */
   async addRows(sheet: Worksheet, rows: Iterable<RowInput> | AsyncIterable<RowInput>, batch = 1000): Promise<void> {
-    let waiting = 0;
-    for await (const row of rows) {
-      sheet.addRow(row);
-      if (++waiting >= batch) { await this.flush(sheet); waiting = 0; }
+    this.checkOutput();
+    try {
+      let waiting = 0;
+      for await (const row of rows) {
+        this.checkOutput();
+        sheet.addRow(row);
+        if (++waiting >= batch) { await this.writeRows(sheet); waiting = 0; }
+      }
+      this.checkOutput();
+      await this.writeRows(sheet);
+    } catch (error) {
+      return this.fail(error);
     }
-    await this.flush(sheet);
   }
 
   /** Write everything that is left and end the file. */
   async finish(): Promise<void> {
-    for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.flush(sheet);
-    this.end();
-    await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
-    await this.drain();
-    await this.close();
+    if (this.finished) return;
+    this.checkOutput();
+    try {
+      for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.writeRows(sheet);
+      this.end();
+      await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
+      await this.drain();
+      await this.writer?.close();
+      this.checkOutput();
+      this.finished = true;
+      this.writer?.releaseLock();
+    } catch (error) {
+      return this.fail(error);
+    }
   }
 
   private begin(sheet: Worksheet): void {
@@ -175,6 +216,27 @@ export class XlsxStreamWriter {
     this.current = undefined;
   }
   private async drain(): Promise<void> {
-    for (const chunk of this.queue.splice(0)) await this.send(chunk);
+    this.checkOutput();
+    for (const chunk of this.queue.splice(0)) {
+      await this.send(chunk);
+      this.checkOutput();
+    }
+  }
+
+  private stop(error: unknown): Promise<void> | undefined {
+    if (this.finished || this.failure) return this.failure?.cleanup;
+    this.failure = { error };
+    this.queue.length = 0;
+    const { writer } = this;
+    if (writer) {
+      // A secondary abort error must never replace the first failure.
+      this.failure.cleanup = writer.abort(error).catch(() => {}).finally(() => writer.releaseLock());
+    }
+    return this.failure.cleanup;
+  }
+
+  private async fail(error: unknown): Promise<never> {
+    await this.stop(error);
+    throw this.failure ? this.failure.error : error;
   }
 }

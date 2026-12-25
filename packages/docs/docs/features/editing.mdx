@@ -232,6 +232,7 @@ Other apps get the text that cells show (`valueFormatter`). Cells pasted into a 
 Paste follows Excel's rules:
 
 - **Repeat over a selection.** When the selection is larger than the pasted block and an exact multiple of it in both directions, the block repeats to fill it, so a single copied value fills every selected cell. Otherwise the block pastes once at the selection's top-left cell. A cut pastes once.
+- **Cut checks the source again before clearing it.** If a cell changed after you cut it, the destination gets the copied value and the source keeps its newer value. References to protected or changed cells continue to point to the source.
 - **Formulas move with the paste.** With `formulas` on, a formula copied inside the grid shifts its relative references by the distance from where it was copied to where it lands (`=A1` copied from B1 and pasted into C3 becomes `=B3`; `$A$1` stays). Text pasted from outside the grid is not shifted. A cut moves formulas unchanged, and formulas that refer to the moved cells follow them.
 - **Paste values only.** The context menu item and Ctrl+Shift+V paste the computed values of copied formulas, and text that starts with `=` is stored as text.
 - **Line breaks in a cell.** Copy quotes a cell that contains line breaks or tabs, and pasting a quoted cell keeps its line breaks in that one cell.
