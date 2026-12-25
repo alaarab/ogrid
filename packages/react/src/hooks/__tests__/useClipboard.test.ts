@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { useClipboard } from '../useClipboard';
+import { copyOf } from '../useClipboardMarks';
 
 describe('useClipboard', () => {
   const items = [
@@ -73,6 +74,24 @@ describe('useClipboard', () => {
     rerender('Two');
     await act(async () => { finish(); await growth; });
     expect(change).not.toHaveBeenCalled();
+  });
+
+  it('remembers a shared owner by token without retaining the engine in the page clipboard', () => {
+    const engine = { workbook: {} };
+    const { result, rerender } = renderHook(copyOwner => useClipboard({
+      items, visibleCols, colOffset: 0, selectionRange: null, activeCell: { rowIndex: 0, columnIndex: 0 },
+      onCellValueChanged: undefined, copyOwner,
+    }), { initialProps: engine });
+    const copyOwner = () => {
+      act(() => result.current.handleCopy());
+      return copyOf('Alice')?.owner;
+    };
+    const token = copyOwner();
+    expect(token).toBeDefined();
+    expect(token).not.toBe(engine);
+    expect(copyOwner()).toBe(token);
+    rerender({ workbook: {} });
+    expect(copyOwner()).not.toBe(token);
   });
 
   it('handleCopy with no selection and no activeCell does nothing', () => {

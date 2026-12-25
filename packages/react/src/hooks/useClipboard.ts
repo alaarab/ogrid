@@ -5,7 +5,7 @@ import { formatSelectionAsTsv, parseTsvClipboard, applyPastedValues } from '../u
 import { normalizeSelectionRange } from '../types';
 import type { ISelectionRange, IActiveCell, ICellValueChangedEvent, IColumnDef, IPasteOverflowEvent, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
-import { copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
+import { clipboardOwnerToken, copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
 
 /** A cell by its place on screen, and the one it was copied from by its place in the sheet. */
 export interface ICopiedPlace { from: { col: number; row: number }; toRow: number; toCol: number }
@@ -187,7 +187,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     endBatch, afterBatch, onCutClear, onCellsMoved, previewCutClears,
   } = params;
   const thisGrid = useRef({}).current;
-  const originRef = useLatestRef({ owner: params.copyOwner ?? thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
+  const originRef = useLatestRef({ owner: params.copyOwner ? clipboardOwnerToken(params.copyOwner) : thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
   const onPasteOverflowRef = useLatestRef(params.onPasteOverflow);
   // Returning to a sheet also starts a new visit. An old clipboard read or
   // growth request must not resume into its new selection or undo stack.
