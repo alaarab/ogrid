@@ -133,6 +133,26 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
       expect(g.api().getCellValue('r0', 'qty')).toBe(2);
       expect(g.api().getCellValue('r1', 'qty')).toBe(3);
     });
+    it('summarizes stop failures in one dialog while reporting every rejected cell', async () => {
+      const fail = jest.fn();
+      const g = setup({ onValidationFail: fail });
+      g.select('r0'); paste(g.grid, '11\n12\n13');
+      expect(fail).toHaveBeenCalledTimes(3);
+      expect(await screen.findByRole('dialog')).toHaveTextContent('3 cells failed validation');
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(g.changes).not.toHaveBeenCalled();
+    });
+    it('cancels remaining paste warnings without discarding valid cells or earlier approvals', async () => {
+      const g = setup({ dataValidations: [{ ...whole, errorAlert: { style: 'warning' } }] },
+        [...rows, { id: 'r3', qty: 1, status: 'Open' }]);
+      g.select('r0'); paste(g.grid, '11\n12\n13\n4');
+      fireEvent.click(await screen.findByRole('button', { name: 'Accept value' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel remaining' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(g.changes.mock.calls.map(([event]) => event.newValue)).toEqual([11, 4]);
+    });
+
     it('collects two fill warnings before committing and undoes them in one step', async () => {
       const g = setup({ dataValidations: [{ ...whole, rows: { start: 1, end: 2 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }] });
       g.select('r0'); fireEvent.keyDown(g.grid, { key: 'ArrowDown', shiftKey: true }); fireEvent.keyDown(g.grid, { key: 'ArrowDown', shiftKey: true });

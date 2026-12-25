@@ -738,6 +738,7 @@ export function BaseDataGridTableContent<T>(
             onApply={applyValidation}
             onClose={closeValidation}
             onRespond={o.validation.respond}
+            onCancelRemaining={o.validation.cancelRemaining}
           />
         </ValidationDialogBoundary>
       )}

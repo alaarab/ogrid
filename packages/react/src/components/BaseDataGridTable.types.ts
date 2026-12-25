@@ -207,4 +207,5 @@ export interface DataValidationDialogProps {
   onApply: (rule: import('@alaarab/ogrid-core').IDataValidationRule | undefined) => void;
   onClose: () => void;
   onRespond: (accept: boolean) => void;
+  onCancelRemaining?: () => void;
 }
