@@ -108,10 +108,10 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
     return numbers.length % 2 ? upper : ((numbers[middle - 1] ?? 0) + upper) / 2;
   }));
 
-  const nth = (order: (a: number, b: number) => number) => define(2, 2, (args) =>
-    args.numbers(0, 1).sort(order)[args.whole(1) - 1] ?? new FormulaError('#NUM!', 'There are not as many numbers'));
-  registry.set('LARGE', nth((a, b) => b - a));
-  registry.set('SMALL', nth((a, b) => a - b));
+  const nth = (order: (a: number, b: number) => number, round: (k: number) => number) => define(2, 2, (args) =>
+    args.numbers(0, 1).sort(order)[args.number(1) < 1 ? -1 : round(args.number(1)) - 1] ?? new FormulaError('#NUM!', 'There are not as many numbers'));
+  registry.set('LARGE', nth((a, b) => b - a, Math.ceil));
+  registry.set('SMALL', nth((a, b) => a - b, Math.trunc));
 
   // RANK(number, range, [order]): 1 is the largest, or with an order the smallest.
   registry.set('RANK', define(2, 3, (args) => {

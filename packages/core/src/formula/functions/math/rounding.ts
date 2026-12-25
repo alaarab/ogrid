@@ -9,7 +9,12 @@ export function decimal(value: number): number {
 /** Rounds the size of a number, so that -2.5 becomes -3 where Math.round has -2. */
 export function roundTo(value: number, digits: number, round: (size: number) => number = Math.round): number {
   const factor = 10 ** digits;
-  const size = round(decimal(Math.abs(value) * factor)) / factor;
+  const scaled = decimal(Math.abs(value) * factor);
+  // It has no digits there, and the product can be too large for a number.
+  if (value === 0 || (digits > 0 && !(scaled < 1e15))) return value;
+  // Or too small for one, which still rounds up.
+  const rounded = round(scaled || Number.MIN_VALUE);
+  const size = rounded && rounded / factor;
   return value < 0 ? -size : size;
 }
 
@@ -42,9 +47,9 @@ function parity(accept: (n: number) => boolean): IFormulaFunction {
  */
 function toMultiple(round: (n: number) => number): IFormulaFunction {
   return define(1, 3, (args) => {
-    const number = args.number(0), significance = Math.abs(args.number(1, 1));
+    const number = args.number(0), significance = Math.abs(args.number(1, 1)), mode = args.number(2);
     if (significance === 0) return 0;
-    const sign = number < 0 && args.number(2) !== 0 ? -1 : 1;
+    const sign = number < 0 && mode !== 0 ? -1 : 1;
     return sign * decimal(round(decimal(sign * number / significance)) * significance) || 0; // no negative zero
   });
 }
@@ -62,7 +67,7 @@ export function registerMathRoundingFunctions(registry: Map<string, IFormulaFunc
   registry.set('EVEN', parity((n) => n % 2 === 0));
   registry.set('ODD', parity((n) => n % 2 === 1));
   registry.set('MROUND', define(2, 2, (args) => {
-    const number = args.number(0), multiple = args.number(1);
+    const number = args.strictNumber(0), multiple = args.strictNumber(1);
     if (multiple === 0) return 0;
     if (number * multiple < 0) return new FormulaError('#NUM!', 'MROUND: number and multiple must have the same sign');
     return decimal(Math.round(decimal(number / multiple)) * multiple);

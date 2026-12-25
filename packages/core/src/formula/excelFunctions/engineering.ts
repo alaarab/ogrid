@@ -1,7 +1,7 @@
 import type { Args } from '../arguments';
 import type { IFormulaFunction } from '../types';
 import { gammaTails } from './numeric';
-import { check, fn, named, ofNumbers, ofStrictNumbers, strictNumber, type Functions } from './shared';
+import { check, fn, named, ofNumbers, ofStrictNumbers, type Functions } from './shared';
 import { convert } from './units';
 
 /** Text for a number of at most 10 digits. Those that start with the highest digit are negative (two's complement). */
@@ -20,7 +20,7 @@ function toBase(args: Args, number: number, base: number): string {
   check(number >= -all / 2 && number < all / 2);
   const text = (number < 0 ? number + all : number).toString(base).toUpperCase();
   if (!args.given(1)) return text;
-  const places = Math.trunc(strictNumber(args, 1));
+  const places = Math.trunc(args.strictNumber(1));
   check(places > 0 && places <= 10 && (number < 0 || text.length <= places));
   return number < 0 ? text : text.padStart(places, '0');
 }
@@ -29,7 +29,7 @@ const BASES: Array<[name: string, base: number, words: string]> = [['BIN', 2, 'B
 
 /** BIN2DEC, DEC2HEX and the others. */
 const conversions: Functions = Object.fromEntries(BASES.flatMap(([from, base, words]) => BASES.filter(([to]) => to !== from).map(([to, target, targetWords]): [string, IFormulaFunction] => {
-  const read = (args: Args) => base === 10 ? Math.trunc(strictNumber(args, 0)) : fromBase(args, base);
+  const read = (args: Args) => base === 10 ? Math.trunc(args.strictNumber(0)) : fromBase(args, base);
   return [`${from}2${to}`, target === 10
     ? fn('number', `${words} number to decimal.`, read, true)
     : fn('number, [places]', `${words} number to ${targetWords.toLowerCase()}, with zeros in front up to a number of places.`, (args) => toBase(args, read(args), target), true)];
@@ -131,7 +131,7 @@ export const engineering: Functions = {
   BESSELJ: ofBessel('J', besselJ, false),
   BESSELK: ofBessel('K', besselK, true),
   BESSELY: ofBessel('Y', besselY, true),
-  CONVERT: fn('number, from_unit, to_unit', 'Number in another unit, such as "km" and "mi".', (args) => convert(strictNumber(args, 0), args.text(1), args.text(2)), true),
+  CONVERT: fn('number, from_unit, to_unit', 'Number in another unit, such as "km" and "mi".', (args) => convert(args.strictNumber(0), args.text(1), args.text(2)), true),
   DELTA: ofStrictNumbers('number1, [number2]', '1 when two numbers are equal, otherwise 0.', (a, b = 0) => Number(a === b)),
   GESTEP: ofStrictNumbers('number, [step]', '1 when a number is at least step, otherwise 0.', (number, step = 0) => Number(number >= step)),
   ERF: ofStrictNumbers('lower_limit, [upper_limit]', 'Error function, from 0 to a number or between two.', (low, high?: number) => high === undefined ? erf(low) : erf(high) - erf(low)),

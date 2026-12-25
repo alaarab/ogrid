@@ -13,7 +13,9 @@ const TOO_LARGE = new FormulaError('#NUM!', 'Result too large');
 
 function wholeNumbers(args: Args): number[] {
   const numbers: number[] = [];
-  args.each(0, args.count, (value) => {
+  args.each(0, args.count, (value, isTyped) => {
+    if (!isTyped && (value === null || value === undefined || value === '')) return;
+    if (typeof value === 'boolean') throw new FormulaError('#VALUE!', 'A number is expected');
     const n = Math.trunc(orThrow(toNumber(value)));
     if (!Number.isSafeInteger(n) || n < 0) throw new FormulaError('#NUM!', 'Invalid integer');
     numbers.push(n);

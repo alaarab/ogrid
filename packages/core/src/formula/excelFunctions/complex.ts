@@ -1,7 +1,7 @@
 import { orThrow, type Args } from '../arguments';
 import { serialValue, toText } from '../evaluator';
 import type { IFormulaFunction } from '../types';
-import { check, fn, isBlank, strictNumber, type Functions } from './shared';
+import { check, fn, isBlank, type Functions } from './shared';
 
 /** A complex number, and the letter it is written with when it has one. */
 interface Complex { re: number; im: number; unit?: string }
@@ -84,7 +84,7 @@ export const complexNumbers: Functions = {
   COMPLEX: fn('real_num, i_num, [suffix]', 'Complex number such as "3+4i".', (args) => {
     const unit = args.given(2) ? args.text(2) : 'i';
     check(unit === 'i' || unit === 'j', '#VALUE!');
-    return format(complex(strictNumber(args, 0), strictNumber(args, 1)), unit);
+    return format(complex(args.strictNumber(0), args.strictNumber(1)), unit);
   }, true),
   IMREAL: ofComplex('Real part of a complex number.', ({ re }) => re),
   IMAGINARY: ofComplex('Imaginary part of a complex number.', ({ im }) => im),
@@ -100,7 +100,7 @@ export const complexNumbers: Functions = {
   IMDIV: ofTwo('Quotient of two complex numbers.', over),
   IMPOWER: fn('inumber, number', 'Complex number to a power.', (args) => {
     const z = parse(args.value(0));
-    return format(power(z, strictNumber(args, 1)), z.unit);
+    return format(power(z, args.strictNumber(1)), z.unit);
   }, true),
   IMSQRT: ofComplex('Square root of a complex number.', (z) => power(z, 0.5)),
   IMEXP: ofComplex('e to the power of a complex number.', exp),

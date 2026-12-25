@@ -70,8 +70,10 @@ export interface CalculatorOptions {
   stateOf: (sheet: string) => SheetState | undefined;
   /** The results in the workbook may be out of date. */
   isStale: boolean;
-  /** Besides Excel's. */
+  /** Besides those of the engine. */
   functions?: Record<string, IFormulaFunction> | undefined;
+  /** Whether the functions that few workbooks use are among them. */
+  hasMoreFunctions: boolean;
 }
 
 export class Calculator {
@@ -293,6 +295,19 @@ export class Calculator {
     const worksheet = this.known.get(place.sheet)?.worksheet;
     const stored = worksheet?.findCell(place.row + 1, place.col + 1)?.stored;
     return worksheet && stored instanceof FormulaValue && stored.result !== null && this.typedFormula(place) === undefined ? storedResult(worksheet, stored) : undefined;
+  }
+
+  /** Whether a formula needs functions that aren't here. */
+  get lacksFunctions(): boolean { return this.engine.lacksFunctions; }
+  addFunctions(functions: Record<string, IFormulaFunction>): void {
+    if (this.options.hasMoreFunctions) return;
+    this.options.hasMoreFunctions = true;
+    const formulas = this.engine.addFunctions({ ...functions, ...this.options.functions });
+    // Results from the file are right as long as nothing changed.
+    const needed = this.options.isStale || this.changed.size ? formulas : formulas.filter((place) => this.fileResult({ ...place, sheet: place.sheet ?? '' }) === undefined);
+    if (!needed.length) return;
+    this.engine.take(needed);
+    this.run([]);
   }
 
   private note(place: { sheet?: string | undefined; col: number; row: number }): void {

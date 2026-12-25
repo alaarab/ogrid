@@ -209,7 +209,7 @@ describe('text, rounding and characters', () => {
     ['=NUMBERVALUE("1.2.3")', '#VALUE!'], ['=NUMBERVALUE("1.2,3")', '#VALUE!'], ['=NUMBERVALUE("%5")', '#VALUE!'], ['=NUMBERVALUE("x")', '#VALUE!'],
   ]));
   it('write large and small numbers as in cells', () => check([
-    ['=1E+21&""', '1E+21'], ['=1.5E-10&""', '1.5E-10'], ['=1234567890&""', '1234567890'],
+    ['=1E+21&""', '1E+21'], ['=1.5E-10&""', '0.00000000015'], ['=1.5E-19&""', '1.5E-19'], ['=1234567890&""', '1234567890'],
   ]));
   it('find, replace and join', () => check([
     ['=SUBSTITUTE("a-b-c","-","+",2)', 'a-b+c'], ['=SUBSTITUTE("a-b-c","-","+",3)', 'a-b-c'], ['=SUBSTITUTE("a-b","-","+",0)', '#VALUE!'], ['=SUBSTITUTE("aaa","a","")', ''],

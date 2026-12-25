@@ -39,6 +39,12 @@ export class Args {
     return this.given(index) ? orThrow(toNumber(this.value(index))) : fallback;
   }
 
+  /** The same for a function from Excel's Analysis ToolPak. Those don't take TRUE for 1. */
+  strictNumber(index: number, fallback = 0): number {
+    if (typeof this.value(index) === 'boolean') throw new FormulaError('#VALUE!', 'A number is expected');
+    return this.number(index, fallback);
+  }
+
   whole(index: number, fallback = 0): number { return Math.trunc(this.number(index, fallback)); }
 
   flag(index: number, fallback = false): boolean {

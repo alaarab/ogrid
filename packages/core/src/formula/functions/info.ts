@@ -81,7 +81,8 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     minArgs: 1,
     maxArgs: 1,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
+      const val = args[0] && evaluator.evaluate(args[0], context);
+      if (Array.isArray(val) && (val.length > 1 || val[0]?.length > 1)) return 64;
       if (val instanceof FormulaError) return 16; // Error
       if (typeof val === 'number') return 1;
       if (typeof val === 'string') return 2;

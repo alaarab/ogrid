@@ -2,7 +2,7 @@ import { orThrow, type Args } from '../arguments';
 import { serialValue } from '../evaluator';
 import { dateArg, dayArg, serialDay, utcDate } from '../functions/date/shared';
 import { solve } from './numeric';
-import { check, divide, fn, ofNumbers, ofStrictNumbers, strictNumber, sum, type Functions } from './shared';
+import { check, divide, fn, ofNumbers, ofStrictNumbers, sum, type Functions } from './shared';
 
 /** What is left of a loan after a number of payments. Paid at the beginning of each period with a `type`. */
 function balance(rate: number, periods: number, payment: number, present: number, type: number): number {
@@ -25,7 +25,7 @@ function interest(rate: number, period: number, periods: number, present: number
 
 /** Interest or principal of several payments together. */
 function cumulative(args: Args, isInterest: boolean): number {
-  const [rate = 0, periods = 0, present = 0, start = 0, end = 0, type = 0] = [0, 1, 2, 3, 4, 5].map((i) => strictNumber(args, i));
+  const [rate = 0, periods = 0, present = 0, start = 0, end = 0, type = 0] = [0, 1, 2, 3, 4, 5].map((i) => args.strictNumber(i));
   const from = Math.ceil(start), to = Math.floor(end);
   check(rate > 0 && periods > 0 && present > 0 && start >= 1 && end >= start && end <= periods && (type === 0 || type === 1));
   args.context.consumeWork?.(to - from);
@@ -96,7 +96,7 @@ const presentValue = (flows: Array<[number, number]>, rate: number) => sum(flows
 function billDays(args: Args): number {
   const start = dateArg(args, 0), days = dayArg(args, 1) - dayArg(args, 0);
   const aYearLater = utcDate(start.getUTCFullYear() + 1, start.getUTCMonth(), start.getUTCDate());
-  check(days > 0 && dateArg(args, 1) <= aYearLater && strictNumber(args, 2) > 0);
+  check(days > 0 && dateArg(args, 1) <= aYearLater && args.strictNumber(2) > 0);
   return days;
 }
 
@@ -134,7 +134,7 @@ export const financial: Functions = {
     return n * ((1 + rate) ** (1 / n) - 1);
   }),
   FVSCHEDULE: fn('principal, schedule', 'Future value with another interest rate in each period.', (args) => {
-    let value = strictNumber(args, 0);
+    let value = args.strictNumber(0);
     args.each(1, 2, (cell) => {
       const rate = orThrow(serialValue(cell)) ?? 0;
       check(typeof rate === 'number', '#VALUE!');
@@ -152,12 +152,12 @@ export const financial: Functions = {
   }),
   MIRR: fn('values, finance_rate, reinvest_rate', 'Internal rate of return when money in is invested at another rate than money out is borrowed.', modifiedReturn, [1, 2]),
   XNPV: fn('rate, values, dates', 'Present value of payments on any dates.', (args) => {
-    const rate = strictNumber(args, 0);
+    const rate = args.strictNumber(0);
     check(rate > 0);
     return presentValue(datedFlows(args, 1), rate);
   }, [0]),
   XIRR: fn('values, dates, [guess]', 'Internal rate of return of payments on any dates.', (args) => {
-    const flows = datedFlows(args, 0), guess = strictNumber(args, 2, 0.1);
+    const flows = datedFlows(args, 0), guess = args.strictNumber(2, 0.1);
     check(guess > -1 && flows.some(([flow]) => flow > 0) && flows.some(([flow]) => flow < 0));
     return solve((rate) => {
       args.context.consumeWork?.(flows.length);
@@ -188,14 +188,14 @@ export const financial: Functions = {
     return whole + (price - whole) * parts / scale;
   }),
 
-  TBILLEQ: fn('settlement, maturity, discount', 'Yield of a Treasury bill as that of a bond.', (args) => bondEquivalent(strictNumber(args, 2), billDays(args)), true),
+  TBILLEQ: fn('settlement, maturity, discount', 'Yield of a Treasury bill as that of a bond.', (args) => bondEquivalent(args.strictNumber(2), billDays(args)), true),
   TBILLPRICE: fn('settlement, maturity, discount', 'Price of a Treasury bill of 100.', (args) => {
-    const price = 100 * (1 - strictNumber(args, 2) * billDays(args) / 360);
+    const price = 100 * (1 - args.strictNumber(2) * billDays(args) / 360);
     check(price > 0);
     return price;
   }, true),
   TBILLYIELD: fn('settlement, maturity, pr', 'Yield of a Treasury bill at this price.', (args) => {
-    const price = strictNumber(args, 2);
+    const price = args.strictNumber(2);
     return (100 - price) / price * 360 / billDays(args);
   }, true),
 };

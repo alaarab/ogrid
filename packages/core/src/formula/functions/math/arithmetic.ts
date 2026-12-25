@@ -37,14 +37,14 @@ export function registerMathArithmeticFunctions(registry: Map<string, IFormulaFu
     return divisor === 0 ? new FormulaError('#DIV/0!', 'Division by zero in MOD') : number - divisor * Math.floor(number / divisor);
   }));
   registry.set('QUOTIENT', define(2, 2, (args) => {
-    const number = args.number(0), divisor = args.number(1);
+    const number = args.strictNumber(0), divisor = args.strictNumber(1);
     return divisor === 0 ? new FormulaError('#DIV/0!', 'QUOTIENT: division by zero') : Math.trunc(number / divisor);
   }));
 
   registry.set('PI', define(0, 0, () => Math.PI));
   registry.set('RAND', define(0, 0, () => Math.random()));
   registry.set('RANDBETWEEN', define(2, 2, (args) => {
-    const low = Math.ceil(args.number(0)), high = Math.floor(args.number(1));
+    const low = Math.ceil(args.strictNumber(0)), high = Math.floor(args.strictNumber(1));
     return low > high ? new FormulaError('#NUM!', 'RANDBETWEEN bottom must be <= top') : Math.floor(Math.random() * (high - low + 1)) + low;
   }));
 }

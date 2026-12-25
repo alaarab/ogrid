@@ -67,6 +67,10 @@ function checked(date: Date): Date | FormulaError {
 /** A date argument, and the number of its day. */
 export function dateArg(args: Args, index: number): Date { return orThrow(toDate(args.value(index))); }
 export function dayArg(args: Args, index: number): number { return orThrow(serialDay(args.value(index))); }
+/** The same for functions that aren't from Excel's Analysis ToolPak, which take TRUE for 1. */
+export function looseDateArg(args: Args, index: number): Date { return orThrow(toDate(asNumber(args.value(index)))); }
+export function looseDayArg(args: Args, index: number): number { return orThrow(serialDay(asNumber(args.value(index)))); }
+const asNumber = (value: unknown) => typeof value === 'boolean' ? Number(value) : value;
 
 /**
  * Date-producing functions return a Date at UTC midnight (the calendar day in

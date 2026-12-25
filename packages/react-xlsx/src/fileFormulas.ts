@@ -4,13 +4,14 @@
 
 import { addImplicitIntersections, createBuiltInFunctions, withoutIntersections, type IFormulaFunction, type IFormulaTable, type IIntersectionOptions } from '@alaarab/ogrid-core/formula';
 import { normalizeFormula, withTableName } from './formulaReferences';
+import { argumentsOf } from './moreFunctions';
 import type { CellInput, Workbook, Worksheet } from './workbook';
 import { contains, encodeAddress } from './workbook/address';
 import type { FormulaValue } from './workbook/cells';
 import type { Table } from './workbook/tables';
 
 let builtIn: ReadonlyMap<string, IFormulaFunction> | undefined;
-const functions = (name: string) => (builtIn ??= createBuiltInFunctions()).get(name);
+const functions = (name: string) => (builtIn ??= createBuiltInFunctions()).get(name) ?? argumentsOf(name);
 
 /** A table as the formula engine knows it. */
 function formulaTable({ displayName: name, worksheet, range, columns, headerRow, totalsRow }: Table): IFormulaTable {

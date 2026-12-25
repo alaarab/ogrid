@@ -44,6 +44,20 @@ export function serialValue(val: unknown): unknown {
 
 const NUMERIC_TEXT_RE = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
+/** All digits of a number, or like 1.5E-07 when that takes more than 20 characters. */
+function numberText(value: number): string {
+  const size = Math.abs(value);
+  if (size === 0 || size >= 1e-5) {
+    const text = String(value);
+    if (text.length <= 20 || size >= 1) return text.replace('e', 'E');
+  }
+  const [digits = '', exponent] = size.toExponential().split('e');
+  const zeros = -Number(exponent) - 1;
+  const significant = digits.replace('.', '');
+  const text = zeros + significant.length > 18 ? `${digits}E-${String(zeros + 1).padStart(2, '0')}` : `0.${'0'.repeat(zeros)}${significant}`;
+  return value < 0 ? `-${text}` : text;
+}
+
 /** Coerce a value to string. */
 export function toText(val: unknown): string {
   if (Array.isArray(val)) val = val[0]?.[0];
@@ -51,7 +65,7 @@ export function toText(val: unknown): string {
   if (val instanceof FormulaError) return val.toString();
   if (val instanceof Date) return toText(dateToSerial(val));
   if (typeof val === 'boolean') return val ? 'TRUE' : 'FALSE';
-  if (typeof val === 'number' && Number.isFinite(val)) return String(Number(val.toPrecision(15))).replace('e', 'E');
+  if (typeof val === 'number' && Number.isFinite(val)) return numberText(Number(val.toPrecision(15)));
   return String(val);
 }
 
@@ -171,10 +185,10 @@ const ONE_VALUE = new Map<string, TakesOne>((
 ]));
 
 /** Whether argument `index` of a function is one value. */
-export function takesOneValue(name: string, fn: IFormulaFunction | undefined, index: number): boolean {
+export function takesOneValue(name: string, fn: Pick<IFormulaFunction, 'oneValue'> | undefined, index: number): boolean {
   return takesOneOf(name, fn)?.(index) ?? false;
 }
-function takesOneOf(name: string, fn: IFormulaFunction | undefined): TakesOne | undefined {
+function takesOneOf(name: string, fn: Pick<IFormulaFunction, 'oneValue'> | undefined): TakesOne | undefined {
   const own = fn?.oneValue;
   if (own === undefined) return ONE_VALUE.get(name);
   return own === true ? each : (index) => own.includes(index);
@@ -224,6 +238,8 @@ export class FormulaEvaluator implements IEvaluator {
   private depth = 0;
   private steps = 0;
   private functions: Map<string, IFormulaFunction>;
+  /** Whether a formula had a function that isn't here. */
+  lacksFunctions = false;
 
   private readonly maxRangeCells: number;
   private readonly maxWork: number;
@@ -400,6 +416,7 @@ export class FormulaEvaluator implements IEvaluator {
     if (isOperator(name)) return this.evaluate(this.resolve({ kind: 'functionCall', name, args }, context), context);
     const fn = this.functions.get(name);
     if (!fn) {
+      this.lacksFunctions = true;
       return new FormulaError('#NAME?', `Unknown function: ${name}`);
     }
 

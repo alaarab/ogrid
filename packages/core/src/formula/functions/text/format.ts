@@ -1,4 +1,4 @@
-import { define, type Args } from '../../arguments';
+import { define, orThrow, type Args } from '../../arguments';
 import { mapArrays } from '../../arrays';
 import { serialValue, toNumber, toText } from '../../evaluator';
 import { MAX_TEXT_LENGTH } from '../../limits';
@@ -22,14 +22,17 @@ function fixed(args: Args, hasCommas: boolean): string {
 
 /** TEXTJOIN(delimiter, ignore_empty, text1, ...) */
 function textJoin(args: Args): string {
-  const delimiter = args.text(0), ignoresEmpty = args.flag(1);
+  // Several delimiters take turns.
+  const delimiters = args.matrix(0).flat().map((value) => toText(orThrow(value))), ignoresEmpty = args.flag(1);
+  const delimiterAt = (i: number) => delimiters[i % delimiters.length] ?? '';
+  const hasDelimiter = delimiters.some((delimiter) => delimiter);
   const parts: string[] = [];
   let length = 0;
   const add = (value: unknown) => {
     if (value instanceof FormulaError) throw value;
     const text = toText(value);
     if (ignoresEmpty && text === '') return;
-    length += text.length + (parts.length ? delimiter.length : 0);
+    length += text.length + (parts.length ? delimiterAt(parts.length - 1).length : 0);
     if (length > MAX_TEXT_LENGTH) throw new FormulaError('#VALUE!', 'TEXTJOIN result too long');
     parts.push(text);
   };
@@ -37,9 +40,9 @@ function textJoin(args: Args): string {
     const { values, rows, cols } = args.table(i);
     for (const row of values) for (const value of row) add(value);
     // Cells past the data are empty, and there can be a million of them.
-    if (!ignoresEmpty && delimiter) for (let missing = rows * cols - values.length * (values[0]?.length ?? 0); missing > 0; missing--) add('');
+    if (!ignoresEmpty && hasDelimiter) for (let missing = rows * cols - values.length * (values[0]?.length ?? 0); missing > 0; missing--) add('');
   }
-  return parts.join(delimiter);
+  return parts.map((text, i) => i ? delimiterAt(i - 1) + text : text).join('');
 }
 
 /** Of a range, T and N only look at the first cell. */

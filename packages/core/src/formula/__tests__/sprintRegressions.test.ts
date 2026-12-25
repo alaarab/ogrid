@@ -148,7 +148,7 @@ describe('T4/T5 cluster regressions', () => {
   });
   it('F19: every function maps non-finite results to NUM', () => {
     const { calc } = grid();
-    for (const f of ['POWER(10,400)', 'EXP(1000)', 'ROUND(1,400)', 'SQRT(-1)']) error(calc(`=${f}`), '#NUM!');
+    for (const f of ['POWER(10,400)', 'EXP(1000)', 'ROUNDUP(1,-400)', 'SQRT(-1)']) error(calc(`=${f}`), '#NUM!');
   });
   it('F20: ranges, single references and horizontal INDEX', () => {
     const { calc } = grid([[2, 20]]);

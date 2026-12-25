@@ -3,7 +3,7 @@ import { yearFraction } from '../functions/date/arithmetic';
 import { dateArg, dateToSerial, isLeapYear, serialToDate, utcDate } from '../functions/date/shared';
 import type { IFormulaFunction } from '../types';
 import { solve } from './numeric';
-import { check, divide, fn, strictNumber, type Functions } from './shared';
+import { check, divide, fn, type Functions } from './shared';
 
 const DAY = 86_400_000;
 
@@ -55,7 +55,7 @@ function coupons(settlement: Date, maturity: Date, frequency: number, basis: num
 function ofDates(signature: string, description: string, calculate: (settlement: Date, maturity: Date, numbers: number[], basis: number) => unknown): IFormulaFunction {
   const between = signature.split(',').length - 3;
   return fn(signature, description, (args) => {
-    const settlement = dateArg(args, 0), maturity = dateArg(args, 1), numbers = Array.from({ length: between }, (_, i) => strictNumber(args, i + 2));
+    const settlement = dateArg(args, 0), maturity = dateArg(args, 1), numbers = Array.from({ length: between }, (_, i) => args.strictNumber(i + 2));
     check(settlement < maturity);
     return calculate(midnight(settlement), midnight(maturity), numbers, basisArg(args, between + 2));
   }, true);
@@ -63,7 +63,7 @@ function ofDates(signature: string, description: string, calculate: (settlement:
 const midnight = (date: Date) => utcDate(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 
 function basisArg(args: Args, index: number): number {
-  const basis = Math.trunc(strictNumber(args, index));
+  const basis = Math.trunc(args.strictNumber(index));
   check(basis >= 0 && basis <= 4);
   return basis;
 }
@@ -117,7 +117,7 @@ function duration(isModified: boolean): IFormulaFunction {
 /** Interest from issue to settlement, in parts of the regular coupon periods. */
 function accruedInterest(args: Args): number {
   const [issue, firstInterest, settlement] = [0, 1, 2].map((i) => midnight(dateArg(args, i))) as [Date, Date, Date];
-  const rate = strictNumber(args, 3), par = strictNumber(args, 4, 1000), frequency = couponFrequency(strictNumber(args, 5)), basis = basisArg(args, 6);
+  const rate = args.strictNumber(3), par = args.strictNumber(4, 1000), frequency = couponFrequency(args.strictNumber(5)), basis = basisArg(args, 6);
   const isFromIssue = args.flag(7, true);
   check(rate > 0 && par > 0 && issue < settlement);
   const months = 12 / frequency, isMonthEnd = isLastDay(firstInterest);
@@ -163,7 +163,7 @@ function oddFirst(isYield: boolean): IFormulaFunction {
     `${isYield ? 'Yield' : 'Price for 100'} of a bond with a first period of another length.`, (args) => {
       const dates = [0, 1, 2, 3].map((i) => midnight(dateArg(args, i))) as [Date, Date, Date, Date];
       const [settlement, maturity, issue, first] = dates;
-      const [rate = 0, value = 0, redemption = 0, times = 0] = [4, 5, 6, 7].map((i) => strictNumber(args, i));
+      const [rate = 0, value = 0, redemption = 0, times = 0] = [4, 5, 6, 7].map((i) => args.strictNumber(i));
       const frequency = couponFrequency(times), basis = basisArg(args, 8);
       check(maturity > first && first > settlement && settlement > issue && rate >= 0 && redemption > 0 && (isYield ? value > 0 : value >= 0));
       const priceAt = (yearly: number) => oddFirstPrice(dates, rate, yearly, redemption, frequency, basis);
@@ -177,7 +177,7 @@ function oddLast(isYield: boolean): IFormulaFunction {
   return fn(`settlement, maturity, last_interest, rate, ${known}, redemption, frequency, [basis]`,
     `${isYield ? 'Yield' : 'Price for 100'} of a bond with a last period of another length.`, (args) => {
       const [settlement, maturity, lastInterest] = [0, 1, 2].map((i) => midnight(dateArg(args, i))) as [Date, Date, Date];
-      const [rate = 0, value = 0, redemption = 0, times = 0] = [3, 4, 5, 6].map((i) => strictNumber(args, i));
+      const [rate = 0, value = 0, redemption = 0, times = 0] = [3, 4, 5, 6].map((i) => args.strictNumber(i));
       const frequency = couponFrequency(times), basis = basisArg(args, 7), months = 12 / frequency;
       check(maturity > settlement && settlement > lastInterest && rate >= 0 && redemption > 0 && (isYield ? value > 0 : value >= 0));
       let whole = 0, accrued = 0, rest = 0;
@@ -198,7 +198,7 @@ function oddLast(isYield: boolean): IFormulaFunction {
 function ofMaturity(known: 'yld' | 'pr', description: string, calculate: (rate: number, known: number, whole: number, passed: number, rest: number) => number): IFormulaFunction {
   return fn(`settlement, maturity, issue, rate, ${known}, [basis]`, description, (args) => {
     const [settlement, maturity, issue] = [0, 1, 2].map((i) => midnight(dateArg(args, i))) as [Date, Date, Date];
-    const rate = strictNumber(args, 3), value = strictNumber(args, 4), basis = basisArg(args, 5);
+    const rate = args.strictNumber(3), value = args.strictNumber(4), basis = basisArg(args, 5);
     check(settlement < maturity && issue <= settlement && rate >= 0 && (known === 'pr' ? value > 0 : value >= 0));
     const year = yearLength(issue, settlement, basis);
     const whole = daysBetween(issue, maturity, basis) / year, passed = daysBetween(issue, settlement, basis) / year;
@@ -209,9 +209,9 @@ function ofMaturity(known: 'yld' | 'pr', description: string, calculate: (rate: 
 /** Depreciation in the French system. The first period is from the purchase to `first_period`. */
 function amortization(isDegressive: boolean): IFormulaFunction {
   return fn('cost, date_purchased, first_period, salvage, period, rate, [basis]', `Depreciation in one period in the French system${isDegressive ? ', faster at the start' : ''}.`, (args) => {
-    const cost = strictNumber(args, 0), bought = dateArg(args, 1), first = dateArg(args, 2), salvage = strictNumber(args, 3);
-    const period = Math.trunc(strictNumber(args, 4)), basis = basisArg(args, 6);
-    let rate = strictNumber(args, 5);
+    const cost = args.strictNumber(0), bought = dateArg(args, 1), first = dateArg(args, 2), salvage = args.strictNumber(3);
+    const period = Math.trunc(args.strictNumber(4)), basis = basisArg(args, 6);
+    let rate = args.strictNumber(5);
     check(cost >= salvage && salvage >= 0 && bought <= first && period >= 0 && rate > 0 && basis !== 2);
     const life = 1 / rate, isPart = bought < first, start = isPart ? yearFraction(bought, first, basis) : 1;
     if (!isDegressive) {
@@ -258,7 +258,7 @@ export const bonds: Functions = {
   MDURATION: duration(true),
   ACCRINT: fn('issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method]', 'Interest since issue of a bond that pays it at regular times.', accruedInterest, true),
   ACCRINTM: fn('issue, settlement, rate, par, [basis]', 'Interest since issue of a bond that pays it at maturity.', (args) => {
-    const issue = midnight(dateArg(args, 0)), settlement = midnight(dateArg(args, 1)), rate = strictNumber(args, 2), par = strictNumber(args, 3, 1000), basis = basisArg(args, 4);
+    const issue = midnight(dateArg(args, 0)), settlement = midnight(dateArg(args, 1)), rate = args.strictNumber(2), par = args.strictNumber(3, 1000), basis = basisArg(args, 4);
     check(issue < settlement && rate > 0 && par > 0);
     return par * rate * daysBetween(issue, settlement, basis) / yearLength(issue, settlement, basis);
   }, true),

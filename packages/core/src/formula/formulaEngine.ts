@@ -265,6 +265,8 @@ export class FormulaEngine {
   private readonly waiting = new Set<CellKey>();
   /** Formulas that the engine can't calculate, and whose result was given. */
   private readonly fixed = new Set<CellKey>();
+  /** One of them had a result that is out of date. */
+  private hasStaleFixed = false;
   private readonly sheetNames = new Map<string, ReadonlyMap<string, string>>();
   private readonly iterations: { count: number; maxChange: number } | undefined;
   /** Tables that formulas know. They are only looked at when a formula names one. */
@@ -315,7 +317,7 @@ export class FormulaEngine {
       this.rememberFormula(key, formula);
       if (result !== undefined) {
         known.push({ key, result });
-        if (!this.isKnown(this.parsedFormulas.get(key))) { this.fixed.add(key); continue; }
+        if (!this.isKnown(this.parsedFormulas.get(key))) { this.fixed.add(key); this.hasStaleFixed ||= isStale; continue; }
         if (!isStale && !this.volatileCells.has(key)) continue;
       }
       this.waiting.add(key);
@@ -431,6 +433,26 @@ export class FormulaEngine {
    */
   registerFunction(name: string, fn: IFormulaFunction): void {
     this.evaluator.registerFunction(name, fn);
+  }
+
+  /**
+   * Add functions when there are formulas already. Returns the formulas that
+   * couldn't be calculated without them. They keep what they came to until
+   * something changes, or until they are given to `take` without a result.
+   */
+  addFunctions(functions: Record<string, IFormulaFunction>): Array<{ col: number; row: number; sheet?: string; formula: string }> {
+    const isUnknown = (key: CellKey) => !this.isKnown(this.parsedFormulas.get(key));
+    const unknown = [...this.formulas.keys()].filter(isUnknown);
+    for (const [name, fn] of Object.entries(functions)) this.registerFunction(name, fn);
+    this.evaluator.lacksFunctions = this.hasStaleFixed = false;
+    const known = unknown.filter((key) => !isUnknown(key));
+    for (const key of known) this.fixed.delete(key);
+    return known.map((key) => ({ ...fromCellKey(key), formula: this.formulas.get(key) ?? '' }));
+  }
+
+  /** Whether a formula needs a function that isn't here, to come to anything or to be up to date. */
+  get lacksFunctions(): boolean {
+    return this.evaluator.lacksFunctions || this.hasStaleFixed;
   }
 
   /**

@@ -5,6 +5,16 @@ import { MAX_TEXT_LENGTH } from '../../limits';
 
 const onText = (change: (text: string) => unknown) => define(1, 1, (args) => change(args.text(0)));
 
+/** Letter by letter, so that ß stays as it is and a text as long as it was. */
+function toCapitals(text: string): string {
+  const all = text.toUpperCase();
+  if (all.length === text.length) return all;
+  return Array.from(text, (letter) => {
+    const capital = letter.toUpperCase();
+    return capital.length === letter.length ? capital : letter;
+  }).join('');
+}
+
 function joined(args: Args): string {
   let text = '';
   args.each(0, args.count, (value) => {
@@ -28,9 +38,9 @@ function characters(args: Args, index: number): number {
 export function registerBasicTextFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('CONCATENATE', define(1, -1, joined));
   registry.set('CONCAT', define(1, -1, joined));
-  registry.set('UPPER', onText((text) => text.toUpperCase()));
+  registry.set('UPPER', onText(toCapitals));
   registry.set('LOWER', onText((text) => text.toLowerCase()));
-  registry.set('PROPER', onText((text) => text.toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_match, before: string, letter: string) => before + letter.toUpperCase())));
+  registry.set('PROPER', onText((text) => text.toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_match, before: string, letter: string) => before + toCapitals(letter))));
   registry.set('LEN', onText((text) => text.length));
   // Runs of spaces become one, but tabs and line breaks stay.
   registry.set('TRIM', onText((text) => text.replace(/ +/g, ' ').replace(/^ | $/g, '')));

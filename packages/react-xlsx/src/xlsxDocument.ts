@@ -15,6 +15,7 @@ import { cellInput, isBlank } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
+import { loadMoreFunctions, moreFunctions } from './moreFunctions';
 import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type SheetRow, type SheetSize, type SheetToGridDataOptions } from './sheetMapper';
 import { sameValue, SheetState, type SheetEdits, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
@@ -144,11 +145,40 @@ export class XlsxWorkbookDocument {
     // Somebody can have changed the workbook before the document got it.
     const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moves.length > 0
       || this.workbook.worksheets.some((sheet) => sheet.opened?.edited);
-    const calculator = new Calculator(this.current, { stateOf: (name) => this.sheets.get(name), isStale, functions: this.options.formulaFunctions });
+    const calculator = new Calculator(this.current, { stateOf: (name) => this.sheets.get(name), isStale, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined });
     this.calculator = calculator;
     for (const { name } of this.sheets.values()) runThrough(calculator.open(name));
     return calculator;
   }
+  /** What formulas can use besides the functions of the engine. */
+  get formulaFunctions(): Record<string, IFormulaFunction> | undefined {
+    const more = moreFunctions();
+    if (this.functions?.more !== more) this.functions = { more, all: more && { ...more, ...this.options.formulaFunctions } };
+    return this.functions?.all ?? this.options.formulaFunctions;
+  }
+  private functions: { more: Record<string, IFormulaFunction> | undefined; all: Record<string, IFormulaFunction> | undefined } | undefined;
+
+  /** Load the functions that few workbooks use, such as NORM.DIST and PRICE. */
+  private async loadFunctions(): Promise<void> {
+    let more: Record<string, IFormulaFunction>;
+    try {
+      more = await loadMoreFunctions();
+    } catch {
+      // Their formulas keep the results they have.
+      return;
+    }
+    // One that is made from now on has them already.
+    const { calculator } = this;
+    if (!calculator) return;
+    const { version } = calculator;
+    calculator.addFunctions(more);
+    if (calculator.version !== version) this.emit();
+  }
+  /** The same if a formula has no result without them, or an old one. */
+  async completeFormulas(): Promise<void> {
+    if (this.calculated.lacksFunctions) await this.loadFunctions();
+  }
+
   private dropCalculator(): void {
     this.calculations += (this.calculator?.version ?? 0) + 1;
     this.calculator = undefined;
@@ -175,10 +205,13 @@ export class XlsxWorkbookDocument {
   }
 
   /**
-   * Read the sheets that formulas of open ones depend on, without holding up the
-   * page. Otherwise the first edit has to wait for them.
+   * Get ready for edits without holding up the page: load the functions that few
+   * workbooks use, and read the sheets that formulas of open ones depend on.
+   * Otherwise the first edit has to wait for those sheets.
    */
   async prepareFormulas(signal?: AbortSignal): Promise<void> {
+    await this.loadFunctions();
+    signal?.throwIfAborted();
     const calculator = this.calculated;
     const { version } = calculator;
     await runInTurns(calculator.prepare(), signal);
@@ -756,6 +789,7 @@ export class XlsxWorkbookDocument {
 
   /** The .xlsx file, made without holding up the page. */
   async toBlob(options?: { signal?: AbortSignal }): Promise<Blob> {
+    if (this.isEdited()) await this.loadFunctions();
     // Sheets that nobody opened can depend on a change too.
     while (this.isEdited()) {
       const calculator = this.calculated;

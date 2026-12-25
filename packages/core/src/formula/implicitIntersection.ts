@@ -39,7 +39,7 @@ const WORD = /[\p{L}_\\][\p{L}\p{N}_.\\?]*/gu;
 
 export interface IIntersectionOptions extends IParseOptions {
   /** The functions that formulas know. The arguments of others stay as they are. */
-  functions: (name: string) => IFormulaFunction | undefined;
+  functions: (name: string) => Pick<IFormulaFunction, 'oneValue'> | undefined;
 }
 
 const isTable = (node: ASTNode | undefined) => node?.kind === 'range' && node.start.row !== node.end.row && node.start.col !== node.end.col;

@@ -69,8 +69,7 @@ export function registerFinancialFunctions(registry: Map<string, IFormulaFunctio
     if (rate === 0) return pmt === 0 ? new FormulaError('#NUM!', 'NPER: pmt cannot be 0 when rate is 0') : -(pv + fv) / pmt;
     const payment = pmt * (args.number(4) !== 0 ? 1 + rate : 1);
     const above = payment - fv * rate, below = payment + pv * rate;
-    if (below === 0) return new FormulaError('#DIV/0!', 'NPER: division by zero');
-    if (above / below <= 0) return new FormulaError('#NUM!', 'NPER: logarithm of non-positive number');
+    if (!(above / below > 0 && below !== 0)) return new FormulaError('#NUM!', 'NPER: logarithm of non-positive number');
     return Math.log(above / below) / Math.log(1 + rate);
   }));
 
@@ -78,6 +77,7 @@ export function registerFinancialFunctions(registry: Map<string, IFormulaFunctio
   registry.set('RATE', define(3, 6, (args) => {
     const nper = args.number(0), pmt = args.number(1), pv = args.number(2), fv = args.number(3), type = args.number(4), guess = args.number(5, 0.1);
     if (nper <= 0 || guess <= -1 || (type !== 0 && type !== 1)) return new FormulaError('#NUM!', 'Invalid RATE arguments');
+    if (pmt === 0 && pv === 0 && fv !== 0) return new FormulaError('#NUM!', 'RATE needs something that grows');
     // Normalise by the discount factor so long loans don't overflow (1+r)^n.
     const equation = (rate: number): number => {
       if (Math.abs(rate) < 1e-10) return pv + pmt * nper + fv;

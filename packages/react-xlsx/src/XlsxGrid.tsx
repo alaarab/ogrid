@@ -264,9 +264,9 @@ export function XlsxGrid({
   const validationResolver = useMemo(() => formulaEngine && validationSourceResolver(formulaEngine), [formulaEngine]);
   // Otherwise the first edit has to wait until the sheets are read that formulas depend on.
   useEffect(() => {
-    if (!editable || !engine) return;
+    if (!engine) return;
     const controller = new AbortController();
-    doc.prepareFormulas(controller.signal).catch(() => {});
+    (editable ? doc.prepareFormulas(controller.signal) : doc.completeFormulas()).catch(() => {});
     return () => controller.abort();
   }, [doc, engine, editable]);
   const onDataValidationsChange = useCallback((rules: IDataValidationRule<SheetRow>[]) => doc.setDataValidations(sheetName, rules), [doc, sheetName]);
@@ -367,7 +367,7 @@ export function XlsxGrid({
     cellReferences: true,
     formulas: true,
     formulaEngine, sheetName, namedRanges,
-    ...(doc.options.formulaFunctions ? { formulaFunctions: doc.options.formulaFunctions } : {}),
+    formulaFunctions: doc.formulaFunctions,
     firstRowNumber: source.firstRowNumber,
     dataValidations: state.dataValidations,
     validationSourceResolver: validationResolver,

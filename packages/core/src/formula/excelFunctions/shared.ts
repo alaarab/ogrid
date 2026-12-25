@@ -30,12 +30,7 @@ const numeric = (read: (args: Args, index: number) => number) =>
 
 export const ofNumbers = numeric((args, index) => args.number(index));
 
-/** Excel's Analysis ToolPak, where many functions come from, doesn't take TRUE for 1. */
-export function strictNumber(args: Args, index: number, fallback?: number): number {
-  check(typeof args.value(index) !== 'boolean', '#VALUE!');
-  return args.number(index, fallback);
-}
-export const ofStrictNumbers = numeric(strictNumber);
+export const ofStrictNumbers = numeric((args, index) => args.strictNumber(index));
 
 /** The same function under several names. */
 export function named(names: string, made: IFormulaFunction): Functions {

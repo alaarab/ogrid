@@ -3,7 +3,7 @@ import { checkArraySize } from '../arrays';
 import { logicalValue, serialValue, toNumber } from '../evaluator';
 import { valueNode } from '../references';
 import { FormulaError, type ASTNode, type IFormulaFunction } from '../types';
-import { check, divide, fn, isBlank, ofNumbers, ofStrictNumbers, sameAs, strictNumber, sum, type Functions } from './shared';
+import { check, divide, fn, isBlank, ofNumbers, ofStrictNumbers, sameAs, sum, type Functions } from './shared';
 import { pairs } from './statistics';
 
 /** Excel has no SIN and the like from here on. */
@@ -148,7 +148,7 @@ export const math: Functions = {
     return Math.sqrt(number * Math.PI);
   }),
   SERIESSUM: fn('x, n, m, coefficients', 'Sum of a power series: the powers of x start at n and go up by m.', (args) => {
-    const x = strictNumber(args, 0), n = strictNumber(args, 1), m = strictNumber(args, 2);
+    const x = args.strictNumber(0), n = args.strictNumber(1), m = args.strictNumber(2);
     let total = 0, i = 0;
     args.each(3, 4, (raw) => {
       const factor = orThrow(serialValue(raw)) ?? 0;

@@ -1,14 +1,14 @@
 import { define, orThrow, type Args } from '../../arguments';
 import { toNumber } from '../../evaluator';
 import { FormulaError, type IFormulaFunction } from '../../types';
-import { dateArg, dateToSerial, dayArg, isLeapYear, MAX_DATE_SERIAL, parseWeekendNumber, serialDay, serialToDate, toDate, utcDate, weekday } from './shared';
+import { dateArg, dateToSerial, dayArg, isLeapYear, looseDateArg, looseDayArg, MAX_DATE_SERIAL, parseWeekendNumber, serialDay, serialToDate, toDate, utcDate, weekday } from './shared';
 
 const DAY_MS = 86_400_000;
 const SATURDAY_AND_SUNDAY = [false, false, false, false, false, true, true];
 
 /** Year, month from 0, and day of a date argument. */
 function partsOf(args: Args, index: number): [year: number, month: number, day: number] {
-  const date = dateArg(args, index);
+  const date = looseDateArg(args, index);
   return [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
 }
 
@@ -20,7 +20,7 @@ function partsOf(args: Args, index: number): [year: number, month: number, day: 
 export function registerDateArithmeticFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('DATEDIF', define(3, 3, (args) => {
     const [sy, sm, sd] = partsOf(args, 0), [ey, em, ed] = partsOf(args, 1);
-    const days = dayArg(args, 1) - dayArg(args, 0);
+    const days = looseDayArg(args, 1) - looseDayArg(args, 0);
     if (days < 0) return new FormulaError('#NUM!', 'DATEDIF start date must be <= end date');
     const months = (ey - sy) * 12 + em - sm - (ed < sd ? 1 : 0);
     switch (args.text(2).toUpperCase()) {
@@ -59,7 +59,7 @@ export function registerDateArithmeticFunctions(registry: Map<string, IFormulaFu
   registry.set('WORKDAY', define(2, 3, (args) => serialToDate(workday(args, SATURDAY_AND_SUNDAY, 2))));
   registry.set('WORKDAY.INTL', define(2, 4, (args) => serialToDate(workday(args, weekendMask(args, 2), 3))));
 
-  registry.set('DAYS', define(2, 2, (args) => dayArg(args, 0) - dayArg(args, 1)));
+  registry.set('DAYS', define(2, 2, (args) => looseDayArg(args, 0) - looseDayArg(args, 1)));
 
   registry.set('DAYS360', define(2, 3, (args) => days360(partsOf(args, 0), partsOf(args, 1), args.flag(2), false)));
 
