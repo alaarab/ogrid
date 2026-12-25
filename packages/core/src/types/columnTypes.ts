@@ -183,6 +183,8 @@ export interface ICellValueChangedEvent<T> {
   rowIndex: number;
   /** True when the newValue was produced by the formula engine (not a direct user edit). */
   isFormulaResult?: boolean;
+  /** Paste values only: a leading equals sign is literal text. */
+  literalText?: boolean;
 }
 
 /** Props passed to custom cell editor components. */

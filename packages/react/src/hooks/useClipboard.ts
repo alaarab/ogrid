@@ -421,6 +421,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       const pasteEvents = applyPastedValues(parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells);
       const acceptedPasteEvents: ICellValueChangedEvent<T>[] = [];
       for (const evt of pasteEvents) {
+        if (valuesOnly && typeof evt.newValue === 'string' && evt.newValue.startsWith('=')) evt.literalText = true;
         if (afterBatch) onCellValueChanged(toReport(evt), () => { acceptedPasteEvents.push(evt); });
         else if (onCellValueChanged(toReport(evt)) !== false) acceptedPasteEvents.push(evt);
       }
