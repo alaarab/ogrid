@@ -659,6 +659,23 @@ describe('useOGridDataFetching  -  inline dataSource objects (V06)', () => {
     await waitFor(() => expect(calls).toEqual(['tenant-a', 'tenant-b']));
   });
 
+  it('refreshes a keyed window with the latest count and row callbacks', async () => {
+    const { result, rerender } = renderHook((count: number) => useOGridDataFetching(makeParams({
+      isServerSide: true, displayData: [], stableFilters: noFilters, dataSourceKey: 'orders',
+      dataSource: {
+        getRowCount: async () => count,
+        getRows: async () => ({ items: testData.slice(0, count).map(row => ({ ...row, age: count })) }),
+      },
+    })), { initialProps: 1 });
+    await waitFor(() => expect(result.current.windowed?.rowCount).toBe(1));
+    act(() => { result.current.windowed?.requestWindow(0, 1); });
+    await waitFor(() => expect(result.current.windowed?.getRow(0)).toMatchObject({ status: 'loaded', row: { age: 1 } }));
+    rerender(2);
+    act(() => { result.current.refreshData(); });
+    await waitFor(() => expect(result.current.windowed?.rowCount).toBe(2));
+    await waitFor(() => expect(result.current.windowed?.getRow(0)).toMatchObject({ status: 'loaded', row: { age: 2 } }));
+  });
+
   it('a windowed inline source keeps its loaded rows across re-renders', async () => {
     const getRowCount = mock(() => Promise.resolve(100));
     const getRows = mock(({ start, end }: { start: number; end: number }) =>

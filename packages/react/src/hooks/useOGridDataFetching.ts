@@ -455,8 +455,17 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       windowedCacheRef.current = null;
       return;
     }
+    // A stable key keeps the cache, but each new request uses the host's
+    // current callbacks (including methods that depend on their receiver).
+    const source = () => {
+      const current = dataSourceRef.current;
+      return isWindowedDataSource(current) ? current : ds;
+    };
     const cache = new WindowedRowCache<T>({
-      dataSource: ds,
+      dataSource: {
+        getRows: params => source().getRows(params),
+        getRowCount: params => source().getRowCount(params),
+      },
       onChange: () => {
         // The count is unknown between an invalidate and the new total: keep
         // the previous one so the grid doesn't collapse (and lose its scroll
