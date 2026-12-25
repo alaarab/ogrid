@@ -272,6 +272,7 @@ export function useFormulaEngine<T>(
         getRowCount: () => Math.max(accessor.getRowCount(), full?.getRowCount() ?? 0),
         getColumnCount: () => Math.max(accessor.getColumnCount(), full?.getColumnCount() ?? 0),
         isCellOccupied: full?.isCellOccupied,
+        getFixedArray: full?.getFixedArray,
         isRowHidden: isRowHiddenRef.current,
         isCellMerged: (col, row) => !!(isCellMergedRef.current?.(col, row) || full?.isCellMerged?.(col, row)),
       };

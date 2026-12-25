@@ -31,7 +31,7 @@ type Op =
   | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
   | { t: 'validations'; before: IDataValidationRule<SheetRow>[]; after: IDataValidationRule<SheetRow>[] }
   | ResultChanges
-  | { t: 'structure'; before: DocumentSnapshot; after: DocumentSnapshot };
+  | { t: 'structure'; step: StructureStep };
 
 /** What an edit did to formula results. The grid adds to it as it recalculates. */
 interface ResultChanges {
@@ -44,10 +44,38 @@ interface ResultChanges {
 
 interface HistoryEntry { sheetName: string; op: Op }
 
+/** Rows or columns inserted, or deleted when `count` is negative. */
+interface StructureStep {
+  sheetName: string;
+  axis: StructureAxis;
+  index: number;
+  count: number;
+  /** 1 for the first one done to a workbook, and so on. */
+  number: number;
+  before: DocumentSnapshot;
+  /** The sheets right after it. Later steps of the history refer to their lists. */
+  after: Map<string, SheetEdits>;
+}
+
+/** The document before a structure edit. Most have no workbook: it comes from doing the step before once more. */
 interface DocumentSnapshot {
-  workbook: Workbook;
-  sheets: Map<string, MutableSheetState>;
+  /** The step that made the workbook. None for the one that was opened. */
+  from: StructureStep | undefined;
+  workbook: Workbook | undefined;
+  sheets: Map<string, SheetEdits>;
   extents: Map<string, { rowCount: number; columnCount: number }>;
+}
+
+/** What was edited on a sheet since it was opened. Opening it again and adding this gives the same state. */
+interface SheetEdits {
+  headerPromoted: boolean;
+  /** Lists of the sheet as it was opened. An edit shows in that a list isn't the same one any more. */
+  opened: { merges: IMergedCell[]; dataValidations: IDataValidationRule<SheetRow>[] };
+  whole: Pick<MutableSheetState, 'merges' | 'frozen' | 'freezeEdited' | 'dataValidations' | 'notes' | 'initialNotes' | 'columnWidths' | 'rowHeights' | 'spillRanges'>;
+  /** Only what differs. Undefined for what is gone. */
+  rows: Map<number, SheetRow>;
+  styles: Map<string, XlsxCellStyle | undefined>;
+  results: Map<string, unknown>;
 }
 
 /** One sheet's live grid state. Read-only for consumers; change it through the document. */
@@ -162,13 +190,45 @@ function cellsOf(range: Range | undefined): Array<{ row: number; col: number }> 
   return places;
 }
 
-function setOrDelete(map: Map<string, unknown>, key: string, value: unknown): void {
+function setOrDelete<T>(map: Map<string, T>, key: string, value: T | undefined): void {
   if (value === undefined) map.delete(key);
   else map.set(key, value);
 }
 
-function copyState(state: MutableSheetState): MutableSheetState {
-  return { ...state, rows: state.rows.slice(), styles: new Map(state.styles), formulaResults: new Map(state.formulaResults), lastEdit: undefined };
+/** Cells an array formula of the file can fill. For a larger one the grid shows the first value. */
+const MAX_BLOCK = 100_000;
+/** Steps a user can undo. */
+const HISTORY = 100;
+
+function editsOf(state: MutableSheetState): SheetEdits {
+  const { source, merges, frozen, freezeEdited, dataValidations, notes, initialNotes, columnWidths, rowHeights, spillRanges, formulaResults } = state;
+  const { formatting } = source;
+  const rows = new Map(state.rows.flatMap((row, i) => row === state.initialRows[i] ? [] : [[i, row] as const]));
+  const styles = new Map<string, XlsxCellStyle | undefined>();
+  for (const [key, style] of state.styles) if (formatting.styles.get(key) !== style) styles.set(key, style);
+  for (const key of formatting.styles.keys()) if (!state.styles.has(key)) styles.set(key, undefined);
+  const results = new Map<string, unknown>();
+  // In other rows, a result is either what the file has for the cell, or it is new.
+  for (const row of rows.keys()) for (const { columnId } of state.columns) results.set(cellKey(row, columnId), undefined);
+  for (const [key, result] of formulaResults) {
+    const { row, col } = placeOf(key);
+    if (results.has(key) || !Object.is(result, source.rows[row]?.[indexToColumnLetter(col)])) results.set(key, result);
+  }
+  return {
+    headerPromoted: formatting.headerPromoted, opened: { merges: formatting.merges, dataValidations: source.dataValidations },
+    whole: { merges, frozen, freezeEdited, dataValidations, notes, initialNotes, columnWidths, rowHeights, spillRanges },
+    rows, styles, results,
+  };
+}
+
+/** Bring a sheet that was just opened to where it was. */
+function redoEdits(state: MutableSheetState, { opened, whole, rows, styles, results }: SheetEdits): void {
+  const { source } = state;
+  Object.assign(state, whole, { source: { ...source, dataValidations: opened.dataValidations, formatting: { ...source.formatting, merges: opened.merges } } });
+  if (rows.size) state.rows = state.rows.slice();
+  for (const [index, row] of rows) state.rows[index] = row;
+  for (const [key, style] of styles) setOrDelete(state.styles, key, style);
+  for (const [key, result] of results) setOrDelete(state.formulaResults, key, result);
 }
 
 /** By sheet name, for which case doesn't matter in Excel. */
@@ -192,7 +252,9 @@ export class XlsxWorkbookDocument {
   private accessors: Record<string, IGridDataAccessor> | null = null;
   private readonly localAccessors = new SheetMap<IGridDataAccessor>();
   private extents = new SheetMap<{ rowCount: number; columnCount: number }>();
-  private readonly history = new UndoRedoStack<HistoryEntry>(100);
+  /** The last structure edit in it, unless nothing was inserted or deleted. */
+  private lastStep: StructureStep | undefined;
+  private readonly history = new UndoRedoStack<HistoryEntry>(HISTORY);
   private batchOpen = false;
   private batchToken = 0;
 
@@ -383,13 +445,9 @@ export class XlsxWorkbookDocument {
       case 'merges': state.merges = op[direction]; break;
       case 'notes': state.notes = op[direction]; break;
       case 'validations': state.dataValidations = op[direction]; break;
-      case 'structure': {
-        const { workbook, sheets, extents } = op[direction];
-        this.current = workbook;
-        this.extents = new SheetMap(extents);
-        this.sheets.clear();
-        for (const [name, sheet] of sheets) this.sheets.set(name, copyState(sheet));
-      }
+      case 'structure':
+        if (direction === 'before') this.undoStep(op.step);
+        else this.takeStep(op.step);
     }
   }
 
@@ -613,14 +671,6 @@ export class XlsxWorkbookDocument {
     this.deleteStructure(sheetName, 'col', index, count);
   }
 
-  private snapshot(): DocumentSnapshot {
-    return {
-      workbook: this.current,
-      sheets: new Map([...this.sheets].map(([name, state]) => [name, copyState(state)])),
-      extents: new Map(this.extents),
-    };
-  }
-
   private changeStructure(sheetName: string, axis: StructureAxis, index: number, count: number): void {
     if (!Number.isInteger(index) || index < 0 || !Number.isInteger(count)) throw new RangeError('Structure edits require integer indexes and counts');
     const state = this.state(sheetName);
@@ -634,7 +684,75 @@ export class XlsxWorkbookDocument {
     if (count > 0 && Math.max(length, inFile) + count > (isRow ? MAX_ROW - offset : MAX_COLUMN)) throw new RangeError('Structure edit exceeds Excel worksheet limits');
 
     this.closeBatch();
-    const before = this.snapshot();
+    const step: StructureStep = { sheetName, axis, index, count, number: 0, before: this.snapshot(), after: new Map() };
+    this.takeStep(step);
+    step.after = this.edits();
+    this.history.push([{ sheetName, op: { t: 'structure', step } }]);
+    this.emit();
+  }
+
+  private edits(): Map<string, SheetEdits> {
+    return new Map([...this.sheets].map(([name, state]) => [name, editsOf(state)]));
+  }
+  private snapshot(): DocumentSnapshot {
+    return { from: this.lastStep, workbook: this.current, sheets: this.edits(), extents: new Map(this.extents) };
+  }
+
+  /** Do a structure edit, for the first time or again. */
+  private takeStep(step: StructureStep): void {
+    step.before = this.snapshot();
+    step.number = (this.lastStep?.number ?? 0) + 1;
+    this.perform(step);
+    this.lastStep = step;
+    this.dropWorkbooks();
+  }
+
+  /** Whole workbooks stay at growing distances, so that going back is quick and a long history stays small. */
+  private dropWorkbooks(): void {
+    let age = 0;
+    for (let at = this.lastStep; at?.before.from; at = at.before.from, age++) {
+      if (age < 2 * (at.number & -at.number)) {
+        // Nobody can undo what comes before.
+        if (age >= HISTORY && at.before.workbook) at.before.from = undefined;
+      } else at.before.workbook = undefined;
+    }
+  }
+
+  /** Undo a structure edit. Doing it again starts from the current workbook. */
+  private undoStep({ before }: StructureStep): void {
+    this.goBack(before);
+    before.workbook = undefined;
+    this.dropWorkbooks();
+  }
+  private goBack(before: DocumentSnapshot): void {
+    const { from, sheets, extents } = before;
+    if (before.workbook || !from) {
+      this.current = before.workbook ?? this.workbook;
+      this.sheets.clear();
+    } else {
+      this.goBack(from.before);
+      this.perform(from);
+      before.workbook = this.current;
+    }
+    this.extents = new SheetMap(extents);
+    for (const name of [...this.sheets.keys()]) if (!sheets.has(name)) this.sheets.delete(name);
+    for (const [name, edits] of sheets) {
+      const state = this.sheets.get(name) ?? this.reopen(name, edits.headerPromoted);
+      redoEdits(state, edits);
+      this.sheets.set(name, state);
+    }
+    this.lastStep = from;
+  }
+
+  /** The first row stays the column names, or stays data, whatever it now looks like. */
+  private reopen(name: string, headerPromoted: boolean): MutableSheetState {
+    const sheet = this.current.getWorksheet(name) as Worksheet;
+    return runThrough(this.opening(sheet, sheetToGridData(sheet, { ...this.options, headerRow: headerPromoted ? 'header' : 'none' }, this.extents.get(name))));
+  }
+
+  private perform({ sheetName, axis, index, count, after }: StructureStep): void {
+    const isRow = axis === 'row';
+    const { offset, rows, columns } = this.sheets.get(sheetName) as MutableSheetState;
     this.current = this.toWorkbook();
     const worksheet = this.current.getWorksheet(sheetName) as Worksheet;
     const at = index + 1 + (isRow ? offset : 0);
@@ -642,18 +760,16 @@ export class XlsxWorkbookDocument {
     else if (count < 0) worksheet.deleteRows(at, -count);
     else worksheet.insertRows(at, Array.from({ length: count }, () => []));
     this.extents.set(sheetName, {
-      rowCount: state.rows.length + offset + (isRow ? count : 0),
-      columnCount: state.columns.length + (isRow ? 0 : count),
+      rowCount: rows.length + offset + (isRow ? count : 0),
+      columnCount: columns.length + (isRow ? 0 : count),
     });
     // References to the sheet changed on the others too.
-    for (const { name, source: { formatting } } of [...this.sheets.values()]) {
-      const sheet = this.current.getWorksheet(name) as Worksheet;
-      // The first row stays the column names, or stays data, whatever it now looks like.
-      const mapped = sheetToGridData(sheet, { ...this.options, headerRow: formatting.headerPromoted ? 'header' : 'none' }, this.extents.get(name));
-      this.sheets.set(name, runThrough(this.opening(sheet, mapped)));
+    for (const [key, { name, source: { formatting } }] of [...this.sheets]) {
+      const state = this.reopen(name, formatting.headerPromoted);
+      const edits = after.get(key);
+      if (edits) redoEdits(state, edits);
+      this.sheets.set(key, state);
     }
-    this.history.push([{ sheetName, op: { t: 'structure', before, after: this.snapshot() } }]);
-    this.emit();
   }
 
   /** Replace validation rules; changes are undoable and exported as Excel validations. */
@@ -782,6 +898,20 @@ export class XlsxWorkbookDocument {
         // One that starts in the header row isn't among the grid's own.
         if (!current || !isLoaded(col, row) || current.merges === current.source.formatting.merges || (block && block.top <= offset())) return block !== undefined;
         return current.merges.some((merge) => overlaps(this.mergeBounds(current, merge), { top: row, bottom: row, left: col, right: col }));
+      },
+      getFixedArray: (col, row) => {
+        const formula = stored(col, row);
+        if (!(formula instanceof FormulaValue) || formula.array === undefined || formula.dynamic) return undefined;
+        const [current, columnId] = [state(), indexToColumnLetter(col)];
+        // A formula somebody typed over it is one of today's.
+        if (current && isLoaded(col, row) && current.rows[row]?.[columnId] !== current.initialRows[row]?.[columnId]) return undefined;
+        const [range] = parseRanges(formula.array);
+        if (!range) return undefined;
+        const size = { rows: range.bottom - range.top + 1, cols: range.right - range.left + 1 };
+        if (size.rows * size.cols > MAX_BLOCK) return undefined;
+        // Excel doesn't let people change some cells of the block. Here it gives them up when they do.
+        const isFree = cellsOf(range).slice(1).every((at) => !accessor.isCellOccupied?.(at.col - 1, at.row - 1 - offset()) && !accessor.isCellMerged?.(at.col - 1, at.row - 1 - offset()));
+        return isFree ? size : { rows: 1, cols: 1 };
       },
       getRowCount: () => (this.worksheet(sheetName)?.rowCount ?? 0) - offset(),
       getColumnCount: () => this.worksheet(sheetName)?.columnCount ?? 0,
@@ -926,7 +1056,6 @@ export class XlsxWorkbookDocument {
     const local = this.formulaDataAccessor(state.name);
     const sheetNames = new Set(this.sheetNames.filter((name) => !this.unreadable.has(name)));
     const readHeader = new Set(initialFormulas.filter(({ readsHeader }) => readsHeader).map(({ col, row }) => keyAt(col, row)));
-    const repeated: Cell[] = [];
     for (const [key, result] of state.formulaResults) {
       const { row, col } = placeOf(key);
       const columnId = columns[col]?.columnId ?? '';
@@ -941,22 +1070,12 @@ export class XlsxWorkbookDocument {
         cell.result = formulaResult(result);
         const spill = spillFrom(spillRanges, col, row);
         if (spill) this.writeSpill(state, cell, spill);
-        else if (cell.stored.array !== undefined) {
-          // {=SUM(A1:A9)}, entered for several cells the way it was before arrays spilled, has the same value in each.
-          const others = cell.stored.dynamic ? [] : cellsOf(parseRanges(cell.stored.array)[0]).slice(1);
-          const isKept = others.length > 0 && value === initialRows[row]?.[columnId] && others.every((at) => local.isCellOccupied?.(at.col - 1, at.row - 1 - offset) === false);
-          if (isKept) repeated.push(cell);
-          // Otherwise it stays an array formula, but has no claim on other cells any more.
-          else cell.stored = cell.stored.with({ array: cell.address });
-        }
+        // It stays an array formula, but has no claim on other cells any more.
+        else if (cell.stored.array !== undefined) cell.stored = cell.stored.with({ array: cell.address });
       } else if (changed && isBlank(value) && (local.isCellOccupied?.(col, row) === false)) {
         const cell = sheet.getCell(row + 1 + offset, col + 1);
         if (!cell.isMerged) cell.value = cellInput(result);
       }
-    }
-    for (const { stored } of repeated) {
-      if (!(stored instanceof FormulaValue) || stored.array === undefined) continue;
-      for (const { row, col } of cellsOf(parseRanges(stored.array)[0]).slice(1)) sheet.getCell(row, col).stored = stored.result;
     }
   }
 

@@ -152,7 +152,7 @@ describe('dynamic arrays in real XLSX files', () => {
     const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.addRows([['Count', 'Sequence', 'New'], [3], ['', 2], ['', 3]]);
-    ws.getCell('B2').value = { formula: '_xlfn.SEQUENCE(A2)', shareType: 'array', ref: 'B2:B4', result: 1 };
+    ws.getCell('B2').value = { formula: '_xlfn.SEQUENCE(A2)', shareType: 'array', ref: 'B2:B4', dynamic: true, result: 1 };
     const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)));
     const hook = renderDocument(doc, 'Arrays');
     const refresh = () => hook.rerender({ rows: doc.sheet('Arrays')!.rows, functions: {} });
@@ -353,5 +353,57 @@ describe('dynamic arrays in real XLSX files', () => {
     expect(out.getCell('C2').value).toMatchObject({ formula: '_xlfn.SEQUENCE(2,1,B2)', ref: 'C2:C3', result: 10 });
     expect(out.getCell('C3').value).toBe(11);
     expect(doc.sheetAccessors().Arrays!.getSpillRange!(2, 1)).toEqual({ anchorCol: 2, anchorRow: 1, endCol: 2, endRow: 2 });
+  });
+});
+
+describe('array formulas entered for a block of cells, as before arrays spilled', () => {
+  /** Shows D1:E3 of a sheet with 1, 2, 3 in column A. */
+  async function show(formula: string, ref: string) {
+    const source = new Workbook();
+    const sheet = source.addWorksheet('Data');
+    sheet.addRows([[1, null, null, { formula, shareType: 'array', ref, result: 0 }, ref.includes('E') ? 0 : null, 'end'], [2, null, null, 0, ref.includes('E') ? 0 : null], [3, null, null, ref.endsWith('3') ? 0 : null]]);
+    const doc = new XlsxWorkbookDocument(await rereadFile(await saveXlsx(source)), { headerRow: 'none' });
+    const hook = renderDocument(doc, 'Data');
+    const edit = (rowId: number, columnId: string, value: unknown) => act(() => { doc.setCellValues('Data', [{ rowId, columnId, value }]); hook.rerender({ rows: doc.sheet('Data')!.rows, functions: {} }); });
+    const shown = () => [0, 1, 2].map((row) => [3, 4].map((col) => {
+      const value = hook.result.current.getFormulaValue(col, row) ?? doc.sheet('Data')!.rows[row]?.['ABCDE'[col] as string] ?? '';
+      return typeof value === 'object' && 'type' in value ? value.type : value;
+    }));
+    return { doc, edit, shown, saved: async () => (await rereadFile(await doc.toBlob())).getWorksheet('Data')!, unmount: hook.unmount };
+  }
+
+  test.each([
+    ['one value is in each cell', 'SUM(A1:A3)', 'D1:D3', [[6, ''], [6, ''], [6, '']]],
+    ['one row is in each row', 'TRANSPOSE(A1:A2)', 'D1:E2', [[1, 2], [1, 2], ['', '']]],
+    ['one column is in each column', 'A1:A2*2', 'D1:E2', [[2, 2], [4, 4], ['', '']]],
+    ['cells without a value show an error', 'A1:A2*2', 'D1:D3', [[2, ''], [4, ''], ['#N/A', '']]],
+    ['what does not fit is left out', 'A1:A3*2', 'D1:D2', [[2, ''], [4, ''], ['', '']]],
+    ['a single cell has the first value', 'A1:A3*2', 'D1', [[2, ''], [0, ''], ['', '']]],
+  ])('%s', async (_name, formula, ref, expected) => {
+    const { shown, unmount } = await show(formula, ref);
+    expect(shown()).toEqual(expected);
+    unmount();
+  });
+
+  test('they stay in the file after an edit and after rows are inserted', async () => {
+    const { doc, edit, shown, saved, unmount } = await show('SUM(A1:A3)', 'D1:D3');
+    edit(0, 'A', 5);
+    expect(shown().map(([value]) => value)).toEqual([10, 10, 10]);
+    let sheet = await saved();
+    expect(sheet.getColumn(4).values.slice(1)).toEqual([{ formula: 'SUM(A1:A3)', shareType: 'array', ref: 'D1:D3', result: 10 }, 10, 10]);
+    act(() => doc.insertRows('Data', 0));
+    sheet = await saved();
+    expect(sheet.getCell('D2').value).toMatchObject({ formula: 'SUM(A2:A4)', shareType: 'array', ref: 'D2:D4' });
+    unmount();
+  });
+
+  test('they make way when somebody fills in one of the cells', async () => {
+    const { edit, shown, saved, unmount } = await show('SUM(A1:A3)', 'D1:D3');
+    edit(1, 'D', 'mine');
+    expect(shown().map(([value]) => value)).toEqual([6, 'mine', '']);
+    expect((await saved()).getColumn(4).values.slice(1, 3)).toEqual([expect.objectContaining({ ref: 'D1', result: 6 }), 'mine']);
+    edit(1, 'D', '');
+    expect(shown().map(([value]) => value)).toEqual([6, 6, 6]);
+    unmount();
   });
 });

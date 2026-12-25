@@ -296,6 +296,12 @@ export interface IGridDataAccessor {
   isCellOccupied?(col: number, row: number): boolean;
   /** True for every cell in a merged block, including its master. */
   isCellMerged?(col: number, row: number): boolean;
+  /**
+   * Size of the block of cells an old-style array formula (Ctrl+Shift+Enter in
+   * Excel) was entered for. Its result fills exactly those cells: one value is
+   * repeated, what doesn't fit is left out, and cells without a value show #N/A.
+   */
+  getFixedArray?(col: number, row: number): { rows: number; cols: number } | undefined;
   /** Successful spill at this anchor, in this accessor's sheet coordinates. */
   getSpillRange?(col: number, row: number): ISpillRange | undefined;
   /** Optional: whether a sheet row is hidden. SUBTOTAL 101-111 leave hidden rows out. */

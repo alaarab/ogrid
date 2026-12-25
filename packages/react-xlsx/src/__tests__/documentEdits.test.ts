@@ -210,30 +210,6 @@ describe('formulas the grid cannot work out are left to Excel', () => {
   });
 });
 
-describe('an array formula entered for several cells that has one value', () => {
-  const arrays = () => documentOf([[1, { formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 6 }], [2, 6], [3, 6]], undefined, { headerRow: 'none' });
-  const total = (document: XlsxWorkbookDocument, value: number) =>
-    document.recordFormulaResults('Data', { updatedCells: [{ col: 1, row: 0, oldValue: 6, newValue: value }], spillRanges: [] } as never);
-  const columnB = (document: XlsxWorkbookDocument) => readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getColumn(2).values.slice(1);
-
-  test('has it in each of them', () => {
-    const document = arrays();
-    document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 5 }]);
-    total(document, 10);
-    expect(columnB(document)).toEqual([{ formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 10 }, 10, 10]);
-    document.insertRows('Data', 0, 1);
-    total(document, 10);
-    expect(document.toWorkbook().getWorksheet('Data')?.getCell('B2').value).toMatchObject({ ref: 'B2:B4' });
-  });
-
-  test('makes way when somebody fills in one of them', () => {
-    const document = arrays();
-    document.setCellValues('Data', [{ rowId: 1, columnId: 'B', value: 'mine' }]);
-    total(document, 6);
-    expect(columnB(document)?.slice(0, 2)).toEqual([expect.objectContaining({ ref: 'B1', result: 6 }), 'mine']);
-  });
-});
-
 test('a formula somebody did not finish is saved as text, as Excel cannot open it', () => {
   const document = documentOf([[1, 2]], undefined, { headerRow: 'none' });
   document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: '=SUM(B1' }, { rowId: 0, columnId: 'B', value: '=> see below' }]);

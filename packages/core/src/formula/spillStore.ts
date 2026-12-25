@@ -1,6 +1,17 @@
 import { FormulaError, type CellKey, type ISpillRange, type IGridDataAccessor } from './types';
 import { fromCellKey, toCellKey } from './cellAddressUtils';
 
+/** What each cell of a fixed block gets of a result. */
+function fitToBlock(result: unknown, { rows, cols }: { rows: number; cols: number }): unknown {
+  const array = Array.isArray(result) ? result as unknown[][] : [[result]];
+  const at = (r: number, c: number) => {
+    const row = array.length === 1 ? array[0] : array[r];
+    return row && (row.length === 1 || c < row.length) ? row[row.length === 1 ? 0 : c] : new FormulaError('#N/A');
+  };
+  if (rows === 1 && cols === 1) return at(0, 0) ?? 0;
+  return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => at(r, c)));
+}
+
 /** Array ownership is separate from source data and from formula storage. */
 export class SpillStore {
   readonly ranges = new Map<CellKey, ISpillRange>();
@@ -53,9 +64,11 @@ export class SpillStore {
   }
 
   put(key: CellKey, result: unknown, accessor: IGridDataAccessor, hasFormula: (key: CellKey) => boolean): unknown {
-    if (!Array.isArray(result)) return result;
     const { col, row } = fromCellKey(key);
-    const array = result as unknown[][];
+    const block = accessor.getFixedArray?.(col, row);
+    const fitted = block ? fitToBlock(result, block) : result;
+    if (!Array.isArray(fitted)) return fitted;
+    const array = fitted as unknown[][];
     const width = array[0]?.length ?? 0;
     if (!array.length || !width) return new FormulaError('#CALC!', 'Empty array');
     if (array.some(r => !Array.isArray(r) || r.length !== width)) return new FormulaError('#VALUE!', 'Array must be rectangular');
