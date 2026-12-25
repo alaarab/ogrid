@@ -7,7 +7,7 @@ import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type 
 import { placeKey, translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
 import { runInTurns, runThrough, type Steps } from './steps';
-import { applyMove, checkRoom, type Move } from './structure';
+import { applyMove, hasRoom, type Move } from './structure';
 import { Table, type TableDefinition } from './tables';
 import { toFileFormula } from '../formulaReferences';
 import type { WorksheetChart } from './drawing';
@@ -300,10 +300,12 @@ export class Worksheet {
     });
   }
 
+  /** @internal */
+  hasRoom(axis: 'row' | 'col', count: number): boolean { return hasRoom(this.content, axis, count); }
   private shift(axis: 'row' | 'col', at: number, count: number): void {
     if (!count) return;
     if (!Number.isInteger(at) || !Number.isInteger(count) || at < 1) throw new RangeError(`Invalid position: ${at}`);
-    if (count > 0) checkRoom(this.content, axis, count);
+    if (count > 0 && !this.hasRoom(axis, count)) throw new RangeError(`Inserting ${count} would push cells off the sheet`);
     this.workbook.move({ kind: 'shift', sheetId: this.id, sheet: this.title, axis, at, count });
   }
   /**

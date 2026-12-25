@@ -306,3 +306,46 @@ test('sparklines, slicers and macros stay, and sparklines follow their cells', (
   expect(parts['xl/vbaProject.bin']).toBe('macros');
   expect(parts['[Content_Types].xml']).toContain('macroEnabled');
 });
+
+describe('the end of a sheet', () => {
+  const EMPTY = '<row r="1048575" customFormat="false" ht="12.8" customHeight="false"/><row r="1048576" customFormat="false" ht="12.8" customHeight="false"></row>';
+
+  test('empty rows that LibreOffice writes there count for nothing', () => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('S').addRows([[1], [2]]);
+    const read = readXlsx(patch(writeXlsx(workbook), { 'xl/worksheets/sheet1.xml': (xml) => xml.replace('</sheetData>', `<row r="5" ht="30" customHeight="1"/>${EMPTY}</sheetData>`) }));
+    const sheet = read.worksheets[0] as Worksheet;
+    expect(sheet.rowCount).toBe(5);
+    sheet.insertRow(1, ['new']);
+    sheet.addRow(['last']);
+    expect([sheet.getCell('A3').value, sheet.getRow(6).height, sheet.getCell('A7').value]).toEqual([2, 30, 'last']);
+  });
+
+  test('values stay on the sheet, and empty cells with a look can go', () => {
+    const sheet = new Workbook().addWorksheet('S');
+    sheet.getCell('A1').value = 1;
+    sheet.getCell('B1048576').font = { bold: true };
+    sheet.getCell('XFD1').font = { bold: true };
+    sheet.insertRows(1, [[], []]);
+    sheet.insertColumns(1, 1);
+    expect([sheet.rowCount, sheet.columnCount, sheet.getCell('B3').value]).toEqual([3, 2, 1]);
+    sheet.getCell('A1048575').value = 'x';
+    expect(() => sheet.insertRows(1, [[], []])).toThrow('push cells off the sheet');
+    sheet.insertRow(1, []);
+    expect(sheet.getCell('A1048576').value).toBe('x');
+    sheet.getCell('XFD2').value = { formula: 'A1' };
+    expect(() => sheet.insertColumns(2, 1)).toThrow('push cells off the sheet');
+  });
+});
+
+test('a macro sheet of Excel 5, which has no part of its own, stays', () => {
+  const workbook = new Workbook();
+  workbook.addWorksheet('Data').addRow([1]);
+  const read = readXlsx(patch(writeXlsx(workbook), { 'xl/workbook.xml': (xml) => xml.replace('</sheets>', '<sheet name="Module" sheetId="2" r:id=""/></sheets>') }));
+  expect(read.worksheets.map(({ name }) => name)).toEqual(['Data']);
+  (read.worksheets[0] as Worksheet).getCell('A1').value = 2;
+  read.addWorksheet('Module 2');
+  const saved = partsOf(read)['xl/workbook.xml'];
+  expect(saved).toContain('<sheet name="Module" sheetId="2" r:id=""/>');
+  expect(readXlsx(writeXlsx(read)).worksheets.map(({ name }) => name)).toEqual(['Data', 'Module 2']);
+});

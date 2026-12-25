@@ -3,7 +3,7 @@
 // sheets nobody opened, and parts of the file such as charts, follow when
 // they are read or saved.
 
-import { encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, parseRange, parseRanges, type Range } from './address';
+import { encodeRange, MAX_COLUMN, MAX_ROW, parseRange, parseRanges, type Range } from './address';
 import { FormulaValue, type Cell, type SharedFormula, type Stored } from './cells';
 import { shiftDrawing } from './drawing';
 import { followCells, mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type CellPlaces, type ReferenceEnd } from './references';
@@ -167,8 +167,9 @@ function moveCells(content: SheetContent, { axis, at, count }: ShiftMove): void 
   if (axis === 'row') {
     rows.replace(rows.list().filter((row) => {
       const next = moveIndex(row.index, at, count);
-      if (next !== undefined) row.index = next;
-      return next !== undefined;
+      if (next === undefined || next > MAX_ROW) return false;
+      row.index = next;
+      return true;
     }));
   } else {
     content.width = 0;
@@ -180,6 +181,7 @@ function moveCells(content: SheetContent, { axis, at, count }: ShiftMove): void 
           const cell: { col: number } | undefined = cells[i];
           if (cell) cell.col = i + 1;
         }
+        if (cells.length > MAX_COLUMN) cells.length = MAX_COLUMN;
         // Holes at the end would count as cells.
         while (cells.length && !cells[cells.length - 1]) cells.pop();
       }
@@ -337,8 +339,11 @@ export function applyMove(content: SheetContent, move: Move): void {
   if (move.kind === 'shift' && move.sheetId === id) moveSheet(content, move);
 }
 
-/** Refuse an insertion that would push cells off the end of the sheet. */
-export function checkRoom(content: SheetContent, axis: Axis, count: number): void {
-  const [last, max] = axis === 'row' ? [content.rows.last, MAX_ROW] : [content.width, MAX_COLUMN];
-  if (last + count > max) throw new RangeError(`Inserting ${count} would push ${encodeAddress(axis === 'row' ? last : 1, axis === 'row' ? 1 : last)} off the sheet`);
+const hasValue = (cell: Cell | undefined) => cell !== undefined && cell.stored !== null;
+
+/** Whether rows or columns can go in without pushing a value off the end of the sheet. Empty cells there can go, whatever they look like. */
+export function hasRoom({ rows, width }: SheetContent, axis: Axis, count: number): boolean {
+  const last = (axis === 'row' ? MAX_ROW : MAX_COLUMN) - count;
+  if (axis === 'row') return rows.last <= last || ![...rows.within(last + 1, MAX_ROW)].some((row) => row.cells.some(hasValue));
+  return width <= last || !rows.list().some(({ cells }) => cells.length > last && cells.slice(Math.max(0, last)).some(hasValue));
 }

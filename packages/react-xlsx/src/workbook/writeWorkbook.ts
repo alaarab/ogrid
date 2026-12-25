@@ -160,7 +160,7 @@ export class WorkbookOutput {
   add(tab: Worksheet | OtherSheet): void {
     const opened = tab instanceof Worksheet ? tab.opened : undefined;
     if (opened) writeSheet(opened, this.partOf(opened.worksheet), this.survey(opened, opened.rows.list()), this.context);
-    else this.builder.keep(tab.part as string);
+    else if (tab.part) this.builder.keep(tab.part);
   }
 
   *finish(zip: ZipWriter): Steps {
@@ -276,8 +276,8 @@ function workbookXml(workbook: Workbook, file: WorkbookFile | undefined, rels: R
   const relPrefix = Object.keys(node.attrs).find((key) => key.startsWith('xmlns:') && node.attrs[key]?.endsWith('/officeDocument/relationships') || node.attrs[key] === OFFICE_RELS)?.slice(6) ?? 'r';
   out.set('sheets', tag('sheets', {}, tabs.map((tab) => {
     const part = tab instanceof Worksheet ? partOf(tab) : tab.part;
-    const id = rels.items.find((rel) => rel.target === part && !rel.external)?.id ?? rels.add('worksheet', part);
-    return tag('sheet', { name: tab.name, sheetId: tab.id, state: tab.state === 'visible' ? undefined : tab.state, [`${relPrefix}:id`]: id });
+    const id = part && (rels.items.find((rel) => rel.target === part && !rel.external)?.id ?? rels.add('worksheet', part));
+    return tag('sheet', { name: tab.name, sheetId: tab.id, state: tab.state === 'visible' ? undefined : tab.state, [`${relPrefix}:id`]: id ?? '' });
   }).join('')));
 
   const defined = [...workbook.definedNames.entries, ...workbook.worksheets.flatMap(builtInNames)]

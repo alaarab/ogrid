@@ -341,6 +341,10 @@ export class Row {
     this.eachCell(() => { count++; });
     return count;
   }
+  /** @internal It has no cells and nobody gave it a look. */
+  get isBlank(): boolean {
+    return !this.cells.length && !this.styleId && !this.customHeight && !this.hidden && !this.outlineLevel && !this.collapsed && !this.attrs;
+  }
   get hasValues(): boolean { return this.cells.some((cell) => cell && cell.type !== ValueType.Null); }
 
   eachCell(callback: (cell: Cell, column: number) => void): void;

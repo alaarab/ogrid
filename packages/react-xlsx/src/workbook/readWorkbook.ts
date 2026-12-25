@@ -181,6 +181,8 @@ export function workbookFrom(pkg: SourcePackage): Workbook {
     const taken = Number(attrs.sheetId);
     const id = Number.isInteger(taken) && taken > 0 && !ids.includes(taken) ? taken : Math.max(0, ...ids) + 1;
     ids.push(id);
+    // Macro sheets of Excel 5 have no data of their own here.
+    if (relIdOf({ attrs, ...node }) === '') { workbook.attach(id, attrs.name ?? '', undefined, attrs.state as WorksheetState | undefined, false); continue; }
     if (!rel || !sheetPart) throw new Error(`The file has no data for worksheet ${attrs.name}`);
     workbook.attach(id, attrs.name ?? '', sheetPart, attrs.state as WorksheetState | undefined, rel.type.endsWith('/worksheet'));
   }

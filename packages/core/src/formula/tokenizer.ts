@@ -4,8 +4,10 @@ import { MAX_FORMULA_LENGTH } from './limits';
 import { columnLetterToIndex } from '../utils/cellReference';
 import { parseWholeRef } from './wholeReferences';
 
-const WHOLE_REF_PATTERN = /^(?:\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\w$.:!(])/;
-const CELL_REF_PATTERN = /^\$?[A-Za-z]{1,3}\$?\d+$/;
+const WHOLE_REF_PATTERN = /(?:\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\w$.:!(])/y;
+const CELL_REF_PATTERN = /^\$?([A-Za-z]{1,3})\$?(\d+)$/;
+/** The same characters as `isNameChar`, for as long as they are plain ones. */
+const PLAIN_NAME_PATTERN = /[\w.$\\?]+/y;
 /** `[Amount]`, `[@[Unit Price]]`, `[[#Totals],[Net]:[Gross]]`. In a column's name, ' stands before a character that would mean something else. */
 const TABLE_PART_PATTERN = /\[(?:'.|[^[\]']|\[(?:'.|[^[\]'])*\])*\]/sy;
 /** `Jan:Dec!`, all sheets from one to the other, but not the end of `A1:Data!B2`. */
@@ -66,6 +68,7 @@ const DELIMITERS: Record<string, TokenType> = {
 export function tokenize(input: string): Token[] {
   if (input.length > MAX_FORMULA_LENGTH) throw new FormulaError('#VALUE!', 'Formula too long');
   const tokens: Token[] = [];
+  const canHaveSpan = /:[^:]*!/.test(input);
   let pos = 0;
 
   while (pos < input.length) {
@@ -91,7 +94,7 @@ export function tokenize(input: string): Token[] {
 
     // Whole columns and rows  -  A:C, $2:$5. Not the end of a range, such as in A1:B:C.
     if ((ch === '$' || isDigit(ch) || isLetter(ch)) && tokens[tokens.length - 1]?.type !== 'COLON') {
-      const whole = WHOLE_REF_PATTERN.exec(input.slice(pos, pos + 20))?.[0];
+      const whole = matchAt(WHOLE_REF_PATTERN, input, pos);
       if (whole && parseWholeRef(whole)) {
         tokens.push({ type: 'WHOLE_REF', value: whole, position: pos });
         pos += whole.length;
@@ -228,12 +231,13 @@ export function tokenize(input: string): Token[] {
     // 7. Cell references / identifiers  -  start with $ or letter
     if (ch === '$' || startsName(ch)) {
       const start = pos;
-      const sheets = matchAt(SHEET_SPAN_PATTERN, input, pos);
+      const sheets = canHaveSpan ? matchAt(SHEET_SPAN_PATTERN, input, pos) : undefined;
       if (sheets) {
         pos += sheets.length + 1;
         tokens.push({ type: 'SHEET_REF', value: sheets, position: start });
         continue;
       }
+      pos += matchAt(PLAIN_NAME_PATTERN, input, pos)?.length ?? 0;
       while (isNameChar(input[pos])) pos++;
       const word = input.slice(start, pos);
       const part = input[pos] === '[' ? matchAt(TABLE_PART_PATTERN, input, pos) : undefined;
@@ -252,7 +256,7 @@ export function tokenize(input: string): Token[] {
 
       // Whitespace between a function name and '(' does not make it an address.
       let next = pos;
-      while (input[next] !== undefined && /\s/.test(input[next] as string)) next++;
+      while (input[next] !== undefined && input[next] !== '(' && /\s/.test(input[next] as string)) next++;
       if (input[next] === '(') {
         tokens.push({ type: 'FUNCTION', value: word, position: start });
         continue;
@@ -266,7 +270,8 @@ export function tokenize(input: string): Token[] {
       }
 
       // If matches cell ref pattern  to  CELL_REF token
-      if (CELL_REF_PATTERN.test(word) && columnLetterToIndex(word.replace(/[$0-9]/g, '')) < 16384 && Number(word.replace(/[^0-9]/g, '')) >= 1 && Number(word.replace(/[^0-9]/g, '')) <= 1048576) {
+      const cell = CELL_REF_PATTERN.exec(word);
+      if (cell && columnLetterToIndex(cell[1] as string) < 16384 && Number(cell[2]) >= 1 && Number(cell[2]) <= 1048576) {
         tokens.push({ type: 'CELL_REF', value: word, position: start });
         continue;
       }

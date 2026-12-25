@@ -23,7 +23,7 @@ export interface WorkbookSource {
 }
 
 /** A tab that isn't a worksheet, such as a chart that fills a sheet. It is carried along. */
-export interface OtherSheet { id: number; name: string; state: WorksheetState; part: string }
+export interface OtherSheet { id: number; name: string; state: WorksheetState; part: string | undefined }
 
 /** A picture, and where the source file has it. */
 export type StoredImage = WorkbookImage & { part?: string };
@@ -157,7 +157,7 @@ export class Workbook implements DocumentProperties {
   }
 
   /** @internal Add a tab of a file. */
-  attach(id: number, name: string, part: string, state: WorksheetState = 'visible', isWorksheet = true): void {
+  attach(id: number, name: string, part: string | undefined, state: WorksheetState = 'visible', isWorksheet = true): void {
     if (isWorksheet) this.tabs.push(Object.assign(new Worksheet(this, id, name, part), { state }));
     else this.tabs.push({ id, name, state, part });
   }

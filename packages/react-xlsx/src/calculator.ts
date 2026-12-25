@@ -272,7 +272,8 @@ export class Calculator {
       const stored = cell.stored as FormulaValue;
       const [col, row] = [cell.col - 1, cell.row - 1];
       if (state?.isChanged(row - state.offset, col)) continue;
-      const formula = formulas.read(stored, cell.row, cell.col);
+      // The grid has worked out the text already.
+      const formula = state?.formulaAt(row - state.offset, state.columns[col]?.columnId ?? '') ?? formulas.read(stored, cell.row, cell.col);
       const result = stored.result === null ? undefined : storedResult(worksheet, stored);
       known.push({ sheet, col, row, formula, result, isStale });
     }

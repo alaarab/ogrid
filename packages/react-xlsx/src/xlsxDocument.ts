@@ -593,8 +593,7 @@ export class XlsxWorkbookDocument {
     const length = isRow ? state.rows.length : state.columns.length;
     if (index > length || (count < 0 && index - count > length)) throw new RangeError('Structure edit is outside the loaded sheet');
     const source = this.current.getWorksheet(sheetName) as Worksheet;
-    const inFile = isRow ? source.rowCount - offset : source.columnCount;
-    if (count > 0 && Math.max(length, inFile) + count > (isRow ? MAX_ROW - offset : MAX_COLUMN)) throw new RangeError('Structure edit exceeds Excel worksheet limits');
+    if (count > 0 && (length + count > (isRow ? MAX_ROW - offset : MAX_COLUMN) || !source.hasRoom(axis, count))) throw new RangeError('Structure edit exceeds Excel worksheet limits');
 
     this.closeBatch();
     this.changeWorkbook(sheetName, { kind: 'shift', axis, index, count });
