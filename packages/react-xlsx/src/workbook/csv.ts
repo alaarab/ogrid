@@ -5,6 +5,7 @@ import { displayText } from './cells';
 import { isFormula } from './formulaSyntax';
 import { runThrough, type Steps } from './steps';
 import { ERROR_CODES, type CellErrorValue, type CellInput, type CellValue } from './types';
+import { readTypedText, type DateOrder } from './typedText';
 import { Workbook } from './workbook';
 import type { Worksheet } from './worksheet';
 
@@ -22,10 +23,8 @@ export function parseCsv(text: string, options?: ParseCsvOptions): string[][] {
 
 function* csvRows(text: string, { delimiter, quote = '"' }: ParseCsvOptions = {}): Iterable<string[]> {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  // Excel's own way to name the delimiter: a first line that says "sep=;".
-  const named = /^sep=(.)\r?\n/i.exec(text.slice(pos, pos + 8));
-  if (named) pos += named[0].length;
-  const split = delimiter ?? named?.[1] ?? detectDelimiter(text.slice(pos, pos + 65536), quote);
+  pos += NAMED_DELIMITER.exec(text.slice(pos, pos + 8))?.[0].length ?? 0;
+  const split = delimiter ?? delimiterOf(text, quote);
   if (!split || split === quote) throw new Error('A CSV delimiter must be a character other than the quote');
 
   let row: string[] = [];
@@ -65,6 +64,11 @@ function* csvRows(text: string, { delimiter, quote = '"' }: ParseCsvOptions = {}
   }
 }
 
+/** Excel's own way to name the delimiter: a first line that says "sep=;". */
+const NAMED_DELIMITER = /^sep=(.)\r?\n/i;
+
+const delimiterOf = (text: string, quote = '"') => NAMED_DELIMITER.exec(text.slice(0, 9).replace(/^\ufeff/, ''))?.[1] ?? detectDelimiter(text.slice(0, 65536).replace(/^\ufeff/, ''), quote);
+
 /** The candidate that splits the first lines most evenly. */
 function detectDelimiter(sample: string, quote: string): string {
   const lines = (quote ? sample.split(quote).filter((_, i) => i % 2 === 0).join('') : sample).split(/\r\n?|\n/).filter(Boolean).slice(0, 20);
@@ -86,8 +90,8 @@ export interface ReadCsvOptions extends ParseCsvOptions {
   sheetName?: string;
   /** Add the sheet to this workbook instead of a new one. */
   workbook?: Workbook;
-  /** How to read dates such as 3/4/2024. Without it only dates like 2024-03-04 are dates and the rest stays text. */
-  dateOrder?: 'mdy' | 'dmy';
+  /** How to read dates such as 3/4/2024. Without it they stay text, unlike 2024-03-04 and 4-Mar-2024. */
+  dateOrder?: DateOrder;
   /** Turn a field into a value yourself. `column` and `row` start at 0. */
   map?: (text: string, column: number, row: number) => CellInput;
   /** Leave out what is beyond these. The sheet's `fullSize` then says how large the file is. */
@@ -105,9 +109,10 @@ export function readCsv(data: string | ArrayBuffer | Uint8Array, options?: ReadC
 export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: ReadCsvOptions = {}): Steps<Workbook> {
   const { workbook = new Workbook(), sheetName, dateOrder, map, maxRows = Number.POSITIVE_INFINITY, maxColumns = Number.POSITIVE_INFINITY, maxCells = Number.POSITIVE_INFINITY, ...format } = options;
   const sheet = workbook.addWorksheet(sheetName);
-  const convert = map ?? ((text: string) => csvValue(text, dateOrder));
+  const text = typeof data === 'string' ? data : decodeCsv(data);
+  const delimiter = format.delimiter ?? delimiterOf(text, format.quote);
   let [rowCount, columnCount, cells, cut] = [0, 0, 0, false];
-  for (const fields of csvRows(typeof data === 'string' ? data : decodeCsv(data), format)) {
+  for (const fields of csvRows(text, { ...format, delimiter })) {
     const row = rowCount++;
     if (row % 256 === 0) yield;
     if (fields.length > columnCount) columnCount = fields.length;
@@ -115,8 +120,12 @@ export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: Re
     if (wanted < fields.length) cut = true;
     cells += wanted;
     for (let column = 0; column < wanted; column++) {
-      const value = convert(fields[column] as string, column, row);
-      if (value !== null && value !== undefined && value !== '') sheet.getCell(row + 1, column + 1).value = value;
+      const field = fields[column] as string;
+      const { value, numFmt }: { value: CellInput | undefined; numFmt?: string } = map ? { value: map(field, column, row) } : csvValue(field, dateOrder, delimiter !== ';');
+      if (value === null || value === undefined || value === '') continue;
+      const cell = sheet.getCell(row + 1, column + 1);
+      cell.value = value;
+      if (numFmt) cell.numFmt = numFmt;
     }
   }
   if (cut) sheet.fullSize = { rowCount, columnCount };
@@ -136,11 +145,12 @@ function decodeCsv(data: ArrayBuffer | Uint8Array): string {
 }
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d{1,3})?$/i;
-const DATE = /^(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3})\d*)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
+/** A moment, with or without a time zone. */
+const TIMESTAMP = /^(\d{4}-\d\d?-\d\d?)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3})\d*)?)?(Z|[+-]\d\d:?\d\d)?$/;
 const FIRST_DATE = Date.UTC(1900, 0, 1);
-const LOCAL_DATE = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4})$/;
 
-function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
+/** `commas` says whether 1,234 is a number here, or 1.234 written in German. */
+function csvValue(text: string, order: DateOrder | undefined, commas: boolean): { value: CellInput; numFmt?: string } {
   const trimmed = text.trim();
   if (NUMBER.test(trimmed)) {
     // Codes such as 00123 and numbers with more digits than Excel has would not survive as numbers.
@@ -148,28 +158,27 @@ function csvValue(text: string, order: ReadCsvOptions['dateOrder']): CellInput {
     const number = Number(trimmed);
     // 12e456 is more likely a code than a number, and too large or too small for one.
     const isOutOfReach = !Number.isFinite(number) || (number === 0 && digits !== '');
-    return /^[+-]?0\d/.test(trimmed) || digits.length > 15 || isOutOfReach ? text : number;
+    return { value: /^[+-]?0\d/.test(trimmed) || digits.length > 15 || isOutOfReach ? text : number };
   }
-  if (trimmed.startsWith('=') && isFormula(trimmed.slice(1))) return { formula: trimmed.slice(1) };
-  if (/^(?:true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === 'true';
-  if (ERROR_CODES.has(trimmed)) return { error: trimmed as CellErrorValue['error'] };
-  return dateOf(trimmed, order) ?? text;
+  if (trimmed.startsWith('=') && isFormula(trimmed.slice(1))) return { value: { formula: trimmed.slice(1) } };
+  if (ERROR_CODES.has(trimmed)) return { value: { error: trimmed as CellErrorValue['error'] } };
+  if (TIMESTAMP.test(trimmed)) return { value: momentOf(trimmed) ?? text };
+  if (trimmed.startsWith("'") || (!commas && trimmed.includes(','))) return { value: text };
+  const typed = readTypedText(text, order);
+  // MAR-10 is as likely a name. A plain date gets the format that dates have anyway.
+  if (typed.numFmt === 'mmm-yy') return { value: text };
+  return typed.numFmt === 'yyyy-mm-dd' || typed.numFmt === 'mm-dd-yy' ? { value: typed.value } : typed;
 }
 
-function dateOf(text: string, order: ReadCsvOptions['dateOrder']): Date | undefined {
-  const local = order && LOCAL_DATE.exec(text);
-  const match = local ? undefined : DATE.exec(text);
-  if (!local && !match) return undefined;
-  const number = (index: number) => Number(match?.[index] ?? 0);
-  const [year, month, day] = local ? [Number(local[3]), Number(local[order === 'mdy' ? 1 : 2]), Number(local[order === 'mdy' ? 2 : 1])] : [number(1), number(2), number(3)];
-  const midnight = new Date(Date.UTC(year, month - 1, day));
-  // The 31st of June is text.
-  if (midnight.getUTCMonth() !== month - 1 || midnight.getUTCDate() !== day || number(4) > 23 || number(5) > 59 || number(6) > 59) return undefined;
-  const zone = /^([+-])(\d\d):?(\d\d)$/.exec(match?.[8] ?? '');
+function momentOf(text: string): Date | undefined {
+  const [, day = '', hour, minute, second = 0, part = '', zoneText = ''] = TIMESTAMP.exec(text) ?? [];
+  const { value: date } = readTypedText(day);
+  if (!(date instanceof Date) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) return undefined;
+  const zone = /^([+-])(\d\d):?(\d\d)$/.exec(zoneText);
   const offset = zone ? (zone[1] === '-' ? 1 : -1) * (Number(zone[2]) * 60 + Number(zone[3])) : 0;
-  const time = midnight.getTime() + ((number(4) * 60 + number(5) + offset) * 60 + number(6)) * 1000 + Number((match?.[7] ?? '').padEnd(3, '0'));
-  // Excel has no earlier dates. (`Date.UTC` takes the year 1 for 1901.)
-  return year < 1900 || time < FIRST_DATE ? undefined : new Date(time);
+  const time = date.getTime() + ((Number(hour) * 60 + Number(minute) + offset) * 60 + Number(second)) * 1000 + Number(part.padEnd(3, '0'));
+  // Excel has no earlier dates.
+  return time < FIRST_DATE ? undefined : new Date(time);
 }
 
 export interface WriteCsvOptions {

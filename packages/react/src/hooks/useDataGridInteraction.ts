@@ -6,11 +6,11 @@ import type { ScrollToRowIndex } from '../utils/scrollCellIntoView';
 import { formatCellReference, getCellValue, expandRangeToMerges, isCoveredCell } from '../utils';
 import type { IMergeLayout } from '../utils';
 import type { ISelectionRange } from '../types';
-import { applyPastedValues, captureCutSource, moveCellRange, normalizeSelectionRange, parseTsvClipboard, resolveCutMoves } from '@alaarab/ogrid-core';
+import { applyPastedValues, areFillCompatible, captureCutSource, isColumnEditable, moveCellRange, normalizeSelectionRange, parseTsvClipboard, resolveCutMoves } from '@alaarab/ogrid-core';
 import type { IMovedCell } from '@alaarab/ogrid-core';
 import { moveFormulaReferences } from '@alaarab/ogrid-core/formula';
 import { useCellSelection } from './useCellSelection';
-import { useClipboard } from './useClipboard';
+import { useClipboard, type ICopiedPlace } from './useClipboard';
 import { useKeyboardNavigation } from './useKeyboardNavigation';
 import { useFillHandleInternal } from './useFillHandleInternal';
 import { useUndoRedo } from './useUndoRedo';
@@ -100,6 +100,8 @@ export interface UseDataGridInteractionParams<T> {
   getSheetItem?: IOGridDataGridProps<T>['getSheetItem'];
   formulaNames?: IOGridDataGridProps<T>['formulaNames'];
   onCellsMoved?: IOGridDataGridProps<T>['onCellsMoved'];
+  onCellsCopied?: IOGridDataGridProps<T>['onCellsCopied'];
+  copyOwner?: IOGridDataGridProps<T>['copyOwner'];
   /** Called when a cell is clicked during formula editing to insert a cell reference. */
   onFormulaInsertReference?: (reference: string) => boolean;
   /** Formula engine column of a column id (flat index), or -1. Defaults to the flat column lookup. */
@@ -429,14 +431,15 @@ export function useDataGridInteraction<T>(
 
   // References in formulas follow the cells they name when those move.
   const moveStateRef = useLatestRef({ onCellsMoved: params.onCellsMoved, getAllFormulas: params.getAllFormulas, formulaNames, sheetName: params.sheetName });
+  /** A cell on screen by its place in the sheet. */
+  const placeInSheet = useCallback((row: number, column: number) => {
+    const id = visibleColsRef.current[column]?.columnId;
+    return { col: id === undefined ? -1 : formulaColRef.current?.(id) ?? column, row: formulaRowRef.current?.(row) ?? row };
+  }, [visibleColsRef, formulaColRef, formulaRowRef]);
   const onCellsMoved = useCallback((moved: IMovedCell[]) => {
     const { onCellsMoved: report, getAllFormulas, formulaNames: names, sheetName } = moveStateRef.current;
-    const place = (row: number, column: number) => {
-      const id = visibleColsRef.current[column]?.columnId;
-      return { col: id === undefined ? -1 : formulaColRef.current?.(id) ?? column, row: formulaRowRef.current?.(row) ?? row };
-    };
     const cells = moved
-      .map(({ fromRow, fromCol, toRow, toCol }) => ({ from: place(fromRow, fromCol), to: place(toRow, toCol) }))
+      .map(({ fromRow, fromCol, toRow, toCol }) => ({ from: placeInSheet(fromRow, fromCol), to: placeInSheet(toRow, toCol) }))
       .filter(({ from, to }) => Math.min(from.col, from.row, to.col, to.row) >= 0 && (from.col !== to.col || from.row !== to.row));
     if (cells.length === 0) return;
     if (report) { report({ cells }); return; }
@@ -447,7 +450,29 @@ export function useDataGridInteraction<T>(
       const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names });
       if (next !== formula) rawFormulaRef.current?.(col, row, next, displayRows.get(row) ?? -1);
     }
-  }, [moveStateRef, visibleColsRef, formulaColRef, formulaRowRef, itemsRef, rawFormulaRef]);
+  }, [moveStateRef, placeInSheet, formulaRowRef, itemsRef, rawFormulaRef]);
+
+  const onCellsCopiedRef = useLatestRef(params.onCellsCopied);
+  const onCellsCopied = useCallback((copied: ICopiedPlace[], sheet?: string) => {
+    const cells = copied.map(({ from, toRow, toCol }) => ({ from, to: placeInSheet(toRow, toCol) })).filter(({ from, to }) => Math.min(from.col, from.row, to.col, to.row) >= 0);
+    if (cells.length) onCellsCopiedRef.current?.({ cells, ...(sheet === undefined ? {} : { sheet }) });
+  }, [onCellsCopiedRef, placeInSheet]);
+  const onFilled = useCallback((range: ISelectionRange, source: ISelectionRange) => {
+    if (!onCellsCopiedRef.current) return;
+    const copied: ICopiedPlace[] = [];
+    const [height, width] = [source.endRow - source.startRow + 1, source.endCol - source.startCol + 1];
+    const tiled = (index: number, start: number, size: number) => start + ((index - start) % size + size) % size;
+    for (let toRow = range.startRow; toRow <= range.endRow; toRow++) {
+      const item = itemsRef.current[toRow];
+      for (let toCol = range.startCol; toCol <= range.endCol; toCol++) {
+        const [row, col] = [tiled(toRow, source.startRow, height), tiled(toCol, source.startCol, width)];
+        const [from, to] = [visibleColsRef.current[col], visibleColsRef.current[toCol]];
+        if ((row === toRow && col === toCol) || item === undefined || !from || !to || isCoveredMergeCell?.(toRow, toCol) || !areFillCompatible(from, to) || !isColumnEditable<T>(to, item)) continue;
+        copied.push({ from: placeInSheet(row, col), toRow, toCol });
+      }
+    }
+    afterBatch(() => onCellsCopied(copied));
+  }, [onCellsCopiedRef, itemsRef, visibleColsRef, isCoveredMergeCell, placeInSheet, afterBatch, onCellsCopied]);
 
   const formulaRowForClipboard = useCallback((row: number) => formulaRowRef.current?.(row) ?? row, [formulaRowRef]);
   const {
@@ -460,6 +485,9 @@ export function useDataGridInteraction<T>(
     afterBatch,
     onCutClear: event => rawValueRef.current?.(event),
     onCellsMoved,
+    onCellsCopied: params.onCellsCopied && onCellsCopied,
+    copyOwner: params.copyOwner,
+    sheetName: params.sheetName,
     previewCutClears: read => validationBatchRef.current?.previewClears(read),
     visibleCols,
     colOffset,
@@ -556,15 +584,19 @@ export function useDataGridInteraction<T>(
           formulaSource: moveFormulaSource,
           isCoveredCell: isCoveredMergeCell,
         });
-        if (!copy) afterBatch(() => onCellsMoved(resolveCutMoves({
-          cut: captureCutSource(source, items, visibleCols, getRowId, ''), text: '',
-          pasteEvents: events.filter((event) => !isClear(event)), pastedFormulaCells: movedFormulas,
-          anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId,
-        })));
+        afterBatch(() => {
+          const cells = resolveCutMoves({
+            cut: captureCutSource(source, items, visibleCols, getRowId, ''), text: '',
+            pasteEvents: events.filter((event) => !isClear(event)), pastedFormulaCells: movedFormulas,
+            anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId,
+          });
+          if (copy) onCellsCopied(cells.map(({ fromRow, fromCol, toRow, toCol }) => ({ from: placeInSheet(fromRow, fromCol), toRow, toCol })));
+          else onCellsMoved(cells);
+        });
         return events;
       }, true, isClear);
     },
-    [selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits, afterBatch, onCellsMoved, getRowId],
+    [selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits, afterBatch, onCellsMoved, onCellsCopied, placeInSheet, getRowId],
   );
 
   const dropTextAt = useCallback(
@@ -644,6 +676,7 @@ export function useDataGridInteraction<T>(
     beginBatch,
     endBatch,
     formulaOptions: fillFormulaOptions,
+    onFilled,
     isCoveredCell: isCoveredMergeCell,
   });
 

@@ -6,7 +6,7 @@
 import { encodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, parseRange, parseRanges, type Range } from './address';
 import { FormulaValue, type Cell, type SharedFormula, type Stored } from './cells';
 import { shiftDrawing } from './drawing';
-import { mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type ReferenceEnd } from './references';
+import { followCells, mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type CellPlaces, type ReferenceEnd } from './references';
 import type { SheetContent } from './sheetContent';
 import { followTable, type TableMove } from './tableReferences';
 import type { ConditionalFormattingRule } from './types';
@@ -17,15 +17,18 @@ export type Move =
   | ShiftMove
   | { kind: 'rename'; sheetId: number; sheet: string; to: string }
   | { kind: 'remove'; sheetId: number; sheet: string }
+  | { kind: 'cells'; sheetId: number; sheet: string; places: CellPlaces }
   | TableMove;
 
+const FIRST_CELL = { row: 1, col: 1 };
 const escaped = (name: string) => name.toLowerCase().replace(/'/g, "''");
 
-/** A formula after a move. `owner` is the id of the sheet it is on and `cell` its place there, if it has them. */
+/** A formula after a move. `owner` is the id of the sheet it is on, and `cell` its place there if it is the formula of a single cell. */
 export function followMove(formula: string, owner: number | undefined, move: Move, cell?: { row: number; col: number }): string {
   if (move.kind === 'table') return followTable(formula, owner, move, cell);
   const own = owner === move.sheetId;
   if (!own && !formula.toLowerCase().includes(escaped(move.sheet))) return formula;
+  if (move.kind === 'cells') return followCells(formula, own ? move.sheet : '', move.sheet, move.places, !cell);
   if (move.kind === 'shift') return shiftReferences(formula, own ? move.sheet : '', move.sheet, move.axis, move.at, move.count);
   return retargetSheet(formula, move.sheet, move.kind === 'rename' ? move.to : undefined);
 }
@@ -52,6 +55,11 @@ type Follow = (cell: Cell, stored: FormulaValue, source: SharedFormula) => strin
 
 /** Cells of one shared formula mostly move as a block and can go on sharing it. Only those at the edge get a formula of their own. */
 function followShared(owner: number, move: Move): Follow {
+  if (move.kind === 'cells') return (cell, stored, source) => {
+    const text = stored.textAt(cell.row, cell.col);
+    const next = followMove(text, owner, move, cell);
+    return next === text ? source : next;
+  };
   if (move.kind !== 'shift') {
     const done = new Map<SharedFormula, SharedFormula>();
     return (_cell, _stored, source) => {
@@ -319,7 +327,7 @@ export function applyMove(content: SheetContent, move: Move): void {
   const { id } = content.worksheet;
   followFormulas(content, move);
   followRules(content, move);
-  const followLink = <T extends { target: string }>(link: T): T => link.target.startsWith('#') ? { ...link, target: `#${followMove(link.target.slice(1), id, move)}` } : link;
+  const followLink = <T extends { target: string }>(link: T): T => link.target.startsWith('#') ? { ...link, target: `#${followMove(link.target.slice(1), id, move, FIRST_CELL)}` } : link;
   for (const [cell, link] of content.links.cells) content.links.cells.set(cell, followLink(link));
   content.links.ranges = content.links.ranges.map(({ range, link }) => ({ range, link: followLink(link) }));
   if (content.source) {

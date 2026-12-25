@@ -39,6 +39,8 @@ export interface XlsxSheetState {
   readonly rowHeights: ReadonlyMap<number, number>;
   /** The grid's columns, rebuilt after structural edits. */
   readonly columns: IColumnDef<SheetRow>[];
+  /** The same object as long as rows and columns stay where they are. */
+  readonly layout: object;
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -69,6 +71,7 @@ export class SheetState implements XlsxSheetState {
   readonly offset: number;
   readonly columns: IColumnDef<SheetRow>[];
   readonly columnIndex: ReadonlyMap<string, number>;
+  layout: object = {};
   /** A row's id is its place in here. */
   rows: SheetRow[];
   styles: Map<string, XlsxCellStyle>;

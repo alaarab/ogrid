@@ -61,6 +61,7 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
   const isFormulaBarEditing = useRef(false);
+  const openedText = useRef('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Derive display text from active cell
@@ -78,6 +79,7 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
 
   const startEditing = useCallback(() => {
     setEditText(displayText);
+    openedText.current = displayText;
     setIsEditing(true);
     isFormulaBarEditing.current = true;
   }, [displayText]);
@@ -91,7 +93,8 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
     // `editText` is stale or empty there, and committing it would erase the cell.
     // Neither must the blur that follows Enter or Escape.
     if (!isEditing || !isFormulaBarEditing.current || activeCol == null || activeRow == null || !setFormula) return;
-    processFormulaBarCommit(editText, activeCol, activeRow, setFormula, onCellValueChanged);
+    // Clicking in the bar and leaving it again changes nothing.
+    if (editText !== openedText.current) processFormulaBarCommit(editText, activeCol, activeRow, setFormula, onCellValueChanged);
     setIsEditing(false);
     isFormulaBarEditing.current = false;
   }, [isEditing, activeCol, activeRow, editText, setFormula, onCellValueChanged]);

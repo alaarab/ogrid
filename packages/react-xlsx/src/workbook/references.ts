@@ -138,6 +138,27 @@ export function shiftReferences(formula: string, owner: string, target: string, 
   });
 }
 
+/** Where cells of a sheet went, by their old place. */
+export type CellPlaces = ReadonlyMap<number, { row: number; col: number }>;
+export const placeKey = (row: number, col: number): number => row * (MAX_COLUMN + 1) + col;
+
+/**
+ * Follow cells that were cut and pasted elsewhere on `target`. A range follows
+ * when all of it went the same way. `fixedOnly` is for formulas that many
+ * cells share, where only `$A$1` names one cell.
+ */
+export function followCells(formula: string, owner: string, target: string, places: CellPlaces, fixedOnly = false): string {
+  const wanted = target.toLowerCase();
+  const next = (end: ReferenceEnd) => end.row === undefined || end.col === undefined || (fixedOnly && !(end.rowFixed && end.colFixed)) ? undefined : places.get(placeKey(end.row, end.col));
+  return mapReferences(formula, (ref) => {
+    if ((ref.sheet ?? owner).toLowerCase() !== wanted || ref.lastSheet !== undefined) return ref;
+    const { start, end = start } = ref;
+    const [first, last] = [next(start), next(end)];
+    if (!first || !last || first.row - Number(start.row) !== last.row - Number(end.row) || first.col - Number(start.col) !== last.col - Number(end.col)) return ref;
+    return { ...ref, start: { ...start, ...first }, ...(ref.end ? { end: { ...ref.end, ...last } } : {}) };
+  });
+}
+
 /** Point references at a renamed sheet; with no new name they become `#REF!`. */
 export function retargetSheet(formula: string, from: string, to: string | undefined): string {
   const wanted = from.toLowerCase();

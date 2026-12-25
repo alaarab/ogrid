@@ -4,7 +4,7 @@
 import { absoluteReference } from './definedNames';
 import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseAddress, toRange, type Range, type RangeInput } from './address';
 import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
-import { translateFormula } from './references';
+import { placeKey, translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { applyMove, checkRoom, type Move } from './structure';
@@ -305,6 +305,15 @@ export class Worksheet {
     if (!Number.isInteger(at) || !Number.isInteger(count) || at < 1) throw new RangeError(`Invalid position: ${at}`);
     if (count > 0) checkRoom(this.content, axis, count);
     this.workbook.move({ kind: 'shift', sheetId: this.id, sheet: this.title, axis, at, count });
+  }
+  /**
+   * Let everything that names a cell name its new place: formulas on all
+   * sheets, defined names, charts. For cells that were cut and pasted, whose
+   * values have moved already.
+   */
+  followCells(cells: Iterable<{ from: { row: number; col: number }; to: { row: number; col: number } }>): void {
+    const places = new Map([...cells].map(({ from, to }) => [placeKey(from.row, from.col), { row: to.row, col: to.col }] as const));
+    if (places.size) this.workbook.move({ kind: 'cells', sheetId: this.id, sheet: this.title, places });
   }
   /** @internal */
   follow(move: Move): void {

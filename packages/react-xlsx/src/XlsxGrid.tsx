@@ -5,8 +5,8 @@
 // sheet switches and can be exported.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { OGrid, type IOGridProps, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
-import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent } from '@alaarab/ogrid-core';
+import { OGrid, type IOGridProps, type ICellsCopiedEvent, type ICellsMovedEvent, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
+import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent, type IValueParserParams } from '@alaarab/ogrid-core';
 import { isBlank, isFormulaText } from './cellValues';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
 import { validationSourceResolver } from './dataValidation';
@@ -14,10 +14,12 @@ import type { IDataValidationRule } from '@alaarab/ogrid-core';
 import { conditionalFormatsOf } from './conditionalFormats';
 import { FormatToolbar } from './FormatToolbar';
 import { gridLayoutProps, readSelection } from './gridAdapter';
-import { formatWithNumFmt, isDateFormat } from '@alaarab/ogrid-core/number-format';
+import { formatWithNumFmt } from '@alaarab/ogrid-core/number-format';
 import type { WorkbookLoadOptions } from './loadWorkbook';
-import { type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
-import type { Workbook } from './workbook';
+import { cellKey, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import { textToType, typeInto } from './typedCells';
+import { ERROR_CODES, type Workbook } from './workbook';
+import type { DateOrder, TypedValue } from './workbook/typedText';
 import { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
 
 const MediaLayer = lazy(() => import('./XlsxMediaLayer').then((m) => ({ default: m.XlsxMediaLayer })));
@@ -46,6 +48,8 @@ export interface XlsxGridProps {
   onTruncated?: (notice: XlsxTruncationNotice) => void;
   /** Allow cell editing (values and formulas). Defaults to false (read-only preview). */
   editable?: boolean;
+  /** How to read typed and pasted dates such as 3/4/2024: month or day first. Default `mdy`. */
+  dateOrder?: 'mdy' | 'dmy';
   /** Outline existing invalid cells with red ellipses. */
   circleInvalidData?: boolean;
   /** Show the formatting toolbar. Defaults to `editable`. */
@@ -93,37 +97,14 @@ function displayFormat(numFmt: string | undefined): string | undefined {
   return numFmt && LOCALE_DATE_FORMATS.has(numFmt.toLowerCase()) ? 'yyyy-mm-dd' : numFmt;
 }
 
-function valueKind(v: unknown): 'number' | 'text' | 'boolean' | 'empty' {
+type ValueKind = 'number' | 'text' | 'boolean' | 'empty';
+const ALIGNMENT = { number: 'right', boolean: 'center', text: 'left' } as const;
+const NO_STYLE: XlsxCellStyle = {};
+
+function valueKind(v: unknown): ValueKind {
   if (v === '' || v == null) return 'empty';
   if (typeof v === 'number' || v instanceof Date) return 'number';
-  if (typeof v === 'boolean') return 'boolean';
-  return 'text';
-}
-
-const DATE_TEXT_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?Z?)?$/;
-
-/** `2024-01-10`, `2024-01-10 14:30` or `14:30` as a UTC Date; undefined for anything else, or a day that doesn't exist. */
-function parseDateText(text: string): Date | undefined {
-  // A time of day goes on day 0, which is where times in a file are too.
-  const match = DATE_TEXT_RE.exec(/^\d{1,2}:\d{2}(:\d{2})?$/.test(text) ? `1899-12-31 ${text}` : text);
-  if (!match) return undefined;
-  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1, 7).map((part) => Number(part ?? 0));
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, Number((match[7] ?? '').padEnd(3, '0'))));
-  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day && hour < 24 && minute < 60 && second < 60 ? date : undefined;
-}
-
-/**
- * Typed text that looks like a number becomes one, as in Excel, and a date
- * typed into a date cell becomes a Date. Cells formatted as text (`@`) keep it.
- */
-function coerceTyped(v: unknown, cell: { numFmt?: string; holdsDates: boolean }): unknown {
-  if (typeof v !== 'string' || cell.numFmt === '@') return v;
-  const t = v.trim();
-  if (cell.holdsDates) {
-    const date = parseDateText(t);
-    if (date) return date;
-  }
-  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t) ? Number(t) : v;
+  return typeof v === 'boolean' || (typeof v === 'string' && ERROR_CODES.has(v)) ? 'boolean' : 'text';
 }
 
 /** What the document has on a sheet, or what is wrong with a damaged one. */
@@ -135,32 +116,52 @@ function openSheet(doc: XlsxWorkbookDocument, name: string): { state?: XlsxSheet
   }
 }
 
+/** A value on its way to a cell with this number format. A date needs one to look like a date. */
+function copied(value: unknown, numFmt: string | undefined): { value: unknown; numFmt?: string } {
+  if (!(value instanceof Date) || (numFmt && numFmt !== 'General')) return { value: value ?? '' };
+  return { value, numFmt: value.getTime() % 86_400_000 ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd' };
+}
+
 /** Display-layer columns: numFmt formatting + cell styles, read live from the sheet state. */
-function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean): IColumnDef<SheetRow>[] {
+function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean, dateOrder: DateOrder, typedFormats: Map<string, TypedValue>): IColumnDef<SheetRow>[] {
   return useMemo(() => {
     if (!state) return [];
     const date1904 = doc.workbook.properties.date1904 === true;
     const cssCache = new WeakMap<XlsxCellStyle, Map<string, CssStyle | undefined>>();
-    const cssFor = (style: XlsxCellStyle | undefined, kind: ReturnType<typeof valueKind>, color: string | undefined) => {
-      if (!style) return color ? styleToCss(undefined, palette, kind, { color }) : undefined;
+    const cssFor = (style: XlsxCellStyle = NO_STYLE, kind: ValueKind, color: string | undefined, align: CssStyle['textAlign'], usual: CssStyle['textAlign']) => {
       let byKind = cssCache.get(style);
       if (!byKind) { byKind = new Map(); cssCache.set(style, byKind); }
-      const k = `${kind}|${color ?? ''}`;
-      if (!byKind.has(k)) byKind.set(k, styleToCss(style, palette, kind, color ? { color } : undefined));
-      return byKind.get(k);
+      const k = `${kind}|${color ?? ''}|${usual}`;
+      if (byKind.has(k)) return byKind.get(k);
+      const css = styleToCss(style, palette, kind, color ? { color } : undefined);
+      // The grid aligns a column by its type; numbers go to the right in any column.
+      const aligned = css?.position || align === usual ? css : { ...css, flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', textAlign: align };
+      byKind.set(k, aligned);
+      return aligned;
     };
     return state.columns.map((col) => {
       const columnId = col.columnId;
       // An empty cell can show a value of an array formula.
       const cellValueOf = (item: SheetRow) => isFormulaText(item[columnId]) || isBlank(item[columnId]) ? doc.getValue(state.name, item.__rowIdx, columnId) : item[columnId];
+      const numFmtOf = (item: SheetRow) => state.styleAt(item.__rowIdx, columnId)?.numFmt;
+      const usual = col.type === 'numeric' ? 'right' : 'left';
       return {
         ...col,
         editable,
-        // The grid's own date editor and parser hold a day only. As text a date
-        // keeps its time, and `onCellValueChanged` turns it back into a Date.
-        ...(col.type === 'date' ? { cellEditor: 'text' as const, valueParser: ({ newValue }: { newValue: unknown }) => newValue } : {}),
+        // A sheet's column can hold anything, whatever most of its cells have.
+        ...(col.type === 'boolean' ? { type: 'text' as const } : {}),
+        cellEditor: 'text',
+        editFormatter: (value: unknown, item: SheetRow) => textToType(value, numFmtOf(item), dateOrder),
+        valueParser: ({ newValue, sourceValue, data }: IValueParserParams<SheetRow>) => {
+          // A copy keeps the value it has. What was typed or came from elsewhere is text to read.
+          const typed = sourceValue !== undefined ? copied(sourceValue, numFmtOf(data)) : typeof newValue === 'string' ? typeInto(newValue, numFmtOf(data), dateOrder) : { value: newValue };
+          const key = cellKey(data.__rowIdx, columnId);
+          if (typed.numFmt) typedFormats.set(key, typed as TypedValue);
+          else typedFormats.delete(key);
+          return typed.value;
+        },
         valueFormatter: (value: unknown, item: SheetRow) => {
-          const formatted = formatWithNumFmt(value, displayFormat(state.styleAt(item.__rowIdx, columnId)?.numFmt), date1904);
+          const formatted = formatWithNumFmt(value, displayFormat(numFmtOf(item)), date1904);
           return formatted ? formatted.text : value == null ? '' : String(value);
         },
         // Copy/paste carries the stored value, not the display text, so pasting
@@ -170,13 +171,13 @@ function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | und
         cellStyle: (item: SheetRow) => {
           const style = state.styleAt(item.__rowIdx, columnId);
           const value = cellValueOf(item);
-          if (!style) return undefined as unknown as React.CSSProperties;
-          const color = style.numFmt ? formatWithNumFmt(value, displayFormat(style.numFmt), date1904)?.color : undefined;
-          return cssFor(style, valueKind(value), color) as React.CSSProperties;
+          const kind = valueKind(value);
+          const color = style?.numFmt ? formatWithNumFmt(value, displayFormat(style.numFmt), date1904)?.color : undefined;
+          return cssFor(style, kind, color, kind === 'empty' ? usual : ALIGNMENT[kind], usual) as React.CSSProperties;
         },
       } as IColumnDef<SheetRow>;
     });
-  }, [doc, state, palette, editable]);
+  }, [doc, state, palette, editable, dateOrder, typedFormats]);
 }
 
 /**
@@ -210,6 +211,7 @@ export function XlsxGrid({
   limits,
   onTruncated,
   editable = false,
+  dateOrder = 'mdy',
   circleInvalidData,
   toolbar,
   exportFileName,
@@ -234,7 +236,9 @@ export function XlsxGrid({
     });
   }, [sourceForNotice, sheetName]);
   const palette = useMemo(() => themePaletteOf(workbook), [workbook]);
-  const columns = useStyledColumns(doc, state, palette, editable);
+  // The number formats that typed text brings along, on their way from the parser to the document.
+  const typedFormats = useRef(new Map<string, TypedValue>()).current;
+  const columns = useStyledColumns(doc, state, palette, editable, dateOrder, typedFormats);
   const sheetSource = state?.source;
   const conditionalFormats = useMemo(
     () => sheetSource && conditionalFormatsOf(doc.worksheet(sheetName), {
@@ -270,18 +274,20 @@ export function XlsxGrid({
 
   const onCellValueChanged = useCallback((e: ICellValueChangedEvent<SheetRow>) => {
     const rowId = e.item.__rowIdx;
-    const sheet = doc.sheet(sheetName);
-    const numFmt = sheet?.styleAt(rowId, e.columnId)?.numFmt;
-    const holdsDates = e.item[e.columnId] instanceof Date || isDateFormat(numFmt)
-      || sheet?.columns.find((col) => col.columnId === e.columnId)?.type === 'date';
-    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: coerceTyped(e.newValue, { numFmt, holdsDates }) }]);
+    const key = cellKey(rowId, e.columnId);
+    const typed = typedFormats.get(key);
+    typedFormats.delete(key);
+    doc.setCellValues(sheetName, [{ rowId, columnId: e.columnId, value: e.newValue }]);
+    if (typed && Object.is(typed.value, e.newValue)) doc.applyStyle(sheetName, { rowIds: [rowId], columnIds: [e.columnId] }, { kind: 'numFmt', value: typed.numFmt ?? null });
     // A line break typed into a cell (Alt+Enter) turns on Wrap Text, as in Excel.
     // Same task as the value change, so one undo step reverts both.
     if (typeof e.newValue === 'string' && e.newValue.includes('\n')
       && !doc.sheet(sheetName)?.styleAt(rowId, e.columnId)?.alignment?.wrapText) {
       doc.applyStyle(sheetName, { rowIds: [rowId], columnIds: [e.columnId] }, { kind: 'wrapText', value: true });
     }
-  }, [doc, sheetName]);
+  }, [doc, sheetName, typedFormats]);
+  const onCellsMoved = useCallback(({ cells }: ICellsMovedEvent) => doc.moveCells(sheetName, cells), [doc, sheetName]);
+  const onCellsCopied = useCallback(({ cells, sheet }: ICellsCopiedEvent) => doc.copyFormats(sheetName, cells, sheet), [doc, sheetName]);
   const onRowResized = useCallback(
     (rowId: unknown, px: number) => doc.setRowHeight(sheetName, rowId as number, pxToPoints(px)),
     [doc, sheetName, pxToPoints],
@@ -362,7 +368,7 @@ export function XlsxGrid({
     allowStructureEdits: editable,
     rangeMove: editable,
     cellDrop: editable,
-    ...(editable ? { onCellValueChanged, onRowsChange, onColumnsChange, createRow } : {}),
+    ...(editable ? { onCellValueChanged, onCellsMoved, onCellsCopied, onRowsChange, onColumnsChange, createRow } : {}),
     onUndo,
     onRedo,
     canUndo: doc.canUndo(sheetName),
@@ -414,7 +420,7 @@ export function XlsxGrid({
         </div>
       )}
       {/* A grid keeps the widths columns were dragged to, which belong to other columns once some came or went. */}
-      <OGrid<SheetRow> key={gridKeyFor(state)} {...gridProps} ref={apiRef} />
+      <OGrid<SheetRow> key={gridKeyFor(state.layout)} {...gridProps} ref={apiRef} />
       {hasMedia && <Suspense fallback={null}><MediaLayer worksheet={worksheet} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.firstRowNumber === 2} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
     </div>
   );

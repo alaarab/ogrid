@@ -7,6 +7,9 @@ import type { ISelectionRange, IActiveCell, ICellValueChangedEvent, IColumnDef, 
 import { useLatestRef } from './useLatestRef';
 import { copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
 
+/** A cell by its place on screen, and the one it was copied from by its place in the sheet. */
+export interface ICopiedPlace { from: { col: number; row: number }; toRow: number; toCol: number }
+
 export interface UseClipboardParams<T> {
   items: T[];
   visibleCols: IColumnDef<T>[];
@@ -23,6 +26,12 @@ export interface UseClipboardParams<T> {
   onCutClear?: (event: ICellValueChangedEvent<T>) => void;
   /** Cells that a cut and paste moved, for the references of formulas to follow. In the same batch as the paste. */
   onCellsMoved?: (cells: IMovedCell[]) => void;
+  /** Cells that got what others have. In the same batch as the paste. */
+  onCellsCopied?: (cells: ICopiedPlace[], sheet?: string) => void;
+  /** See `IOGridDataGridProps.copyOwner`. */
+  copyOwner?: object | undefined;
+  /** The name of the sheet that the items are of. */
+  sheetName?: string | undefined;
   /** Prospective source erasure for validation; actual clearing follows accepted writes. */
   previewCutClears?: (read: (accepted: (row: number, columnId: string) => boolean) => ICellValueChangedEvent<T>[]) => void;
   endBatch?: () => void;
@@ -162,6 +171,8 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     beginBatch,
     endBatch, afterBatch, onCutClear, onCellsMoved, previewCutClears,
   } = params;
+  const thisGrid = useRef({}).current;
+  const originRef = useLatestRef({ owner: params.copyOwner ?? thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
@@ -247,10 +258,10 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       const col = flatColOf(column.columnId);
       return formulaOptions.hasFormula?.(col, row) ? formulaOptions.getFormulaValue?.(col, row) ?? null : undefined;
     }), isCoveredCellRef.current);
-    rememberCopy({ text: tsv, valuesText, cells, source: { sheetRows, flatCols } });
+    rememberCopy({ text: tsv, valuesText, cells, source: { sheetRows, flatCols }, owner: originRef.current.owner, sheetName: originRef.current.sheetName });
     markCopied(norm);
     return { tsv, html: formatTsvAsHtmlTable(valuesText) };
-  }, [getEffectiveRange, itemsRef, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef]);
+  }, [getEffectiveRange, itemsRef, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
 
   /** Copy, then register the range as a pending cut. Returns the clipboard payload, or null when cut is not allowed. */
   const cutSelection = useCallback((): ClipboardPayload | null => {
@@ -343,12 +354,24 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
         for (const evt of resolveCutClear(moved)) (onCutClear ?? onCellValueChanged)(evt);
         onCellsMoved?.(resolveCutMoves(moved));
       } };
-      if (afterBatch) afterBatch(clearSource);
-      else clearSource();
+      const { owner, sheetName, onCellsCopied } = originRef.current;
+      const source = !cut && !valuesOnly && copy?.owner === owner ? copy.source : undefined;
+      const reportCopies = () => { if (source && onCellsCopied) {
+        const accepted = new Set([...acceptedPasteEvents.map((event) => `${event.rowIndex}|${event.columnId}`), ...pastedFormulaKeys]);
+        const places = parsedRows.flatMap((cells, r) => cells.flatMap((_, c): ICopiedPlace[] => {
+          const from = { row: source.sheetRows[r % source.sheetRows.length] ?? -1, col: source.flatCols[c % source.flatCols.length] ?? -1 };
+          const [toRow, toCol] = [anchorRow + r, anchorCol + c];
+          return Math.min(from.row, from.col) >= 0 && accepted.has(`${toRow}|${visibleCols[toCol]?.columnId}`) ? [{ from, toRow, toCol }] : [];
+        }));
+        if (places.length) onCellsCopied(places, copy?.sheetName === sheetName ? undefined : copy?.sheetName);
+      } };
+      const finish = () => { clearSource(); reportCopies(); };
+      if (afterBatch) afterBatch(finish);
+      else finish();
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef]);
 
   /** Read the clipboard for a programmatic paste (context menu), or null when the read failed. */
   const readClipboardText = useCallback(async (): Promise<string | null> => {

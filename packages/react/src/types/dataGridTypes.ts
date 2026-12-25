@@ -177,6 +177,13 @@ export interface ICellsMovedEvent {
   cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
 }
 
+/** Cells that got what others have, by column in `columns` and row in `data`. */
+export interface ICellsCopiedEvent {
+  cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
+  /** The sheet they were copied from, when that isn't the one they are on. */
+  sheet?: string;
+}
+
 /** @internal The grid's edit path and undo history, handed to OGrid's imperative API. */
 export interface IGridEditBridge<T> {
   /**
@@ -552,6 +559,14 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
    * grid does so by itself without this handler.
    */
   onCellsMoved?: (event: ICellsMovedEvent) => void;
+  /**
+   * Called when cells were copied and pasted, filled, or dragged with Ctrl,
+   * after their values were reported. Copy along what else your cells have,
+   * such as formatting. Not called for "paste values only", or for what comes
+   * from elsewhere than this grid. With a `formulaEngine`, all grids that use
+   * it count as one.
+   */
+  onCellsCopied?: (event: ICellsCopiedEvent) => void;
 
   /**
    * Spreadsheet-style structure editing from the UI: the cell context menu gets
@@ -926,6 +941,9 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   formulaNames?: ReadonlySet<string>;
   /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */
   onCellsMoved?: (event: ICellsMovedEvent) => void;
+  onCellsCopied?: (event: ICellsCopiedEvent) => void;
+  /** What copies come from: grids with the same one share what cells have besides values. */
+  copyOwner?: object;
   /** Get all cells that a cell depends on (deep, transitive). */
   getPrecedents?: (col: number, row: number) => IAuditEntry[];
   /** Get all cells that depend on a cell (deep, transitive). */

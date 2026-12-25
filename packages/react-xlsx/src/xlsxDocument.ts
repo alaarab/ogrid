@@ -36,12 +36,19 @@ type Op =
 
 interface HistoryEntry { sheetName: string; op: Op }
 
-/** Rows or columns inserted, or deleted when `count` is negative. */
+interface Spot { col: number; row: number }
+type CellMoves = ReadonlyArray<{ from: Spot; to: Spot }>;
+
+/** What other parts of the workbook have to follow. */
+type StructureChange =
+  /** Rows or columns inserted, or deleted when `count` is negative. */
+  | { kind: 'shift'; axis: StructureAxis; index: number; count: number }
+  /** Cells that got another place, by sheet row and column from zero. */
+  | { kind: 'cells'; cells: CellMoves };
+
 interface StructureStep {
   sheetName: string;
-  axis: StructureAxis;
-  index: number;
-  count: number;
+  change: StructureChange;
   /** 1 for the first one done to a workbook, and so on. */
   number: number;
   before: DocumentSnapshot;
@@ -245,19 +252,17 @@ export class XlsxWorkbookDocument {
     this.history.endBatch();
   }
 
-  private record(state: SheetState, ops: Op[]): void {
-    // Edits arriving in the same task (a paste, a fill) are one undo step.
-    if (!this.batchOpen) {
-      this.batchOpen = true;
-      this.history.beginBatch();
-      const token = ++this.batchToken;
-      queueMicrotask(() => {
-        if (!this.batchOpen || this.batchToken !== token) return;
-        this.closeBatch();
-        this.emit();
-      });
-    }
-    this.history.push(ops.map((op) => ({ sheetName: state.name, op })));
+  /** Edits arriving in the same task (a paste, a fill) are one undo step. */
+  private openBatch(): void {
+    if (this.batchOpen) return;
+    this.batchOpen = true;
+    this.history.beginBatch();
+    const token = ++this.batchToken;
+    queueMicrotask(() => {
+      if (!this.batchOpen || this.batchToken !== token) return;
+      this.closeBatch();
+      this.emit();
+    });
   }
 
   /** Expects `state.rows` to be an array the grid hasn't seen: it compares the rows of two renders. */
@@ -294,7 +299,8 @@ export class XlsxWorkbookDocument {
     state.rows = state.rows.slice();
     for (const op of ops) this.applyOp(state, op, 'after');
     this.calculate(ops.map((op) => ({ sheetName: state.name, op })));
-    this.record(state, ops);
+    this.openBatch();
+    this.history.push(ops.map((op) => ({ sheetName: state.name, op })));
     this.emit();
   }
 
@@ -350,6 +356,53 @@ export class XlsxWorkbookDocument {
     const before = state.styles.get(key);
     const after = state.ownStyle(rowId, columnId, edit(state.styleAt(rowId, columnId)));
     return before === after ? [] : [{ t: 'style', key, before, after }];
+  }
+
+  /**
+   * Give cells the formatting that others have, on this sheet or another.
+   * Cells go by column and sheet row, both from zero.
+   */
+  copyFormats(sheetName: string, cells: CellMoves, from = sheetName): void {
+    const [state, source] = [this.state(sheetName), this.state(from)];
+    if (state && source) this.commit(state, this.formatOps(state, cells.map(({ from: old, to }) => [to, this.lookOf(source, old)])));
+  }
+
+  /**
+   * Tell the document that cells whose values are elsewhere now were moved
+   * there. Their formatting and notes go along, and what refers to them follows:
+   * formulas on all sheets, defined names and charts.
+   */
+  moveCells(sheetName: string, cells: CellMoves): void {
+    const state = this.state(sheetName);
+    if (!state || !cells.length) return;
+    const isThere = new Set(cells.map(({ to }) => `${to.row}:${to.col}`));
+    const left = cells.filter(({ from }) => !isThere.has(`${from.row}:${from.col}`));
+    const ops = this.formatOps(state, [
+      ...left.map(({ from }): [Spot, undefined] => [from, undefined]),
+      ...cells.map(({ from, to }): [Spot, XlsxCellStyle | undefined] => [to, this.lookOf(state, from)]),
+    ]);
+    const keyOf = ({ row, col }: Spot) => cellKey(row - state.offset, state.columns[col]?.columnId ?? '');
+    const newPlaces = new Map(cells.map(({ from, to }) => [keyOf(from), to]));
+    const covered = new Set(cells.map(({ to }) => keyOf(to)));
+    const notes = state.notes.flatMap((note) => {
+      const key = cellKey(note.rowId, note.columnId);
+      const to = newPlaces.get(key);
+      return to ? [{ ...note, rowId: to.row - state.offset, columnId: state.columns[to.col]?.columnId ?? note.columnId }] : covered.has(key) ? [] : [note];
+    });
+    if (state.notes.some((note, i) => note !== notes[i])) ops.push({ t: 'notes', before: state.notes, after: notes });
+    this.commit(state, ops);
+    this.openBatch();
+    this.changeWorkbook(sheetName, { kind: 'cells', cells });
+  }
+  private lookOf(state: SheetState, { row, col }: Spot): XlsxCellStyle | undefined {
+    const columnId = state.columns[col]?.columnId;
+    return columnId === undefined ? undefined : state.styleAt(row - state.offset, columnId);
+  }
+  private formatOps(state: SheetState, cells: ReadonlyArray<readonly [Spot, XlsxCellStyle | undefined]>): Op[] {
+    return cells.flatMap(([{ row, col }, style]) => {
+      const columnId = state.columns[col]?.columnId;
+      return columnId === undefined || !state.rows[row - state.offset] ? [] : this.restyle(state, row - state.offset, columnId, () => style);
+    });
   }
 
   /**
@@ -481,7 +534,10 @@ export class XlsxWorkbookDocument {
     if (count > 0 && Math.max(length, inFile) + count > (isRow ? MAX_ROW - offset : MAX_COLUMN)) throw new RangeError('Structure edit exceeds Excel worksheet limits');
 
     this.closeBatch();
-    const step: StructureStep = { sheetName, axis, index, count, number: 0, before: this.snapshot(), after: new Map() };
+    this.changeWorkbook(sheetName, { kind: 'shift', axis, index, count });
+  }
+  private changeWorkbook(sheetName: string, change: StructureChange): void {
+    const step: StructureStep = { sheetName, change, number: 0, before: this.snapshot(), after: new Map() };
     this.takeStep(step);
     step.after = this.edits();
     this.history.push([{ sheetName, op: { t: 'structure', step } }]);
@@ -548,23 +604,29 @@ export class XlsxWorkbookDocument {
     return runThrough(SheetState.open(sheet, sheetToGridData(sheet, { ...this.options, headerRow: headerPromoted ? 'header' : 'none' }, this.extents.get(name))));
   }
 
-  private perform({ sheetName, axis, index, count, after }: StructureStep): void {
-    const isRow = axis === 'row';
+  private perform({ sheetName, change, after }: StructureStep): void {
     const { offset, rows, columns } = this.sheets.get(sheetName) as SheetState;
     this.current = this.write().workbook;
     this.dropCalculator();
     const worksheet = this.current.getWorksheet(sheetName) as Worksheet;
-    const at = index + 1 + (isRow ? offset : 0);
-    if (!isRow) count > 0 ? worksheet.insertColumns(at, count) : worksheet.deleteColumns(at, -count);
-    else if (count < 0) worksheet.deleteRows(at, -count);
-    else worksheet.insertRows(at, Array.from({ length: count }, () => []));
-    this.extents.set(sheetName, {
-      rowCount: rows.length + offset + (isRow ? count : 0),
-      columnCount: columns.length + (isRow ? 0 : count),
-    });
+    const size = { rowCount: rows.length + offset, columnCount: columns.length };
+    if (change.kind === 'cells') {
+      const inFile = ({ row, col }: { row: number; col: number }) => ({ row: row + 1, col: col + 1 });
+      worksheet.followCells(change.cells.map(({ from, to }) => ({ from: inFile(from), to: inFile(to) })));
+    } else {
+      const { axis, index, count } = change;
+      const isRow = axis === 'row';
+      const at = index + 1 + (isRow ? offset : 0);
+      if (!isRow) count > 0 ? worksheet.insertColumns(at, count) : worksheet.deleteColumns(at, -count);
+      else if (count < 0) worksheet.deleteRows(at, -count);
+      else worksheet.insertRows(at, Array.from({ length: count }, () => []));
+      size[isRow ? 'rowCount' : 'columnCount'] += count;
+    }
+    this.extents.set(sheetName, size);
     // References to the sheet changed on the others too.
-    for (const [key, { name, source: { formatting } }] of [...this.sheets]) {
+    for (const [key, { name, source: { formatting }, layout }] of [...this.sheets]) {
       const state = this.reopen(name, formatting.headerPromoted);
+      if (change.kind === 'cells' || name !== sheetName) state.layout = layout;
       const edits = after.get(key);
       if (edits) state.redo(edits);
       this.sheets.set(key, state);

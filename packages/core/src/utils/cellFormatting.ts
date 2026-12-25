@@ -16,3 +16,8 @@ export function formatCellValue<T>(value: unknown, item: T, col: IColumnDef<T>):
   }
   return String(value);
 }
+
+/** What a column's `editFormatter` makes of a value. Undefined without one, and for formulas. */
+export function cellEditText<T>(value: unknown, item: T, col: IColumnDef<T>): string | undefined {
+  return col.editFormatter && !(typeof value === 'string' && value.startsWith('=')) ? col.editFormatter(value, item) : undefined;
+}

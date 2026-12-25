@@ -152,6 +152,12 @@ export interface IColumnDef<T = unknown> extends IColumnMeta {
   /** Format the cell value for clipboard copy. When set, overrides valueFormatter for copy/paste. */
   clipboardFormatter?: (value: unknown, item: T) => string;
   /**
+   * The text that the text editor and the formula bar start with, such as
+   * `15%` for 0.15. Default: the value itself. What is typed goes to
+   * `valueParser`, and leaving the text as it is changes nothing.
+   */
+  editFormatter?: (value: unknown, item: T) => string;
+  /**
    * Parse/validate a new value before it is committed to the cell.
    * Called on paste, inline edit commit, fill handle, and delete.
    * Return the parsed value to use, or `undefined` to reject (skip) the change.

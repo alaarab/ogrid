@@ -38,7 +38,8 @@ export function areFillCompatible<T>(source: IColumnDef<T>, target: IColumnDef<T
   // Built-in type must match (undefined counts as 'text')
   const srcType = source.type ?? 'text';
   const tgtType = target.type ?? 'text';
-  if (srcType !== tgtType) return false;
+  // Unless the target takes what it can use of anything.
+  if (srcType !== tgtType && !target.valueParser) return false;
 
   // If either column uses a custom cell editor, they must use the same one.
   // Built-in string editors (like 'select') are compared by value equality.

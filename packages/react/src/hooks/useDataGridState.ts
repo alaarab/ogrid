@@ -568,6 +568,8 @@ export function useDataGridState<T>(
     getSheetItem: props.getSheetItem,
     formulaNames: props.formulaNames,
     onCellsMoved: props.onCellsMoved,
+    onCellsCopied: props.onCellsCopied,
+    copyOwner: props.copyOwner,
     onFormulaInsertReference: props.onFormulaInsertReference,
     formulaCol,
     formulaRow,

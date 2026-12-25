@@ -7,7 +7,7 @@
 import * as React from 'react';
 import { render, fireEvent, waitFor, act, screen } from '@testing-library/react';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
-import type { ICellsMovedEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
+import type { ICellsCopiedEvent, ICellsMovedEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
 
 interface Row {
   id: string;
@@ -205,6 +205,26 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       await waitFor(() => expect(onCellsMoved).toHaveBeenCalledTimes(1));
       expect(onCellsMoved.mock.calls[0]?.[0]).toEqual({ cells: [{ from: { col: 0, row: 0 }, to: { col: 1, row: 1 } }] });
       expect(text(container, 'r1', 'c')).toBe('0');
+    });
+
+    it('onCellsCopied tells where pasted and filled cells came from', () => {
+      const onCellsCopied = jest.fn<void, [ICellsCopiedEvent]>();
+      const { container, host } = renderBook({ onCellsCopied });
+      const places = () => onCellsCopied.mock.calls.pop()?.[0].cells.map(({ from, to }) => `${from.col},${from.row}>${to.col},${to.row}`);
+      select(container, ['r1', 'a'], ['r1', 'b']);
+      const copied = clipboardEvent(container, 'copy');
+      select(container, ['r2', 'a'], ['r3', 'b']);
+      clipboardEvent(container, 'paste', copied);
+      expect(places()).toEqual(['0,0>0,1', '1,0>1,1', '0,0>0,2', '1,0>1,2']);
+      select(container, ['r1', 'a'], ['r3', 'a']);
+      key(container, { key: 'd', ctrlKey: true });
+      expect(places()).toEqual(['0,0>0,1', '0,0>0,2']);
+      host.open('two');
+      select(container, ['r2', 'b']);
+      clipboardEvent(container, 'paste', copied);
+      expect(onCellsCopied.mock.calls.pop()?.[0]).toEqual({ sheet: 'One', cells: [{ from: { col: 0, row: 0 }, to: { col: 1, row: 1 } }, { from: { col: 1, row: 0 }, to: { col: 2, row: 1 } }] });
+      clipboardEvent(container, 'paste', { 'text/plain': 'from elsewhere' });
+      expect(onCellsCopied.mock.calls).toEqual([]);
     });
 
     it('Delete and Ctrl+D leave the hidden values under a merged cell alone', () => {

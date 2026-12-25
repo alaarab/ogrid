@@ -6,6 +6,7 @@
  */
 
 import { findReferences } from '../formula/referenceRewriter';
+import { dateToEditText } from './dateFormatter';
 
 /** A parsed reference from a formula  -  either a single cell or a range. */
 export interface FormulaReference {
@@ -72,7 +73,7 @@ export function deriveFormulaBarText(
   const formula = getFormula?.(col, row);
   if (formula) return formula; // formula already includes the leading '='
   const raw = getRawValue?.(col, row);
-  return raw != null ? String(raw) : '';
+  return raw == null ? '' : raw instanceof Date ? dateToEditText(raw) : String(raw);
 }
 
 /**

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { cellEditText } from '@alaarab/ogrid-core';
 import { getCellValue } from '../utils';
 import { useFormulaBar } from './useFormulaBar';
 import { namedRangeNames, readHostFormulaEngine, useFormulaEngine } from './useFormulaEngine';
@@ -48,7 +49,8 @@ export function useOGridFormulaBar<T>(
     const item = sheetItems[row];
     const colDef = columns[col];
     if (item === undefined || colDef === undefined) return undefined;
-    return getCellValue(item, colDef);
+    const value = getCellValue(item, colDef);
+    return cellEditText(value, item, colDef) ?? value;
   }, [sheetItems, columns]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: formulaVersion is the deliberate trigger — a recalc or formula edit must refresh the bar's text
   const getFormulaForBar = useCallback(
@@ -122,7 +124,7 @@ export function useOGridFormulas<T>(
   props: Pick<
     IOGridProps<T>,
     'formulas' | 'initialFormulas' | 'onFormulaRecalc' | 'formulaFunctions' | 'namedRanges' | 'formulaLimits' | 'sheets' | 'onUndo' | 'mergedCells' | 'getRowId' | 'formulaDataAccessor'
-    | 'formulaEngine' | 'onCellsMoved' | 'activeSheet' | 'sheetName' | 'sheetDefs'
+    | 'formulaEngine' | 'onCellsMoved' | 'onCellsCopied' | 'activeSheet' | 'sheetName' | 'sheetDefs'
   >,
   sheetItems: T[],
   columns: IColumnDef<T>[],
@@ -133,7 +135,7 @@ export function useOGridFormulas<T>(
   rowsAbove = 0,
 ) {
   const { formulas, initialFormulas, onFormulaRecalc, formulaFunctions, namedRanges, formulaLimits, sheets } = props;
-  const { mergedCells, getRowId, formulaEngine: host, onCellsMoved } = props;
+  const { mergedCells, getRowId, formulaEngine: host, onCellsMoved, onCellsCopied } = props;
   const isCellMerged = useMemo(() => {
     if (!formulas || !mergedCells?.length) return undefined;
     const rows = new Map(sheetItems.flatMap((item, row) => item === undefined ? [] : [[getRowId(item), row] as const]));
@@ -195,6 +197,8 @@ export function useOGridFormulas<T>(
     formulaNames: formulaEngine.names,
     sheetName,
     onCellsMoved,
+    onCellsCopied,
+    copyOwner: host?.engine,
     getPrecedents: formulaEngine.enabled ? formulaEngine.getPrecedents : undefined,
     getDependents: formulaEngine.enabled ? formulaEngine.getDependents : undefined,
     getAuditTrail: formulaEngine.enabled ? formulaEngine.getAuditTrail : undefined,
@@ -203,7 +207,7 @@ export function useOGridFormulas<T>(
     onFormulaInsertReference: formulaBarState.insertReference,
     formulaRowMap,
     formulaCellWriterRef: formulas ? formulaCellWriterRef : undefined,
-  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef, getSheetItem, onCellsMoved, sheetName]);
+  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef, getSheetItem, onCellsMoved, onCellsCopied, host?.engine, sheetName]);
 
   return {
     dgFormulaProps, formulaBarEl, activeCellRef: activeCell.activeCellRef, onActiveCellChange: activeCell.onActiveCellChange,

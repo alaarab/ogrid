@@ -7,7 +7,7 @@ import type { FilterOption } from '../types/columnTypes';
 
 import type { ColumnFilterType, ConditionFilterKind, IConditionFilterValue, IDateFilterValue, ICellEditorProps } from '../types/columnTypes';
 import type { IColumnDef } from '../types/columnTypes';
-import { formatCellValue } from './cellFormatting';
+import { cellEditText, formatCellValue } from './cellFormatting';
 import type { RowId, UserLike, IFilters, FilterValue, ISortModelItem, MultiSelectFilterMode } from '../types/dataGridTypes';
 import { getCellValue, isColumnEditable } from './cellValue';
 import { isInSelectionRange } from '../types/dataGridTypes';
@@ -684,14 +684,16 @@ export function buildInlineEditorProps<T>(
   }
 ) {
   const editorType = (descriptor.editorType ?? 'text') as 'text' | 'select' | 'checkbox' | 'richSelect' | 'date';
+  const editText = editorType === 'text' ? cellEditText(descriptor.value, item, col) : undefined;
   return {
-    value: descriptor.value,
+    value: editText ?? descriptor.value,
     item,
     column: col,
     rowIndex: descriptor.rowIndex,
     editorType,
     onCommit: (newValue: unknown, options?: Pick<ICellEditCommitOptions, 'move' | 'unchanged'>) =>
-      callbacks.commitCellEdit(item, col.columnId, descriptor.value, newValue, descriptor.rowIndex, descriptor.globalColIndex, editorType === 'checkbox' ? { skipAdvance: true } : options),
+      callbacks.commitCellEdit(item, col.columnId, descriptor.value, newValue, descriptor.rowIndex, descriptor.globalColIndex,
+        editorType === 'checkbox' ? { skipAdvance: true } : editText !== undefined && newValue === editText ? { ...options, unchanged: true } : options),
     onCancel: () => callbacks.setEditingCell(null),
   };
 }

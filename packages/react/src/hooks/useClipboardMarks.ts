@@ -29,8 +29,11 @@ export interface GridClipboard {
   /** The same with the results of formulas. */
   valuesText: string;
   cells: (ICopiedCell | undefined)[][];
-  /** Where the formulas were, to shift their references. */
+  /** Where the cells were in their sheet, to shift the references of formulas. */
   source?: IPasteFormulaSource;
+  /** The grid, or the engine it shares with others, and the sheet. */
+  owner?: object;
+  sheetName?: string | undefined;
 }
 
 // One for the page, like the clipboard itself, so that a copy keeps its values

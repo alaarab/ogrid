@@ -74,6 +74,7 @@ export type {
   ISheetDef,
   IFormulaCellWriter,
   IHostFormulaEngine,
+  ICellsCopiedEvent,
   ICellsMovedEvent,
   IRowsChangeEvent,
   IColumnsChangeEvent,

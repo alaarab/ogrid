@@ -10,6 +10,8 @@
 // separators (output is always en-US: "," groups, "." decimals), and the
 // system long-date/long-time formats ([$-F800], [$-F400]).
 
+export { textToDate, textToNumber } from './formula/textNumbers';
+
 export interface FormattedValue {
   text: string;
   /** CSS color from a [Red]/[Color10] section tag, when present. */

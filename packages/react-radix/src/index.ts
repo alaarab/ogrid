@@ -72,6 +72,7 @@ export type {
   IColumnReorderConfig,
   ISheetDef,
   IHostFormulaEngine,
+  ICellsCopiedEvent,
   ICellsMovedEvent,
 } from '@alaarab/ogrid-react';
 // Types that the ones above refer to

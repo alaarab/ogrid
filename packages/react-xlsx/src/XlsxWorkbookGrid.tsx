@@ -28,6 +28,8 @@ export type XlsxWorkbookGridProps = Source & {
   density?: 'compact' | 'normal' | 'comfortable';
   /** Called when the user switches sheets. */
   onSheetChange?: (sheetName: string) => void;
+  /** See {@link XlsxGridProps.dateOrder}. */
+  dateOrder?: XlsxGridProps['dateOrder'];
   /** See {@link SheetToGridDataOptions.headerRow}. Defaults to 'auto'. */
   headerRow?: SheetToGridDataOptions['headerRow'];
   /** Per-sheet load limits; see {@link XlsxGridProps.limits}. */
@@ -61,7 +63,7 @@ export function XlsxWorkbookGrid(props: XlsxWorkbookGridProps) {
 
 /** @param props.startSheet The sheet to show first, when that isn't `initialSheet` any more. */
 export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?: string }) {
-  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp, startSheet = initialSheet } = props;
+  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, dateOrder, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp, startSheet = initialSheet } = props;
   const sourceBlob = 'blob' in props ? props.blob : null;
   const sourceWorkbook = 'workbook' in props ? props.workbook : null;
   const [workbook, setWorkbook] = useState<Workbook | null>(sourceWorkbook);
@@ -161,6 +163,7 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
           sheetName={active}
           density={density}
           headerRow={headerRow}
+          dateOrder={dateOrder}
           limits={limits}
           onTruncated={onTruncated}
           editable={editable}
