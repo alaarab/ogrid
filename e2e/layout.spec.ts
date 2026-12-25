@@ -57,7 +57,10 @@ test.describe('Grid in a modal <dialog>', () => {
 
     await page.getByRole('button', { name: 'Filter Name' }).click();
     const filter = page.getByRole('textbox', { name: 'Filter Name' });
+    await filter.fill('Row 12');
+    await page.waitForTimeout(400); // It is still there after a moment.
     expect(await shows(filter)).toBe(true);
+    await expect(filter).toBeFocused();
     await filter.fill('Row 30');
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(cell(page, 0, 'name')).toHaveText('Row 30');
@@ -251,6 +254,40 @@ test('virtual rows lower than their content keep the active cell in view', async
   expect((await activeCell(page).boundingBox())?.height).toBe(24);
   await expect(activeCell(page).locator('xpath=..').locator('td[data-column-id="name"]')).toHaveText('Row 41');
 });
+
+test('virtual rows in a page without heights: only those in view are drawn', async ({ page }) => {
+  await open(page, '&virtual=30&plain');
+  const box = page.locator('[data-ogrid-scroll-container]').first();
+  await expect.poll(() => box.evaluate((el) => el.clientHeight > 300 && el.clientHeight <= window.innerHeight && el.scrollHeight > 3 * el.clientHeight)).toBe(true);
+  expect(await box.locator('tbody tr[data-row-id]').count()).toBeLessThan(100);
+  await box.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(page.locator('tr[data-row-id="299"]')).toBeVisible();
+});
+
+for (const query of ['&nofilter', '&nofilter&dialog']) {
+  test(`a screen reader finds the grid again after a popover closed (${query})`, async ({ page }) => {
+    const buttons = () => page.getByRole('button').count();
+    const chooser = page.getByRole('button', { name: /Column Visibility/ });
+    const open: Record<string, () => Promise<void>> = {
+      chooser: () => chooser.click(),
+      editor: () => cell(page, 1, 'due').dblclick(),
+      note: async () => { await cell(page, 1, 'c0').click(); await page.keyboard.press('Shift+F2'); },
+    };
+    for (const show of Object.values(open)) {
+      await page.goto(`/?layout${query}`); // Each as the first of its page.
+      await waitForGrid(page);
+      const before = await buttons();
+      await show();
+      const popover = page.getByRole('dialog').last();
+      await expect(popover).toBeVisible();
+      await expect.poll(() => popover.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await page.waitForTimeout(350); // What is behind it is hidden after a moment.
+      await page.keyboard.press('Escape');
+      await expect(chooser).toHaveCount(1);
+      await expect.poll(buttons).toBe(before);
+    }
+  });
+}
 
 test.describe('Keyboard inside overlays', () => {
   test('the highlighted choice scrolls into view', async ({ page }) => {

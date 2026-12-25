@@ -97,3 +97,27 @@ describe('SideBar filters panel', () => {
     expect(onFilterChange).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('SideBar value lists', () => {
+  it('draws many values as they are scrolled to, and keeps the match mode', () => {
+    const onFilterChange = jest.fn();
+    render(<SideBar {...baseProps({
+      activePanel: 'filters', panels: ['columns', 'filters'], onFilterChange,
+      filterableColumns: [{ columnId: 'c', name: 'City', filterField: 'c', filterType: 'multiSelect' }],
+      filterOptions: { c: Array.from({ length: 5000 }, (_, i) => `v${i}`) },
+      filters: { c: { type: 'multiSelect', value: ['v1', 'v4000'], mode: 'none' } },
+    })} />);
+    const group = screen.getByRole('group', { name: 'City options' });
+    const boxes = () => group.querySelectorAll('input');
+    expect(boxes()).toHaveLength(100);
+    Object.defineProperties(group, { clientHeight: { value: 120 }, scrollHeight: { value: 2000 } });
+    group.scrollTop = 500;
+    fireEvent.scroll(group);
+    expect(boxes()).toHaveLength(100);
+    group.scrollTop = 1880;
+    fireEvent.scroll(group);
+    expect(boxes()).toHaveLength(200);
+    fireEvent.click(screen.getByLabelText('v1'));
+    expect(onFilterChange).toHaveBeenLastCalledWith('c', { type: 'multiSelect', value: ['v4000'], mode: 'none' });
+  });
+});

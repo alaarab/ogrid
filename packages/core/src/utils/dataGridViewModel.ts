@@ -65,7 +65,8 @@ export interface HeaderFilterConfig {
   multiSelectMode?: MultiSelectFilterMode;
   /** Multi-select: the match modes offered (Any of / None of, plus All of for `multiValue` columns). */
   multiSelectModes?: readonly MultiSelectFilterMode[];
-  options?: FilterOption[];
+  /** Multi-select: the options, or a function that gives them when the filter opens. */
+  options?: FilterOption[] | (() => FilterOption[]);
   isLoadingOptions?: boolean;
   textValue?: string;
   onTextChange?: (value: string) => void;
@@ -131,7 +132,7 @@ export function getHeaderFilterConfig<T>(
   if (filterType === 'multiSelect') {
     return {
       ...base,
-      options: filterable?.options ?? input.filterOptions[filterField] ?? [],
+      options: filterable?.options ?? (() => input.filterOptions[filterField] ?? []),
       isLoadingOptions: filterable?.options ? false : input.loadingFilterOptions[filterField] ?? false,
       selectedValues: filterValue?.type === 'multiSelect' ? filterValue.value : EMPTY_SELECTED_VALUES,
       multiSelectMode: filterValue?.type === 'multiSelect' ? (filterValue.mode ?? 'any') : 'any',

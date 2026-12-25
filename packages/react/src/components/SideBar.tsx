@@ -351,36 +351,60 @@ function FiltersPanel(props: {
               </div>
             )}
             {col.filterType === 'multiSelect' && (
-              // biome-ignore lint/a11y/useSemanticElements: a fieldset would introduce default border/padding and change the panel layout; role="group" on a styled div is intentional
-              <div style={multiSelectContainerStyle} role="group" aria-label={`${col.name} options`}>
-                {(filterOptions[filterKey] ?? []).map((opt) => {
-                  const value = getFilterOptionValue(opt);
-                  const selected = fv?.type === 'multiSelect' ? fv.value.includes(value) : false;
-                  return (
-                    <label key={value} style={multiSelectLabelStyle}>
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={(e) => {
-                          const current = fv?.type === 'multiSelect' ? fv.value : [];
-                          const next = e.target.checked
-                            ? [...current, value]
-                            : current.filter((v) => v !== value);
-                          // Keep the match mode (None of / All of) set from the column header.
-                          const mode = fv?.type === 'multiSelect' ? fv.mode : undefined;
-                          onFilterChange(filterKey, next.length > 0 ? { type: 'multiSelect', value: next, ...(mode ? { mode } : {}) } : undefined);
-                        }}
-                      />
-                      <span>{getFilterOptionLabel(opt)}</span>
-                    </label>
-                  );
-                })}
-              </div>
+              <SideBarValues
+                name={col.name}
+                options={filterOptions[filterKey] ?? NO_OPTIONS}
+                filter={fv?.type === 'multiSelect' ? fv : undefined}
+                onChange={(filter) => onFilterChange(filterKey, filter)}
+              />
             )}
           </div>
         );
       })}
     </>
+  );
+}
+
+const NO_OPTIONS: FilterOption[] = [];
+/** How many values are drawn at first, and again each time somebody scrolls to the end of them. */
+const VALUES_AT_A_TIME = 100;
+
+type MultiSelectValue = Extract<FilterValue, { type: 'multiSelect' }>;
+
+/** The values of a column, to choose from. */
+function SideBarValues({ name, options, filter, onChange }: {
+  name: string;
+  options: FilterOption[];
+  filter: MultiSelectValue | undefined;
+  onChange: (filter: MultiSelectValue | undefined) => void;
+}): React.ReactElement {
+  const [count, setCount] = React.useState(VALUES_AT_A_TIME);
+  const current = filter?.value ?? [];
+  const selected = new Set(current);
+  const handleScroll = ({ currentTarget: box }: React.UIEvent<HTMLElement>) => {
+    if (count < options.length && box.scrollTop + 2 * box.clientHeight >= box.scrollHeight) setCount(count + VALUES_AT_A_TIME);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would introduce default border/padding and change the panel layout; role="group" on a styled div is intentional
+    <div style={multiSelectContainerStyle} role="group" aria-label={`${name} options`} onScroll={handleScroll}>
+      {options.slice(0, count).map((opt) => {
+        const value = getFilterOptionValue(opt);
+        return (
+          <label key={value} style={multiSelectLabelStyle}>
+            <input
+              type="checkbox"
+              checked={selected.has(value)}
+              onChange={(e) => {
+                const next = e.target.checked ? [...current, value] : current.filter((v) => v !== value);
+                // Keep the match mode (None of / All of) set from the column header.
+                onChange(next.length > 0 ? { type: 'multiSelect', value: next, ...(filter?.mode ? { mode: filter.mode } : {}) } : undefined);
+              }}
+            />
+            <span>{getFilterOptionLabel(opt)}</span>
+          </label>
+        );
+      })}
+    </div>
   );
 }
 

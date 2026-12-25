@@ -161,6 +161,7 @@ export type {
   FindScope,
   IFindOptions,
   IFindMatch,
+  IFindSearch,
   IFindSource,
   IFindFormulaEdit,
   IReplacePlan,

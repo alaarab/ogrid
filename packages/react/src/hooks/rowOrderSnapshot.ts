@@ -90,6 +90,8 @@ export function isEditLikeChange<T>(prev: readonly T[], next: readonly T[], edit
   if (prev === next) return true;
   if (next.length === 0 || editPending) return true;
   if (prev.length === 0) return false;
+  // Most changes leave rows where they are.
+  if (prev.some((row, i) => row === next[i])) return true;
   const nextRows = new Set<T>(next);
   for (const row of prev) {
     if (nextRows.has(row)) return true;
@@ -217,6 +219,8 @@ export function applySnapshot<T>(
   }
 
   if (getRowId === undefined) return null;
+  const replaced = replaceRows(snapshot, data, getRowId);
+  if (replaced) return { rows: replaced, snapshot: { ...snapshot, data, rows: replaced } };
   const byId = indexById(data, getRowId);
   if (byId === null) return null;
 
@@ -257,6 +261,24 @@ export function applySnapshot<T>(
   }
 
   return { rows, snapshot: { kind: 'ids', data, ids, knownIds: new Set(byId.keys()), rows } };
+}
+
+/**
+ * The rows of the snapshot with the row objects of `data`, when `data` has the
+ * same ids in the same places: a change of cells, by far the most frequent one.
+ * `null` when rows were added, removed or moved.
+ */
+function replaceRows<T>(snapshot: IdSnapshot<T>, data: readonly T[], getRowId: (row: T) => unknown): T[] | null {
+  if (data.length !== snapshot.data.length) return null;
+  const changed = new Map<T, T>();
+  for (let i = 0; i < data.length; i++) {
+    const before = snapshot.data[i] as T;
+    const row = data[i];
+    if (row === before) continue;
+    if (row === undefined || getRowId(row) !== getRowId(before)) return null;
+    changed.set(before, row);
+  }
+  return changed.size === 0 ? snapshot.rows : snapshot.rows.map((row) => changed.get(row) ?? row);
 }
 
 /**

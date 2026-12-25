@@ -47,13 +47,15 @@ const columns: IColumnDef<Row>[] = [
 
 function App() {
   return (
-    <OGrid
-      columns={columns}
-      data={data}
-      getRowId={(r) => r.id}
-      virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
-      statusBar
-    />
+    <div style={{ height: 500 }}>
+      <OGrid
+        columns={columns}
+        data={data}
+        getRowId={(r) => r.id}
+        virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
+        statusBar
+      />
+    </div>
   );
 }
 ```
@@ -66,6 +68,10 @@ The `OGrid` component has the same props across all React UI packages. To switch
 :::
 
 All 10,000 rows are tracked (check the status bar), but only the visible rows plus a small overscan buffer are actually in the DOM.
+
+### Height of the grid
+
+Put the grid in a box with a height, as above, or in a flex or grid layout that gives it one. It fills the box and scrolls inside it. Without one it is as high as its rows, up to the height of the window. Set the CSS variable `--ogrid-virtual-scroll-max-height` on the grid or a parent for another limit, such as `400px`.
 
 ## How It Works
 

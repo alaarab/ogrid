@@ -65,6 +65,7 @@ All notable changes to OGrid will be documented in this file.
 - `getOverlayContainer` and `getPopoverContainer` (`@alaarab/ogrid-react`) tell where to mount an overlay of your own so that it shows above a dialog.
 - Custom functions can say which arguments are one value (`oneValue`), so that they work on arrays, and have a `category`.
 - MCP: `search_docs` takes a `category`, and `get_docs` accepts links to pages of the documentation.
+- **`useRowEdits(setRows, getRowId)`**: an `onCellValueChanged` for rows in React state. It puts all cells of a paste, a fill or a cleared range in at once. With a `rows.map(…)` for each cell, clearing a column of 30,000 rows took 6.7 s; now it takes less than 0.1 s.
 - **Our own Excel engine** (`@alaarab/ogrid-react-xlsx/workbook`): reads, changes and writes `.xlsx`, `.xlsm` and CSV files without a grid or React, in browsers, workers, Node.js and Bun. It covers what ExcelJS did, including reading and writing large files bit by bit. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine).
 - `isImeKeyEvent` (`@alaarab/ogrid-core`): tells whether a key press belongs to an input method (Japanese, Chinese, Korean, ...). Use it in custom cell editors so the Enter that accepts a suggestion doesn't commit the cell.
 - **Screen reader announcements** (`@alaarab/ogrid-react-radix`, `-react-fluent`): sorting, filtering, opening an editor, changing a value, pasting, paging and selecting rows are now read out, as the accessibility guide described. Translate or reword them with the new `announcements` prop, or pass `false` to turn them off.
@@ -92,6 +93,10 @@ All notable changes to OGrid will be documented in this file.
 - Text and numbers that don't fit a cell end in an ellipsis.
 - MCP: `update_cell` edits the row that is displayed at `rowIndex`. Pass the grid's `getRowId` to `connectGridToBridge` to write through the grid API. `onCellUpdate` gets the displayed row as its fourth argument.
 - MCP: An empty `sortModel` removes the sort. It used to bring back the default sort.
+- **Grids with many rows update faster**. One changed row of 100,000 takes 10 ms instead of 38, also with `formulas` (68) and 15 ms with row dragging (113). With value filters on columns with many different values it took seconds: their lists are now made when a filter opens. The Filters panel of the side bar draws long lists as they are scrolled to.
+- **Find is faster in large grids**: from 50,000 cells on, it searches after a short pause in typing, or at once with Enter, and a change of a few rows only searches those. `findMatches` takes the search before as its last argument.
+- **Inserting and deleting rows and columns is faster in Excel files with many formulas** (`@alaarab/ogrid-react-xlsx`): only formulas that can come to something else are calculated again. `FormulaEngine.take` has a `shift` argument for this.
+- The `options` of `HeaderFilterConfig` and of `ColumnHeaderFilter` can be a function that returns the list, and are one in headers without `filterable.options`.
 - **Running totals recalculate faster**: 4,000 rows of `=SUM($A$1:A2)`-style formulas take about 1.1 s instead of 5.7 s.
 - **Clearing the sort restores the order of your data**: rows used to stay in the last sorted order.
 - **Clicking outside a popover editor keeps what you picked** (date, time, color, slider, tags and your own editors), as it does for the text editor. Escape still discards it.
@@ -107,6 +112,10 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- **Virtual rows in a page without a height**: the grid is as high as the window at most, and draws only the rows in view. It drew all of them, and 100,000 rows made the page hang. The CSS variable `--ogrid-virtual-scroll-max-height` sets another limit.
+- Fluent: a screen reader finds the page again after the column chooser, a popover editor, a note or the validation dialog closed in a grid without filters. It stayed hidden.
+- Fluent: in a modal `<dialog>` or a frame, a filter that is used as soon as it opens no longer closes, and what is typed right away isn't lost.
+- A cell with a circular reference stays `#CIRC!` when `INDIRECT` or `OFFSET` leads to it.
 - Grids with virtual rows draw their first rows on a server and in jsdom, where nothing has a height. They were empty there, also editable Excel sheets in your own tests.
 - Adding or removing a column no longer crashes a sorted or filtered grid with `formulas`, or sorts it by another column.
 - The status bar and the lists of value filters use the results of formulas, and leave out cells hidden under a merged cell.

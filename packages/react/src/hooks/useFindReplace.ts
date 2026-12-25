@@ -14,7 +14,7 @@
  *   const find = useFindReplace({
  *     rows, columns, getRowId: (r) => r.id,
  *     activeCell: range.activeCell,
- *     onNavigate: (m) => range.setActiveCell({ row: m.rowIndex, col: m.columnIndex }),
+ *     onNavigate: (m) => range.setCurrentCell({ row: m.rowIndex, col: m.columnIndex }),
  *     onCellEdit: (events) => setRows((prev) => applyEvents(prev, events)),
  *   });
  *
@@ -33,6 +33,7 @@ import {
 import type {
   IFindOptions,
   IFindMatch,
+  IFindSearch,
   IFindSource,
   IFindFormulaEdit,
   ICellValueChangedEvent,
@@ -128,8 +129,23 @@ export interface UseFindReplaceResult {
 
 const EMPTY_RESULT: FindReplaceResult = { replaced: 0, skipped: 0, skippedReadOnly: 0, skippedInvalid: 0, skippedFormula: 0 };
 
-function matchKey(rowId: RowId, columnId: string): string {
-  return `${String(rowId)}\u0000${columnId}`;
+/** From this many cells on, a search waits for a pause in typing. */
+const LARGE_GRID = 50_000;
+const SEARCH_PAUSE_MS = 150;
+const NO_MATCHES: IFindMatch[] = [];
+
+/** What to search. */
+interface Search<T> {
+  source: IFindSource<T>;
+  query: string;
+  options: Required<IFindOptions>;
+  scopeRange: ISelectionRange | null;
+}
+
+type Cell = Pick<IFindMatch, 'rowId' | 'columnId'>;
+
+function indexOfCell(matches: readonly IFindMatch[], cell: Cell | null): number {
+  return cell ? matches.findIndex((match) => match.rowId === cell.rowId && match.columnId === cell.columnId) : -1;
 }
 
 function isMultiCell(range: ISelectionRange | null | undefined): range is ISelectionRange {
@@ -159,7 +175,7 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
   const [replacement, setReplacement] = useState('');
   const [options, setOptionsState] = useState<Required<IFindOptions>>(() => ({ ...DEFAULT_FIND_OPTIONS, ...defaultOptions }));
   const [scopeRange, setScopeRange] = useState<ISelectionRange | null>(null);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [currentCell, setCurrentCell] = useState<Cell | null>(null);
   const [lastResult, setLastResult] = useState<FindReplaceResult | null>(null);
   const [replacing, setReplacing] = useState(false);
   /** Last visited cell; next/prev continue from here when the current match is gone. */
@@ -174,41 +190,65 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
     [rows, columns, getRowId, getFormula, getFormulaValue, isCoveredCell]
   );
 
-  // A single-cell (or no) selection searches the whole grid, as in Excel.
-  const effectiveMatches = useMemo(() => {
-    if (!isOpen) return [];
+  const wanted = useMemo<Search<T>>(() => ({ source, query, options, scopeRange }), [source, query, options, scopeRange]);
+  const wantedRef = useLatestRef(wanted);
+  const [searched, setSearched] = useState(wanted);
+  const waits = isOpen && query !== '' && rows.length * columns.length > LARGE_GRID;
+  const search = waits ? searched : wanted;
+  const isPending = search !== wanted;
+  const isNewSearch = search.query !== query || search.options !== options || search.scopeRange !== scopeRange;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another letter puts the search off; a change of data doesn't, or live data would put it off forever
+  useEffect(() => {
+    if (!isPending) return;
+    const id = setTimeout(() => setSearched(wantedRef.current), SEARCH_PAUSE_MS);
+    return () => clearTimeout(id);
+  }, [isPending, query, options, scopeRange, wantedRef]);
+
+  // The last few searches: the next one starts from their matches.
+  const pastRef = useRef<(IFindSearch<T> & Pick<Search<T>, 'options' | 'scopeRange'>)[]>([]);
+  const run = useCallback(({ source, query, options, scopeRange }: Search<T>): IFindMatch[] => {
+    // A single-cell (or no) selection searches the whole grid, as in Excel.
     const range = options.scope === 'selection' && isMultiCell(scopeRange) ? scopeRange : null;
-    return findMatches(source, query, range ? options : { ...options, scope: 'grid' }, range);
-  }, [isOpen, source, query, options, scopeRange]);
+    const past = pastRef.current.filter((one) => one.options === options && one.scopeRange === scopeRange);
+    const previous = past.find((one) => one.query === query) ?? past[0];
+    const matches = findMatches(source, query, range ? options : { ...options, scope: 'grid' }, range, previous);
+    pastRef.current = [{ source, query, options, scopeRange, matches }, ...past.filter((one) => one !== previous || one.query !== query)].slice(0, 3);
+    return matches;
+  }, []);
 
-  const indexByKey = useMemo(() => {
-    const m = new Map<string, number>();
-    effectiveMatches.forEach((match, i) => {
-      m.set(matchKey(match.rowId, match.columnId), i);
-    });
-    return m;
-  }, [effectiveMatches]);
+  const effectiveMatches = useMemo(() => {
+    if (isOpen) return run(search);
+    pastRef.current = [];
+    return NO_MATCHES;
+  }, [isOpen, search, run]);
 
-  const activeIndex = activeKey != null ? (indexByKey.get(activeKey) ?? -1) : -1;
+  /** The matches of what is in the box now, without the pause. */
+  const matchesNow = useCallback((): IFindMatch[] => {
+    if (!isPending) return effectiveMatches;
+    setSearched(wanted);
+    return run(wanted);
+  }, [isPending, effectiveMatches, wanted, run]);
+
+  const activeIndex = useMemo(() => indexOfCell(effectiveMatches, currentCell), [effectiveMatches, currentCell]);
   const activeMatch = activeIndex >= 0 ? (effectiveMatches[activeIndex] ?? null) : null;
 
   const goTo = useCallback((match: IFindMatch | undefined) => {
     if (!match) {
-      setActiveKey(null);
+      setCurrentCell(null);
       return;
     }
     anchorRef.current = { rowIndex: match.rowIndex, columnIndex: match.columnIndex };
-    setActiveKey(matchKey(match.rowId, match.columnId));
+    setCurrentCell({ rowId: match.rowId, columnId: match.columnId });
     onNavigateRef.current?.(match);
   }, [onNavigateRef]);
 
   // After a search change, jump to the first match at or after the active cell.
   useEffect(() => {
-    if (!pendingJumpRef.current) return;
+    if (!pendingJumpRef.current || isNewSearch) return;
     pendingJumpRef.current = false;
     const i = findNextMatchIndex(effectiveMatches, activeCellRef.current, 1, options.searchOrder, true);
     goTo(i >= 0 ? effectiveMatches[i] : undefined);
-  }, [effectiveMatches, options.searchOrder, activeCellRef, goTo]);
+  }, [effectiveMatches, isNewSearch, options.searchOrder, activeCellRef, goTo]);
 
   const searchChanged = useCallback(() => {
     pendingJumpRef.current = true;
@@ -217,8 +257,10 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
 
   const setQuery = useCallback((q: string) => {
     setQueryState(q);
+    // Or the next search would show the matches of the last one until it starts.
+    if (q === '') setSearched({ ...wantedRef.current, query: '' });
     searchChanged();
-  }, [searchChanged]);
+  }, [searchChanged, wantedRef]);
 
   const setOptions = useCallback((partial: Partial<IFindOptions>) => {
     setOptionsState((prev) => ({ ...prev, ...partial }));
@@ -228,13 +270,14 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
   const open = useCallback((nextMode: FindReplaceMode = 'find') => {
     setModeState(nextMode === 'replace' && canReplace ? 'replace' : 'find');
     setScopeRange(selectionRef.current ?? null);
+    setSearched(wantedRef.current);
     setIsOpen(true);
     setLastResult(null);
-  }, [canReplace, selectionRef]);
+  }, [canReplace, selectionRef, wantedRef]);
 
   const close = useCallback(() => {
     setIsOpen(false);
-    setActiveKey(null);
+    setCurrentCell(null);
     setLastResult(null);
   }, []);
 
@@ -243,14 +286,19 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
   }, [canReplace]);
 
   const step = useCallback((direction: 1 | -1) => {
-    const n = effectiveMatches.length;
+    const matches = matchesNow();
+    const n = matches.length;
     if (n === 0) return;
     setLastResult(null);
-    const i = activeIndex >= 0
-      ? (activeIndex + direction + n) % n
-      : findNextMatchIndex(effectiveMatches, anchorRef.current ?? activeCellRef.current, direction, options.searchOrder, anchorRef.current == null);
-    goTo(effectiveMatches[i]);
-  }, [effectiveMatches, activeIndex, options.searchOrder, activeCellRef, goTo]);
+    // Enter before the search started: go to its first match, as a pause would.
+    if (isNewSearch) pendingJumpRef.current = false;
+    const from = isNewSearch ? null : anchorRef.current;
+    const at = isNewSearch ? -1 : indexOfCell(matches, currentCell);
+    const i = at >= 0
+      ? (at + direction + n) % n
+      : findNextMatchIndex(matches, from ?? activeCellRef.current, direction, options.searchOrder, from == null);
+    goTo(matches[i]);
+  }, [matchesNow, isNewSearch, currentCell, options.searchOrder, activeCellRef, goTo]);
 
   const next = useCallback(() => step(1), [step]);
   const prev = useCallback(() => step(-1), [step]);
@@ -273,26 +321,38 @@ export function useFindReplace<T>(params: UseFindReplaceParams<T>): UseFindRepla
   }, [canReplace, onCellEditRef, source, query, replacement, options, getFormula]);
 
   const replace = useCallback((): FindReplaceResult => {
-    if (!activeMatch) {
+    const matches = isNewSearch ? NO_MATCHES : matchesNow();
+    const at = indexOfCell(matches, currentCell);
+    const match = matches[at];
+    if (!match) {
       step(1);
       return EMPTY_RESULT;
     }
-    const result = apply([activeMatch]);
-    const n = effectiveMatches.length;
+    const result = apply([match]);
     // Move on to the next match; the replaced cell may still match (e.g. "a" -> "aa").
-    if (n > 1) goTo(effectiveMatches[(activeIndex + 1) % n]);
+    if (matches.length > 1) goTo(matches[(at + 1) % matches.length]);
     return result;
-  }, [activeMatch, activeIndex, apply, effectiveMatches, goTo, step]);
+  }, [currentCell, isNewSearch, matchesNow, apply, goTo, step]);
 
   const replaceAll = useCallback((): FindReplaceResult => {
-    setActiveKey(null);
-    return apply(effectiveMatches);
-  }, [apply, effectiveMatches]);
+    setCurrentCell(null);
+    return apply(matchesNow());
+  }, [apply, matchesNow]);
 
-  const isMatch = useCallback(
-    (rowId: RowId, columnId: string) => indexByKey.has(matchKey(rowId, columnId)),
-    [indexByKey]
-  );
+  const isMatch = useMemo(() => {
+    let columnsOf: Map<RowId, Set<string>> | undefined;
+    return (rowId: RowId, columnId: string) => {
+      if (!columnsOf) {
+        columnsOf = new Map();
+        for (const match of effectiveMatches) {
+          const columns = columnsOf.get(match.rowId);
+          if (columns) columns.add(match.columnId);
+          else columnsOf.set(match.rowId, new Set([match.columnId]));
+        }
+      }
+      return columnsOf.get(rowId)?.has(columnId) ?? false;
+    };
+  }, [effectiveMatches]);
 
   const statusText = replacing ? 'Waiting for validation…' : lastResult
     ? formatReplaceStatus(lastResult)

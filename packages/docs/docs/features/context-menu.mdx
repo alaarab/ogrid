@@ -17,15 +17,12 @@ Right-click any cell to open a context menu with clipboard operations, undo/redo
 ## Quick Example
 
 ```tsx
-import { useCallback, useState } from 'react';
-import { OGrid, type ICellValueChangedEvent } from '@alaarab/ogrid-react-radix';
+import { useState } from 'react';
+import { OGrid, useRowEdits } from '@alaarab/ogrid-react-radix';
 
 function App() {
   const [data, setData] = useState<Row[]>(initialData);
-  const applyEdit = useCallback((e: ICellValueChangedEvent<Row>) => {
-    setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)));
-    // persist change...
-  }, []);
+  const saveEdit = useRowEdits(setData, (row) => row.id);
 
   return (
     <OGrid
@@ -33,7 +30,7 @@ function App() {
       data={data}
       getRowId={(r) => r.id}
       editable
-      onCellValueChanged={applyEdit}
+      onCellValueChanged={saveEdit}
     />
   );
 }

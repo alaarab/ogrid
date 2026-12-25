@@ -32,7 +32,7 @@ React 17, 18 and 19 are supported by the grid kits, hooks and optional editors. 
 
 ```tsx
 import { useRef, useState } from 'react';
-import { OGrid, type IColumnDef, type IOGridApi } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits, type IColumnDef, type IOGridApi } from '@alaarab/ogrid-react-radix';
 
 interface Employee {
   id: string;
@@ -53,6 +53,7 @@ export default function App() {
     { id: '1', name: 'Alex', department: 'Engineering', salary: 90000 },
     { id: '2', name: 'Sam', department: 'Finance', salary: 85000 },
   ]);
+  const saveEdit = useRowEdits(setEmployees, (employee) => employee.id);
   const gridRef = useRef<IOGridApi<Employee>>(null);
 
   return (
@@ -70,10 +71,7 @@ export default function App() {
         cellReferences
         findReplace
         statusBar
-        onCellValueChanged={({ item, columnId, newValue }) => {
-          setEmployees((rows) => rows.map((row) =>
-            row.id === item.id ? { ...row, [columnId]: newValue } : row));
-        }}
+        onCellValueChanged={saveEdit}
       />
     </div>
   );
@@ -177,20 +175,20 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 
 | Entry | Minified + Brotli | Budget |
 |---|---|---|
-| core | 36.04 kB | 36.3 kB |
+| core | 36.23 kB | 36.5 kB |
 | core formula assist (lazy) | 5.48 kB | 5.6 kB |
-| core Excel functions (lazy) | 33.02 kB | 33.3 kB |
-| react | 179.37 kB | 180.4 kB |
-| react-radix | 213.35 kB | 214.5 kB |
+| core Excel functions (lazy) | 33.00 kB | 33.3 kB |
+| react | 181.25 kB | 182.3 kB |
+| react-radix | 215.00 kB | 216.2 kB |
 | react-radix (PaginationControls only) | 22.96 kB | 23.2 kB |
-| react-fluent | 253.10 kB | 254.5 kB |
-| react-fluent (PaginationControls only) | 32.58 kB | 32.8 kB |
-| react-xlsx | 355.84 kB | 357.7 kB |
+| react-fluent | 255.32 kB | 256.7 kB |
+| react-fluent (PaginationControls only) | 32.60 kB | 32.9 kB |
+| react-xlsx | 357.57 kB | 359.5 kB |
 | react-xlsx workbook engine only | 65.75 kB | 66.2 kB |
-| react-xlsx-browser | 353.38 kB | 355.2 kB |
-| react validation form (lazy) | 7.78 kB | 7.9 kB |
-| react-radix validation dialog (lazy) | 10.80 kB | 11 kB |
-| react-fluent validation dialog (lazy) | 56.24 kB | 56.6 kB |
+| react-xlsx-browser | 355.41 kB | 357.3 kB |
+| react validation form (lazy) | 7.81 kB | 7.9 kB |
+| react-radix validation dialog (lazy) | 10.88 kB | 11 kB |
+| react-fluent validation dialog (lazy) | 56.30 kB | 56.7 kB |
 | react-xlsx-browser validation dialog (lazy) | 10.57 kB | 10.7 kB |
 
 Main entries exclude the formula-assist module and validation dialogs where configured. Size-limit otherwise follows dynamic imports without code splitting. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.

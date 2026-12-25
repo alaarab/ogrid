@@ -367,3 +367,58 @@ test('a formula that undo brings back reads a sheet that nobody opened', () => {
   document.undo('Data');
   expect(document.getValue('Data', 0, 'B')).toBe(30);
 });
+
+describe('results after rows and columns came or went', () => {
+  test('stay where nothing that a formula reads is different', () => {
+    // Results that nobody could calculate show which formulas were.
+    const document = new XlsxWorkbookDocument(fileOf({
+      Data: [[1, f('A1*2', 'kept')], [2, f('SUM(A1:A3)', 'old')], [3, f('ROW()', 'old')], [4, f('SUM(A3:A4)', 'kept')]],
+      Other: [[f('Data!A1+1', 'kept')], [f('SUM(Data!A1:A3)', 'old')]],
+    }), NO_HEADER);
+    const column = (sheet: string, columnId: string) => Array.from({ length: document.sheet(sheet)?.rows.length ?? 0 }, (_, row) => document.getValue(sheet, row, columnId));
+    expect(column('Data', 'B')).toEqual(['kept', 'old', 'old', 'kept']);
+    document.insertRows('Data', 1);
+    expect(column('Data', 'B')).toEqual(['kept', null, 6, 4, 'kept']);
+    expect(column('Other', 'A')).toEqual(['kept', 6]);
+    // An edit counts for the next one, and for a sheet that nobody opened by then.
+    set(document, 'Data', 'A', 0, 10);
+    document.deleteRows('Data', 4);
+    expect(column('Data', 'B')).toEqual([20, null, 15, 4]);
+    expect(column('Other', 'A')).toEqual([11, 15]);
+    for (let i = 0; i < 3; i++) document.undo('Data');
+    expect(column('Data', 'B')).toEqual(['kept', 'old', 'old', 'kept']);
+  });
+
+  test('are those of a workbook in which everything is calculated', () => {
+    let seed = 5;
+    const random = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    const cell = () => `${random(4) ? '' : random(2) ? 'Data!' : 'Other!'}${random(3) ? '' : '$'}${'ABCDE'[random(5)]}${random(3) ? '' : '$'}${1 + random(9)}`;
+    const range = () => { const [row, column] = [1 + random(7), 'ABCDE'[random(5)]]; return `${random(3) ? '' : 'Other!'}${column}${row}:${column}${row + random(5)}`; };
+    const formulas = [
+      () => `${cell()}+${cell()}`, () => `SUM(${range()})`, () => `COUNTBLANK(${range()})`, () => `ROW(${cell()})`, () => `ABS(${range()})`, () => `SUM(${'ABCDE'[random(5)]}:E)`, () => `INDEX(${range()},2)`,
+      () => `OFFSET(${cell()},1,0)`, () => `SUMIF(${range()},">3",${cell()})`, () => `IF(${cell()}>4,${cell()},"x")`, () => 'SEQUENCE(2)', () => 'SUM(Data:Other!B2)', () => `MATCH(${random(9)},${range()},0)`,
+    ];
+    const formula = () => formulas[random(formulas.length)]?.() ?? '1';
+    for (let round = 0; round < 25; round++) {
+      const rows = () => Array.from({ length: 9 }, () => Array.from({ length: 5 }, () => (random(5) < 2 ? f(formula()) : random(4) ? random(12) : null)));
+      const document = new XlsxWorkbookDocument(fileOf({ Data: rows(), Other: rows() }), NO_HEADER);
+      const done: string[] = [];
+      for (let step = 0; step < 6; step++) {
+        const sheet = random(3) ? 'Data' : 'Other';
+        const [row, column, kind] = [random(8), random(4), random(6)];
+        done.push(`${sheet} ${kind} ${row} ${column}`);
+        if (kind < 2) document.insertRows(sheet, row, 1 + random(2));
+        else if (kind === 2) document.deleteRows(sheet, row, 1);
+        else if (kind === 3) document.insertColumns(sheet, column);
+        else if (kind === 4) document.undo(sheet);
+        else set(document, sheet, 'ABCDE'[column] ?? 'A', row, random(2) ? `=${formula()}` : random(12));
+        const again = new XlsxWorkbookDocument(readXlsx(writeXlsx(document.toWorkbook())), NO_HEADER);
+        again.workbook.calcProperties.fullCalcOnLoad = true;
+        for (const name of ['Data', 'Other']) {
+          const values = (from: XlsxWorkbookDocument) => (document.sheet(name)?.rows ?? []).map((_, r) => (document.sheet(name)?.columns ?? []).map(({ columnId }) => String(from.getValue(name, r, columnId) ?? '')));
+          expect({ done, name, values: values(document) }).toEqual({ done, name, values: values(again) });
+        }
+      }
+    }
+  });
+});

@@ -130,6 +130,19 @@ describe('applySnapshot', () => {
     expect(out?.rows[2]?.age).toBe(99);
   });
 
+  it('id snapshot: a change of cells keeps the ids, and the rows too when none of them is shown', () => {
+    const snapshot = createSnapshot(data, [d, b], getRowId) as IdSnapshot<Row>;
+    const edited = { ...d, age: 1 };
+    const applied = applySnapshot(snapshot, [a, b, c, edited], getRowId, keepAll);
+    expect(applied?.rows).toEqual([edited, b]);
+    expect(applied?.snapshot.kind === 'ids' && applied.snapshot.ids).toBe(snapshot.ids);
+    // `a` is filtered out, and stays so.
+    expect(applySnapshot(snapshot, [{ ...a, age: 0 }, b, c, d], getRowId, keepAll)?.rows).toEqual([d, b]);
+    expect(applySnapshot(snapshot, [...data], getRowId, keepAll)?.rows).toBe(snapshot.rows);
+    // Rows that changed places are no change of cells.
+    expect(applySnapshot(createSnapshot(data, data, getRowId), [b, a, c, d], getRowId, keepAll, 'source')?.rows).toEqual([b, a, c, d]);
+  });
+
   it('id snapshot: deleted ids drop out, the rest keep their order', () => {
     const snap = createSnapshot(data, byAge(data), getRowId);
     const out = applySnapshot(snap, [a, c, d], getRowId, keepAll);

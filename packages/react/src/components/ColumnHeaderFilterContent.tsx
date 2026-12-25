@@ -33,7 +33,8 @@ export interface IColumnHeaderFilterProps {
   multiSelectMode?: MultiSelectFilterMode;
   /** Multi-select: the match modes offered (Any of / None of, plus All of for `multiValue` columns). */
   multiSelectModes?: readonly MultiSelectFilterMode[];
-  options?: FilterOption[];
+  /** Multi-select: the options, or a function that gives them when the filter opens. */
+  options?: FilterOption[] | (() => FilterOption[]);
   isLoadingOptions?: boolean;
   textValue?: string;
   onTextChange?: (value: string) => void;

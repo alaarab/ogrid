@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import { getHeaderFilterConfig } from '../utils';
+import { getFilterField, getHeaderFilterConfig } from '../utils';
 import type { HeaderFilterConfig, HeaderFilterConfigInput } from '../utils';
 import type { IColumnDef } from '../types';
 
@@ -25,6 +25,13 @@ function sameConfigValues(a: HeaderFilterConfig, b: HeaderFilterConfig): boolean
   return true;
 }
 
+/** Whether a field has the same list. Doesn't read a list that is made when it is read, see `listFilterOptions`. */
+function sameOptions(a: HeaderFilterConfigInput['filterOptions'], b: HeaderFilterConfigInput['filterOptions'], field: string): boolean {
+  if (a === b) return true;
+  const [before, now] = [a, b].map((options) => Object.getOwnPropertyDescriptor(options, field));
+  return !before?.get && !now?.get && before?.value === now?.value;
+}
+
 /**
  * Per-column ColumnHeaderFilter props, keyed by columnId. A column's config
  * keeps its identity until its own sort/filter/options change, so the kits'
@@ -42,12 +49,13 @@ export function useHeaderFilterConfigs<T>(
     for (const col of visibleCols) {
       let config = getHeaderFilterConfig(col, input);
       const prev = prevCache.get(col.columnId);
-      // The config's closures capture only the column and the input's handlers.
+      // The config's closures capture only the column, the input's handlers and its filter options.
       if (
         prev &&
         prev.col === col &&
         prev.input.onColumnSort === input.onColumnSort &&
         prev.input.onFilterChange === input.onFilterChange &&
+        (typeof config.options !== 'function' || sameOptions(prev.input.filterOptions, input.filterOptions, getFilterField(col))) &&
         sameConfigValues(prev.config, config)
       ) {
         config = prev.config;

@@ -8,6 +8,8 @@ import {
 import type { IRowOrderChange } from '@alaarab/ogrid-core';
 import type { ICellDropEvent, IColumnDef, ISelectionRange, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
+import { buildSheetRowIndex } from './ogridDerivations';
+import { idOfId, useRowIds, type RowIdList } from './useRowIds';
 import { elementAt, viewOf } from '../utils/domScope';
 
 /** Payload the grid puts on the DataTransfer for an internal row drag. */
@@ -132,12 +134,15 @@ function cellFromEvent(
  * another sheet are not in another order: they are others.
  */
 export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => RowId, enabled = true, sheetKey?: string): () => boolean {
-  const previousRef = useRef<{ sheetKey?: string; places: Map<RowId, number> } | null>(null);
+  const previousRef = useRef<{ sheetKey?: string; ids: RowIdList; places: Map<RowId, number> } | null>(null);
+  const ids = useRowIds(rows, getRowId);
   return useCallback(() => {
     if (!enabled) return false;
-    const previous = previousRef.current?.sheetKey === sheetKey ? previousRef.current?.places : undefined;
-    const next = new Map(rows.map((row, i) => [getRowId(row), i]));
-    previousRef.current = { sheetKey, places: next };
+    const before = previousRef.current?.sheetKey === sheetKey ? previousRef.current : null;
+    if (before?.ids === ids) return false;
+    const previous = before?.places;
+    const next = buildSheetRowIndex(ids, idOfId);
+    previousRef.current = { sheetKey, ids, places: next };
     if (!previous) return false;
     let last = -1;
     for (const id of next.keys()) {
@@ -147,7 +152,7 @@ export function useHostReordered<T>(rows: readonly T[], getRowId: (item: T) => R
       last = position;
     }
     return false;
-  }, [rows, getRowId, enabled, sheetKey]);
+  }, [ids, enabled, sheetKey]);
 }
 
 /** The order that rows were dropped in, of each sheet. */

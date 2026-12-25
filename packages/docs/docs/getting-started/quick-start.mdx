@@ -37,7 +37,7 @@ npm install @alaarab/ogrid-react-fluent @fluentui/react-components @fluentui/rea
 
 ```tsx title="App.tsx"
 import { useState } from 'react';
-import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits, type IColumnDef } from '@alaarab/ogrid-react-radix';
 
 interface Employee {
   id: number;
@@ -75,6 +75,7 @@ const columns: IColumnDef<Employee>[] = [
 
 export default function App() {
   const [rows, setRows] = useState(initialData);
+  const saveEdit = useRowEdits(setRows, (row) => row.id);
 
   return (
     <OGrid<Employee>
@@ -82,11 +83,7 @@ export default function App() {
       data={rows}
       getRowId={(row) => row.id}
       editable
-      onCellValueChanged={({ item, columnId, newValue }) =>
-        setRows((prev) =>
-          prev.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)),
-        )
-      }
+      onCellValueChanged={saveEdit}
       defaultPageSize={10}
       defaultSortBy="name"
       statusBar
@@ -102,7 +99,7 @@ export default function App() {
 ```tsx title="App.tsx"
 import { useState } from 'react';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
-import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-fluent';
+import { OGrid, useRowEdits, type IColumnDef } from '@alaarab/ogrid-react-fluent';
 
 interface Employee {
   id: number;
@@ -140,6 +137,7 @@ const columns: IColumnDef<Employee>[] = [
 
 export default function App() {
   const [rows, setRows] = useState(initialData);
+  const saveEdit = useRowEdits(setRows, (row) => row.id);
 
   return (
     <FluentProvider theme={webLightTheme}>
@@ -148,11 +146,7 @@ export default function App() {
         data={rows}
         getRowId={(row) => row.id}
         editable
-        onCellValueChanged={({ item, columnId, newValue }) =>
-          setRows((prev) =>
-            prev.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)),
-          )
-        }
+        onCellValueChanged={saveEdit}
         defaultPageSize={10}
         defaultSortBy="name"
         statusBar

@@ -120,16 +120,56 @@ export function replaceInCellText(text: string, query: string, replacement: stri
   return text.replace(new RegExp(escapeRegExp(query), 'gi'), () => replacement);
 }
 
+/** A search that was made before, see `findMatches`. */
+export interface IFindSearch<T> {
+  source: IFindSource<T>;
+  query: string;
+  matches: IFindMatch[];
+}
+
+/** With more changed rows than this, all rows are searched again. */
+const MAX_CHANGED_ROWS = 1000;
+
+/**
+ * Indexes of the rows that differ. `null` when other cells may differ as well:
+ * other columns, more or fewer rows, or formulas, whose results can change with
+ * any cell.
+ */
+function changedRows<T>(before: IFindSource<T>, now: IFindSource<T>): number[] | null {
+  if (before === now) return [];
+  if (now.getFormula || before.getFormula || before.columns !== now.columns || before.getRowId !== now.getRowId
+    || before.isCoveredCell !== now.isCoveredCell || before.items.length !== now.items.length) return null;
+  const rows: number[] = [];
+  for (let r = 0; r < now.items.length; r++) {
+    if (before.items[r] === now.items[r]) continue;
+    if (rows.length === MAX_CHANGED_ROWS) return null;
+    rows.push(r);
+  }
+  return rows;
+}
+
+/** Whether every cell that matches `query` matched `before` as well. */
+function narrows(before: string, query: string, options: IFindOptions): boolean {
+  if (before === query) return true;
+  if (before === '' || options.matchEntireCell) return false;
+  return options.matchCase ? query.includes(before) : query.toLowerCase().includes(before.toLowerCase());
+}
+
 /**
  * Every cell matching `query`, in visit order (`searchOrder`). With
  * `scope: 'selection'` only cells inside `selection` (row/column indexes into
  * `items`/`columns`) are searched; without a selection nothing matches.
+ *
+ * `previous` is an earlier search with the same options and selection. After
+ * another letter, or a change of a few rows, only the cells that can match now
+ * are looked at. When nothing changed, it gives back the same matches.
  */
 export function findMatches<T>(
   source: IFindSource<T>,
   query: string,
   options: IFindOptions = {},
   selection?: ISelectionRange | null,
+  previous?: IFindSearch<T>,
 ): IFindMatch[] {
   const matches: IFindMatch[] = [];
   const { items, columns } = source;
@@ -156,7 +196,20 @@ export function findMatches<T>(
       matches.push({ rowId: source.getRowId(item), columnId: column.columnId, rowIndex: r, columnIndex: c });
     }
   };
-  if ((options.searchOrder ?? 'byRows') === 'byColumns') {
+  const order = options.searchOrder ?? 'byRows';
+  const changed = previous && narrows(previous.query, query, options) ? changedRows(previous.source, source) : null;
+  if (previous && changed) {
+    if (changed.length === 0 && previous.query === query) return previous.matches;
+    const again = new Set(changed);
+    for (const match of previous.matches) {
+      if (again.has(match.rowIndex)) continue;
+      if (previous.query === query) matches.push(match);
+      else visit(match.rowIndex, match.columnIndex);
+    }
+    for (const r of changed) if (r >= r0 && r <= r1) for (let c = c0; c <= c1; c++) visit(r, c);
+    return changed.length === 0 ? matches : matches.sort((a, b) => (cellBefore(a.rowIndex, a.columnIndex, b.rowIndex, b.columnIndex, order) ? -1 : 1));
+  }
+  if (order === 'byColumns') {
     for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) visit(r, c);
   } else {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) visit(r, c);

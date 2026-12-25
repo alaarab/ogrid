@@ -3,6 +3,7 @@ import { getCellValue } from './cellValue';
 import { normalizeConditionFilter } from './conditionFilter';
 import { formatCellValue } from './cellFormatting';
 import { getMultiSelectCellValues } from './multiSelectFilter';
+import { createSortCollator } from '../workers/sortFilterPrimitives';
 
 export function getFilterOptionValue(option: FilterOption): string {
   return typeof option === 'string' ? option : option.value;
@@ -78,6 +79,8 @@ export function deriveFilterOptionsFromData<T>(
   }
 
   const out: Record<string, FilterOption[]> = {};
+  // One for all: `localeCompare` with options is some 20 times slower.
+  const collator = createSortCollator();
   for (const { col, field, labels, numeric } of lists) {
     // Values that look the same (a rounded price, a month) also say what they are.
     const seen = new Map<string, number>();
@@ -85,13 +88,11 @@ export function deriveFilterOptionsFromData<T>(
     // Dates and numbers are listed by value, everything else by the text on screen.
     const byValue = numeric || col.type === 'date' || col.type === 'numeric';
     out[field] = Array.from(labels, ([value, label]) => ({ value, label: label !== value && (seen.get(label) ?? 0) > 1 ? `${label} (${value})` : label }))
-      .sort((a, b) => compareOptions(byValue ? a.value : a.label, byValue ? b.value : b.label))
+      .sort((a, b) => collator.compare(byValue ? a.value : a.label, byValue ? b.value : b.label))
       .map((option) => (option.label === option.value ? option.value : option));
   }
   return out;
 }
-
-const compareOptions = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
 /** Get list of filter fields that use multiSelect (for useFilterOptions). */
 export function getMultiSelectFilterFields<T>(columns: IColumnDef<T>[]): string[] {

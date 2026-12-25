@@ -130,9 +130,7 @@ of the page uses; the per-hook pages cover the render glue for each one.
 const [data, setData] = useState(initialRows);
 
 // One writer. Undo replays through it with oldValue/newValue swapped.
-const applyEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
-  setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
-}, []);
+const applyEdit = useRowEdits(setData, getRowId);
 const undo = useUndoRedo<Employee>({ onCellValueChanged: applyEdit });
 const commit = undo.onCellValueChanged ?? applyEdit;
 
@@ -155,6 +153,7 @@ const clipboard = useCellClipboard<Employee>({ rangeSelection: range, rows: grid
 |---|---|---|
 | [`useHeadlessGrid`](/docs/spreadsheet-hooks/use-headless-grid) | Sort, filter, paginate, row selection, cell value resolution, server-side `dataSource` | nothing (start here) |
 | [`useInlineEdit`](/docs/spreadsheet-hooks/use-inline-edit) | Start / commit / cancel one cell edit with `valueParser` validation | `columns`, `getRowId` |
+| [`useRowEdits`](/docs/features/editing#saving-edits) | Puts edited values into rows in React state, all cells of a paste or fill at once | `setRows`, `getRowId` |
 | [`useRangeSelection`](/docs/spreadsheet-hooks/use-range-selection) | Anchor + focus rectangular range | `grid.rows.length`, `grid.columns.length` |
 | [`useFillHandle`](/docs/spreadsheet-hooks/use-fill-handle) | Drag the range corner to tile values across cells | `useRangeSelection` |
 | [`useCellClipboard`](/docs/spreadsheet-hooks/use-cell-clipboard) | Copy / cut / paste as Excel-compatible TSV | `useRangeSelection` |

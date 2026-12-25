@@ -111,6 +111,9 @@
     overflow-anchor: none;
     flex: 1;
     min-height: 0;
+    // In a parent without a height the scroll container would be as high as all
+    // rows together, and every row would be in view.
+    max-height: var(--ogrid-virtual-scroll-max-height, 100vh);
   }
 }
 

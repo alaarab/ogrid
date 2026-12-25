@@ -51,10 +51,11 @@ const columns = [
 
 ```tsx
 import { useState } from 'react';
-import { OGrid } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits } from '@alaarab/ogrid-react-radix';
 
 function App() {
   const [data, setData] = useState(initialData);
+  const saveEdit = useRowEdits(setData, (row) => row.id);
 
   return (
     <OGrid
@@ -62,9 +63,7 @@ function App() {
       data={data}
       getRowId={(r) => r.id}
       editable
-      onCellValueChanged={({ item, columnId, newValue }) => {
-        setData((rows) => rows.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)));
-      }}
+      onCellValueChanged={saveEdit}
     />
   );
 }

@@ -2,11 +2,13 @@
 import { Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, Button, TabList, Tab } from '@fluentui/react-components';
 import { DataValidationForm, useValidationDialogMotion, type DataValidationDialogProps, type ValidationTab } from '@alaarab/ogrid-react/data-validation';
 import { useRef } from 'react';
+import { useFocusTrap } from '../focusTrap';
 import styles from './DataValidationDialog.module.scss';
 /** Fluent modal and tabs, loaded only when validation needs a dialog. */
 export default function DataValidationDialog(p: DataValidationDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useValidationDialogMotion(dialogRef);
+  useFocusTrap();
   return <Dialog open onOpenChange={(_e, data) => { if (!data.open) p.onClose(); }}>
     <DialogSurface ref={dialogRef} mountNode={p.container?.closest('dialog') ? p.container : undefined} style={p.theme} className={styles.surface}>
       <style>{styles.__css}</style>

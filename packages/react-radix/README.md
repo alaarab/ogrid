@@ -8,7 +8,7 @@ npm install @alaarab/ogrid-react-radix react react-dom @radix-ui/react-checkbox 
 
 ```tsx
 import { useState } from 'react';
-import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits, type IColumnDef } from '@alaarab/ogrid-react-radix';
 
 interface Row { id: string; name: string }
 
@@ -19,15 +19,13 @@ const columns: IColumnDef<Row>[] = [
 
 export function Example() {
   const [rows, setRows] = useState<Row[]>([{ id: '1', name: 'Alex' }]);
+  const saveEdit = useRowEdits(setRows, (row) => row.id);
   return (
     <div style={{ height: 400 }}>
       <OGrid<Row>
         data={rows} columns={columns} getRowId={(row) => row.id}
         editable cellSelection cellReferences findReplace statusBar
-        onCellValueChanged={({ item, columnId, newValue }) => {
-          setRows((data) => data.map((row) =>
-            row.id === item.id ? { ...row, [columnId]: newValue } : row));
-        }}
+        onCellValueChanged={saveEdit}
       />
     </div>
   );

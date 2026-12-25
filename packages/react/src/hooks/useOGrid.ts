@@ -35,7 +35,6 @@ import { useOGridFullScreen } from './useOGridFullScreen';
 import { useSortFilterColumns, QUICK_FILTER_FIELDS } from './useSortFilterColumns';
 import {
   buildStatusBarConfig,
-  buildSheetRowIndex,
   isFullyVirtualized,
   resolveColumnChooserPlacement,
   resolveDefaultSortField,
@@ -283,7 +282,7 @@ export function useOGrid<T>(
   const { showRowNumbers: showRowNumbersResolved, showColumnLetters: showColumnLettersResolved, showNameBox } = chrome;
   const showActiveCellChange = chrome.reportActiveCell;
   const rowsAbove = Math.max(0, Math.trunc(props.firstRowNumber ?? 1) - 1);
-  const { sheetItems, formulaRowMap } = useOGridSheetCoordinates(
+  const { sheetItems, sheetRowById, formulaRowMap } = useOGridSheetCoordinates(
     chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging, rowsAbove,
   );
   const { allFilteredItems } = dataFetchingState;
@@ -312,7 +311,7 @@ export function useOGrid<T>(
   }, [hiddenRowSet, props.formulas, sheetItems, getRowId, isSheetRowFiltered]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
     useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
-  const formulaRowById = useMemo(() => props.formulas && !isServerSide ? buildSheetRowIndex(sheetItems, getRowId) : null, [sheetItems, getRowId, props.formulas, isServerSide]);
+  const formulaRowById = props.formulas ? sheetRowById : null;
   const formulaColById = useMemo(() => new Map(columns.map(({ columnId }, col) => [columnId, col])), [columns]);
   // By id: the next render sorts with it first, and can have other columns by then.
   const valueWithFormulas = useCallback((item: T, column: ICoreColumnDef<T>): unknown => {

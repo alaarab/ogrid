@@ -29,9 +29,7 @@ import { OGrid } from '@alaarab/ogrid-react-radix';
   data={rows}
   getRowId={(r) => r.id}
   editable
-  onCellValueChanged={({ item, columnId, newValue }) => {
-    setRows((prev) => prev.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)));
-  }}
+  onCellValueChanged={saveEdit} // const saveEdit = useRowEdits(setRows, (row) => row.id)
 />;
 ```
 

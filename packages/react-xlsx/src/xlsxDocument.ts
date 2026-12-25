@@ -8,7 +8,7 @@
 
 import { UndoRedoStack, triggerBlobDownload, columnLetterToIndex, type ICellNote, type IDataValidationRule, type ISpillRange, type RowId } from '@alaarab/ogrid-core';
 import { FormulaError, type FormulaEngine, type IFormulaFunction, type IGridDataAccessor, type StructureAxis } from '@alaarab/ogrid-core/formula';
-import { arrayBlock, Calculator, isCalculated, type Place } from './calculator';
+import { arrayBlock, Calculator, isCalculated, type Place, type ShiftSince } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { writeSheetNotes } from './cellNotes';
 import { cellInput, isBlank, isKeptText, withoutMark } from './cellValues';
@@ -68,6 +68,8 @@ interface DocumentSnapshot {
   /** The step that made the workbook. None for the one that was opened. */
   from: StructureStep | undefined;
   workbook: Workbook | undefined;
+  /** What happened since the results in it were right, if that is known. */
+  since: ShiftSince | undefined;
   sheets: Map<string, SheetEdits>;
   extents: Map<string, { rowCount: number; columnCount: number }>;
 }
@@ -116,6 +118,8 @@ export class XlsxWorkbookDocument {
   readonly options: XlsxDocumentOptions;
   /** The workbook with rows and columns inserted and deleted. Other edits are in the sheet states until export. */
   private current: Workbook;
+  /** What happened since the results in it were right. Undefined when they all can be old. */
+  private since: ShiftSince | undefined;
   private readonly sheets = new SheetMap<SheetState>();
   private readonly listeners = new Set<() => void>();
   private versionValue = 0;
@@ -162,8 +166,8 @@ export class XlsxWorkbookDocument {
     // Somebody can have changed the workbook before the document got it.
     const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moves.length > 0
       || this.workbook.worksheets.some((sheet) => sheet.opened?.edited);
-    const calculator = new Calculator(this.current, { 
-      stateOf: (name) => this.sheets.get(name), isStale, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined,
+    const calculator = new Calculator(this.current, {
+      stateOf: (name) => this.sheets.get(name), isStale, since: this.since, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined,
       onFiltered: () => { if (this.calculator === calculator) this.emit(); },
     });
     this.calculator = calculator;
@@ -651,7 +655,7 @@ export class XlsxWorkbookDocument {
     return new Map([...this.sheets].map(([name, state]) => [name, state.edits()]));
   }
   private snapshot(): DocumentSnapshot {
-    return { from: this.lastStep, workbook: this.current, sheets: this.edits(), extents: new Map(this.extents) };
+    return { from: this.lastStep, workbook: this.current, since: this.since, sheets: this.edits(), extents: new Map(this.extents) };
   }
 
   /** Do a structure edit, for the first time or again. */
@@ -691,11 +695,13 @@ export class XlsxWorkbookDocument {
     const { from, sheets, extents } = before;
     if (before.workbook || !from) {
       this.current = before.workbook ?? this.workbook;
+      this.since = before.workbook && before.since;
       this.sheets.clear();
     } else {
       this.goBack(from.before);
       this.perform(from);
       before.workbook = this.current;
+      before.since = this.since;
     }
     this.extents = new SheetMap(extents);
     for (const name of [...this.sheets.keys()]) if (!sheets.has(name)) this.sheets.delete(name);
@@ -716,7 +722,10 @@ export class XlsxWorkbookDocument {
 
   private perform({ sheetName, change, after }: StructureStep): void {
     const { offset, rows, columns } = this.sheets.get(sheetName) as SheetState;
-    this.current = this.write().workbook;
+    const { workbook, isEdited } = this.write();
+    const upToDate = change.kind === 'shift' ? this.calculator?.keepResults(workbook, isEdited) : undefined;
+    this.current = workbook;
+    this.since = undefined;
     this.dropCalculator();
     const worksheet = this.current.getWorksheet(sheetName) as Worksheet;
     const size = { rowCount: rows.length + offset, columnCount: columns.length };
@@ -727,6 +736,7 @@ export class XlsxWorkbookDocument {
       const { axis, index, count } = change;
       const isRow = axis === 'row';
       const at = index + 1 + (isRow ? offset : 0);
+      if (upToDate) this.since = { upToDate, shift: { sheet: worksheet.name, axis, index: at - 1, count } };
       if (!isRow) count > 0 ? worksheet.insertColumns(at, count) : worksheet.deleteColumns(at, -count);
       else if (count < 0) worksheet.deleteRows(at, -count);
       else worksheet.insertRows(at, Array.from({ length: count }, () => []));

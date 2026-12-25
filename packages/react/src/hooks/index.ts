@@ -28,6 +28,7 @@ export type {
   UseRangeSelectionResult,
   CellCoord,
 } from './useRangeSelection';
+export { useRowEdits } from './useRowEdits';
 export { useCellClipboard } from './useCellClipboard';
 export type {
   UseCellClipboardParams,

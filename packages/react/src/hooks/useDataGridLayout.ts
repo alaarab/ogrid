@@ -8,6 +8,8 @@ import { useTableLayout } from './useTableLayout';
 import { useColumnPinning } from './useColumnPinning';
 import { useColumnHeaderMenuState } from './useColumnHeaderMenuState';
 import { useLatestRef } from './useLatestRef';
+import { buildSheetRowIndex } from './ogridDerivations';
+import { idOfId, useRowIds } from './useRowIds';
 import type { DataGridLayoutState, DataGridPinningState } from './useDataGridState';
 
 export interface UseDataGridLayoutParams<T> {
@@ -169,13 +171,8 @@ export function useDataGridLayout<T>(
   const hasCheckboxCol = rowSelection === 'multiple';
   const hasRowNumbersCol = !!showRowNumbers;
 
-  const rowIndexByRowId = useMemo(() => {
-    const m = new Map<RowId, number>();
-    items.forEach((item, idx) => {
-      m.set(getRowId(item), idx);
-    });
-    return m;
-  }, [items, getRowId]);
+  const rowIds = useRowIds(items, getRowId);
+  const rowIndexByRowId = useMemo(() => buildSheetRowIndex(rowIds, idOfId), [rowIds]);
 
   const {
     containerWidth,

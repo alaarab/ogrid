@@ -138,7 +138,7 @@ function duplicateKey(v: unknown): string | undefined {
 }
 
 /** Excel PERCENTILE.INC over ascending `sorted`. */
-function percentile(sorted: number[], p: number): number {
+function percentile(sorted: Float64Array, p: number): number {
   if (sorted.length === 0) return 0;
   const k = (Math.min(100, Math.max(0, p)) / 100) * (sorted.length - 1);
   const lo = Math.floor(k);
@@ -230,7 +230,7 @@ function fadeOf(color: string, fallback: string): string {
 // ---------------------------------------------------------------------------
 
 interface RuleStats {
-  sorted: number[];
+  sorted: Float64Array;
   min: number;
   max: number;
   avg: number;
@@ -364,18 +364,19 @@ export function createConditionalFormatter<T>(
         }
       }
     }
-    numbers.sort((a, b) => a - b);
+    // Sorts by number without a compare function, which takes a fraction of the time.
+    const sorted = Float64Array.from(numbers).sort();
     let sum = 0;
-    for (const n of numbers) sum += n;
-    const avg = numbers.length ? sum / numbers.length : 0;
+    for (const n of sorted) sum += n;
+    const avg = sorted.length ? sum / sorted.length : 0;
     let sq = 0;
-    for (const n of numbers) sq += (n - avg) ** 2;
+    for (const n of sorted) sq += (n - avg) ** 2;
     state.stats = {
-      sorted: numbers,
-      min: numbers.length ? (numbers[0] as number) : 0,
-      max: numbers.length ? (numbers[numbers.length - 1] as number) : 0,
+      sorted,
+      min: sorted[0] ?? 0,
+      max: sorted[sorted.length - 1] ?? 0,
       avg,
-      std: numbers.length ? Math.sqrt(sq / numbers.length) : 0,
+      std: sorted.length ? Math.sqrt(sq / sorted.length) : 0,
       counts,
     };
     return state.stats;

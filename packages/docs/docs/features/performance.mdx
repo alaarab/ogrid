@@ -236,7 +236,7 @@ const columns = useMemo<IColumnDef<Row>[]>(() => [
 ], []);
 ```
 
-Replace edited rows with new objects and leave the others as they are (`rows.map((r) => r.id === id ? { ...r, ...patch } : r)`), so `React.memo` children of unchanged rows keep their props. Mount tooltips and popovers on hover or focus, not in every cell, and don't fetch per cell: cache images and lookups outside the renderer.
+Replace edited rows with new objects and leave the others as they are, so `React.memo` children of unchanged rows keep their props. [`useRowEdits`](/docs/features/editing#saving-edits) does so, and puts all cells of a paste or fill in at once: with a `rows.map(…)` for each cell, clearing a column of 10,000 rows took a second. Mount tooltips and popovers on hover or focus, not in every cell, and don't fetch per cell: cache images and lookups outside the renderer.
 
 ### Know what repaints every row
 

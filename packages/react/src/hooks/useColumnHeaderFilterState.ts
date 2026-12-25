@@ -46,7 +46,8 @@ export interface UseColumnHeaderFilterStateParams {
   multiSelectMode?: MultiSelectFilterMode;
   /** Multi-select: the match modes offered (Any of / None of, plus All of for `multiValue` columns). */
   multiSelectModes?: readonly MultiSelectFilterMode[];
-  options?: FilterOption[];
+  /** Multi-select: the options, or a function that gives them when the filter opens. */
+  options?: FilterOption[] | (() => FilterOption[]);
   isLoadingOptions?: boolean;
   textValue?: string;
   onTextChange?: (value: string) => void;
@@ -78,6 +79,8 @@ export interface UseColumnHeaderFilterStateResult {
   searchText: string;
   setSearchText: (v: string) => void;
   debouncedSearchText: string;
+  /** Multi-select: all options. Empty while the filter is closed if a function gives them. */
+  options: FilterOption[];
   filteredOptions: FilterOption[];
   peopleSuggestions: UserLike[];
   isPeopleLoading: boolean;
@@ -152,6 +155,8 @@ export function useColumnHeaderFilterState(
   const [isFilterOpen, setFilterOpen] = useState(false);
   const [popoverPosition, setPopoverPosition] = useState<{ top: number; left: number } | null>(null);
 
+  const optionList = typeof options !== 'function' ? options ?? EMPTY_OPTIONS : isFilterOpen ? options() : EMPTY_OPTIONS;
+
   // Compose sub-hooks for each filter type
   const textFilterState = useTextFilterState({
     textValue,
@@ -163,7 +168,7 @@ export function useColumnHeaderFilterState(
     selectedValues,
     onFilterChange,
     mode: multiSelectMode,
-    options,
+    options: optionList,
     isFilterOpen,
   });
 
@@ -376,6 +381,7 @@ export function useColumnHeaderFilterState(
     searchText: multiSelectFilterState.searchText,
     setSearchText: multiSelectFilterState.setSearchText,
     debouncedSearchText: multiSelectFilterState.debouncedSearchText,
+    options: optionList,
     filteredOptions: multiSelectFilterState.filteredOptions,
     tempMultiSelectMode: multiSelectFilterState.tempMode,
     setTempMultiSelectMode: multiSelectFilterState.setTempMode,
