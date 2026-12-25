@@ -18,12 +18,16 @@ function FindBox({ className, ...props }: FindReplacePanelProps & { className?: 
   );
 }
 
-/** A kit's Find & Replace panel, whose controls load when Find or Replace is first opened. */
-export function createFindReplacePanel(load: () => Promise<React.ComponentType<FindReplacePanelProps>>, className?: string): React.ComponentType<FindReplacePanelProps> {
+/**
+ * A kit's Find & Replace panel, whose controls load when Find or Replace is first
+ * opened. `styles` is its CSS module: taking the class out of it at the top of a file
+ * would keep bundlers from leaving out the panel.
+ */
+export function createFindReplacePanel(load: () => Promise<React.ComponentType<FindReplacePanelProps>>, styles?: { readonly panel?: string }): React.ComponentType<FindReplacePanelProps> {
   const usePanel = lazyPart(load);
   return function FindReplacePanel(props) {
     const Panel = usePanel();
     const queryAtOpen = React.useRef(props.find.query);
-    return Panel ? <Panel {...props} isTyping={props.find.query !== queryAtOpen.current} /> : <FindBox {...props} className={className} />;
+    return Panel ? <Panel {...props} isTyping={props.find.query !== queryAtOpen.current} /> : <FindBox {...props} className={styles?.panel} />;
   };
 }

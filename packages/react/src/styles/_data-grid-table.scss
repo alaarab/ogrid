@@ -180,8 +180,8 @@
   // The buttons are larger for touch where there is room. In a narrow column they
   // shrink first, so that some of the name stays.
   @media (pointer: coarse) {
-    > :first-child { flex: 1 1 4em; }
-    > :first-child:has(button) { flex-basis: calc(4em + 48px); }
+    > :first-child { flex: 1 1 2.5em; }
+    > :first-child:has(button) { flex-basis: calc(2.5em + 48px); }
   }
 }
 

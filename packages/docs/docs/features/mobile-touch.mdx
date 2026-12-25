@@ -32,16 +32,20 @@ On touch devices (`@media (pointer: coarse)`), interactive handles are automatic
 
 ### Gesture Prevention
 
-Interactive drag surfaces apply `touch-action: none` to prevent the browser from interpreting drags as scroll or zoom gestures. This ensures that dragging a fill handle or resizing a column doesn't accidentally scroll the page.
+Interactive drag surfaces (the active cell, the fill handle and the resize handles) apply `touch-action: none` to prevent the browser from interpreting drags as scroll or zoom gestures. This ensures that dragging a fill handle or resizing a column doesn't accidentally scroll the page.
+
+Everywhere else a finger scrolls the grid, and the selection stays as it is. A tap selects the cell when the finger is up again.
 
 ## Supported Touch Interactions
 
 | Interaction | Gesture | Description |
 |-------------|---------|-------------|
-| **Cell selection** | Tap + drag | Tap a cell, then drag to select a range |
+| **Cell selection** | Tap, then drag | Tap a cell, then drag from that cell to select a range |
+| **Rows and columns** | Tap a row number or column letter | Selects the whole row or column (with `cellReferences`) |
+| **Context menu** | Long press | Opens the menu for the cell under the finger, or for the selection that it is in |
 | **Fill handle** | Tap + drag the handle | Drag the green square at the bottom-right of the selection to fill cells |
 | **Column resize** | Tap + drag the column border | Drag the right edge of a column header to resize |
-| **Column reorder** | Tap + drag a column header | Drag a column header to reorder columns |
+| **Column reorder** | Drag a column header sideways | With `columnReorder`. Without it, the header scrolls the grid |
 
 ## Quick Example
 

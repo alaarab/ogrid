@@ -21,7 +21,7 @@ All notable changes to OGrid will be documented in this file.
 
 **Grid**
 
-- Cells copied within the page are pasted with the value they have instead of the text they show. A `valueParser` then gets `79000` rather than `$79,000`, and the value itself as `sourceValue`. A copied blank cell clears the cell it is pasted on.
+- Cells copied within the page are pasted with the value they have instead of the text they show. A `valueParser` then gets `79000` rather than `$79,000`, and the value itself as `sourceValue`. A parser that only reads what the column shows, such as `15%` for 0.15, gets that. A copied blank cell clears the cell it is pasted on.
 - Formulas follow cells that are cut and pasted or dragged elsewhere, and a moved formula keeps what it refers to; its references used to shift, as if it was copied.
 - Date columns keep the kind of value a cell has: an edited `Date` stays a `Date` and a timestamp a number. Edits used to give `YYYY-MM-DD` text for all.
 - Date columns reject text that is no date, such as `Item 5`, which the browser read as a day in 2001.
@@ -39,6 +39,7 @@ All notable changes to OGrid will be documented in this file.
 - `adjustFormulaReferences` takes options as its fourth argument: `{ strict: true }` instead of `true`.
 - `createDetachedEvaluator` takes the name of the sheet as `sheet`. Its `rowOffset` and the `alias` of changes are gone.
 - `COUNTA` counts formulas that come to empty text, and `ISBLANK` is `FALSE` for them, as in Excel.
+- Removed `injectGlobalStyles` from `@alaarab/ogrid-core`. The grid has the animation around copied cells in its own markup.
 - `parseTsvClipboard` (`@alaarab/ogrid-core`) reads a line break alone as one blank cell, not as nothing.
 
 ### Added
@@ -52,6 +53,7 @@ All notable changes to OGrid will be documented in this file.
 - Copied, filled and moved cells take their formatting along (`@alaarab/ogrid-react-xlsx`). Formulas on every sheet, names, rules and charts follow moved cells, and so do notes.
 - `onCellsCopied` and `onCellsMoved` tell which cells came from where, to take along what else your cells have. `onPasteOverflow` lets you add rows and columns before a paste that goes past the end.
 - `onCellSelectionChange`, and `getCellSelection()`, `setCellSelection()`, `getView()` and `setView()` on the grid API: which cells are selected, by row and column id, and the scroll position. Each sheet of a grid with `sheetDefs` keeps its own.
+- **A paste goes on on the next pages** when it has more rows than the page. The rest was left out. One undo takes all of it back.
 - `editFormatter` on columns: the text that the editor and the formula bar start with, such as `15%` for 0.15.
 - `firstRowNumber` and `sheetName` tell formulas where the data is when row 1 has the column names, and what the sheet is called.
 - `moreRanges` in conditional format rules, for one rule over several blocks of cells.
@@ -73,6 +75,11 @@ All notable changes to OGrid will be documented in this file.
 - **Inserting and deleting rows and columns moves everything** (`@alaarab/ogrid-react-xlsx`): images, charts and their data ranges, pivot tables and their sources, tables, filters, print areas and sparklines now follow, as in Excel. They used to stay where they were. A name whose cells are all deleted becomes `#REF!` instead of disappearing. Formulas that name a table's columns, such as `SUM(Sales[Amount])`, follow when a column's header is changed or the column is deleted.
 - **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 23 kB in Radix and from 229 kB to 32 kB in Fluent (minified and compressed, with all dependencies).
 - **An edit recalculates only the formulas that read the changed cells**, not the whole sheet, and lookups in long lists use an index.
+- **Touch**: a finger that scrolls the grid no longer selects the cell, row or column that it started on; a tap does. A drag from the cell that you tapped selects a range, a header can be dragged sideways with `columnReorder`, and names of narrow columns can be read next to their buttons.
+- **The grid works while the find panel is open**: cells can be edited, and Escape in the grid closes the panel. All keys used to go to the panel.
+- **A click on a cell while a formula is typed in the formula bar** adds its reference only where one fits, and replaces the one at the cursor. A finished formula is entered instead. The click used to add the reference to the end of it, as in `=A1*1.5B3`.
+- Escape cancels filling, resizing and moving a column while the mouse button is down.
+- Fluent: the color of the selection has enough contrast in dark themes.
 - **Each sheet has its own undo history** in grids with `sheetDefs`, and keeps the formulas typed on it. A cut that is pasted on another sheet is a copy.
 - **Spreadsheets** (`cellReferences`): Ctrl+End goes to the last cell with something in it, and Ctrl+A selects the filled part first.
 - Numeric columns also read amounts such as `$5`, `(5)` for -5 and `15%` for 0.15.
@@ -100,6 +107,17 @@ All notable changes to OGrid will be documented in this file.
 - Grids with virtual rows draw their first rows on a server and in jsdom, where nothing has a height. They were empty there, also editable Excel sheets in your own tests.
 - Adding or removing a column no longer crashes a sorted or filtered grid with `formulas`, or sorts it by another column.
 - The status bar and the lists of value filters use the results of formulas, and leave out cells hidden under a merged cell.
+- **Borders of selected, copied and dragged ranges** are in the right place over frozen rows and pinned columns, on right-to-left pages, and for ranges that go beyond the rows on screen with virtual scrolling. Frozen rows are no longer see-through.
+- A wide grid scrolls inside a flex or CSS grid layout. It made the page as wide as all of its columns.
+- Letters typed right after Ctrl+F or Shift+F2 are no longer lost while the find panel or the note editor loads.
+- Text on a fill without a text color of its own can be read in dark themes, in conditional formats and Excel files.
+- What was picked in a popover editor is kept when another cell is clicked.
+- A paste that waits for `onPasteOverflow` goes where it was started, and ends when another sheet is shown.
+- Date columns are copied as the text that they show.
+- Tab in a menu closes it and goes on from the cell or button that opened it.
+- Screen readers get the number that a row shows, also on later pages, and a name for the column of row numbers.
+- The slider in a Fluent grid takes numbers from the keyboard as soon as it opens.
+- A grid sorted by a formula column starts in the right order in React's StrictMode.
 - Undo after typing over a formula gives back the value that the data had. It wrote the text of the formula into the data.
 - An open editor closes when the app shows another sheet. Its text could end up in that sheet.
 - A cut empties its cells also when they are on another page, filtered away or in a hidden column by the time of the paste.

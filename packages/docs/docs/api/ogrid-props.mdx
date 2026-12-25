@@ -288,7 +288,7 @@ These props are for hosts that keep more than values for a cell, or calculate fo
 | `formulaEngine` | `IHostFormulaEngine` | `undefined` | A formula engine that you run yourself. The grid only reads it. Needs `formulas` and `onUndo`. Formulas arrive in `onCellValueChanged` as text. |
 | `onCellsMoved` | `(event: ICellsMovedEvent) => void` | `undefined` | Called when cells were cut and pasted, or dragged elsewhere. Update the references to them in your formulas. Without it the grid does so itself. |
 | `onCellsCopied` | `(event: ICellsCopiedEvent) => void` | `undefined` | Called when cells were copied and pasted, filled, or dragged with Ctrl. Copy along what else they have, such as formatting. Not called for "Paste values only" or for text from elsewhere. |
-| `onPasteOverflow` | `(event: IPasteOverflowEvent) => void \| Promise<void>` | `undefined` | Called before a paste that needs more `rows` or `columns` than there are, so that you can add them. The paste waits for the promise. Without it, the cells past the end are left out. |
+| `onPasteOverflow` | `(event: IPasteOverflowEvent) => void \| Promise<void>` | `undefined` | Called before a paste that needs more `rows` or `columns` than there are on all pages, so that you can add them. The paste waits for the promise. Without it, the cells past the end are left out. |
 
 ## Multi-Sheet
 

@@ -179,7 +179,7 @@ function DateEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorPro
 
 Without a `valueParser`, the column's `type` decides. Numeric columns read `1,234.5`, `$5`, `(5)` for -5 and `15%` for 0.15; date columns read `2024-03-15`, `3/15/2024`, `15-Mar-2024` and `Mar 15, 2024`. Anything else is rejected there.
 
-`newValue` is text when somebody typed it or it came from outside the grid. When it stands for a cell of the grid (paste, fill, move), `sourceValue` has the value of that cell, and `null` for a blank one.
+`newValue` is text when somebody typed it or it came from outside the grid. When it stands for a cell of the grid (paste, fill, move), it is the text one would type for that cell, such as `79000` for `$79,000`. If your parser can't read that, or makes another value of it, it gets the text that the cell shows. `sourceValue` has the value of the cell, and `null` for a blank one.
 
 ### What the editor starts with
 
@@ -220,7 +220,8 @@ Paste follows Excel's rules:
 - **Paste values only.** The context menu item and Ctrl+Shift+V paste the computed values of copied formulas, and text that starts with `=` is stored as text.
 - **Line breaks in a cell.** Copy quotes a cell that contains line breaks or tabs, and pasting a quoted cell keeps its line breaks in that one cell.
 - **Tables in and out.** Copy writes an HTML `<table>` (of the displayed values) next to the tab-separated text, so pasting into Excel, Google Sheets, Word or Google Docs keeps the table. When a paste carries only HTML (some apps), the first `<table>` in it is read, with room for its merged cells.
-- **Past the end.** Cells that don't fit below the last row or after the last column are left out. Handle `onPasteOverflow` to add rows or columns first; the paste waits for the promise you return.
+- **More rows than the page has.** The paste goes on on the next pages, in the order of the current sort. Undo takes all of it back. In `onCellValueChanged`, `rowIndex` is `-1` for cells that aren't on the page. With pages from a server, only the page itself can be pasted on.
+- **Past the end.** Cells that don't fit below the last row or after the last column are left out. Handle `onPasteOverflow` to add rows or columns first; the paste waits for the promise you return, and goes where it was started also when other cells are selected by then.
 
 To take along what else your cells have, such as formatting, handle `onCellsCopied` and `onCellsMoved`. They say which cell came from where:
 
