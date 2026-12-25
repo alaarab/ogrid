@@ -23,6 +23,6 @@ import { excelFunctions } from '@alaarab/ogrid-core/formula/excel-functions';
 export const engine = new FormulaEngine({ customFunctions: excelFunctions });
 ```
 
-Formula autocomplete metadata and helpers are also available at `@alaarab/ogrid-core/formula/assist`. The React kits re-export core's shared types and utilities; direct consumers can import `IColumnDef`, `IDataSource` and `IOGridApi` from the main entry.
+`@alaarab/ogrid-core/formula/engine` has the engine alone, for a dynamic `import()`. Formula autocomplete metadata and helpers are also available at `@alaarab/ogrid-core/formula/assist`. The React kits re-export core's shared types and utilities; direct consumers can import `IColumnDef`, `IDataSource` and `IOGridApi` from the main entry.
 
 See the [formula guide](https://alaarab.github.io/ogrid/docs/features/formulas) and [types reference](https://alaarab.github.io/ogrid/docs/api/types). MIT licensed.

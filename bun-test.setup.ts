@@ -70,6 +70,12 @@ afterEach(() => {
   }
 });
 
+// Grids load the formula engine when the first one with formulas is shown. Tests
+// have it from the start, and results right after the render, as after
+// `await loadFormulaEngine()` in an app. The time before it is there has tests of
+// its own, in formulaTestFactory.tsx and formulaEngineModule.test.ts.
+await (await import('./packages/react/src/hooks/formulaEngineModule')).loadFormulaEngine();
+
 // PointerEvent polyfill — happy-dom does not provide one.
 if (typeof globalThis.PointerEvent === 'undefined') {
   class PointerEventPolyfill extends MouseEvent {

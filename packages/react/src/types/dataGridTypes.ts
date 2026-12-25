@@ -531,7 +531,7 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   /** Fires once when the grid first renders with data (useful for restoring column state). */
   onFirstDataRendered?: () => void;
 
-  /** Called when server-side fetchPage fails. */
+  /** Called when a data source fails, or when the formula engine can't be loaded. */
   onError?: (error: unknown) => void;
 
   /** Called when reading the system clipboard fails on paste (e.g. permission denied). The paste is abandoned. */

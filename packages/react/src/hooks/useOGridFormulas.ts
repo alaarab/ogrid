@@ -136,8 +136,8 @@ export function useOGridFormulaBar<T>(
 }
 
 /**
- * Formula engine wiring (opt-in; always bundled, only instantiated when
- * `formulas` is on), the active cell reference, the formula bar, and the
+ * Formula engine wiring (opt-in; loaded and instantiated when `formulas` is
+ * on), the active cell reference, the formula bar, and the
  * formula props DataGridTable receives. A host that owns undo (`onUndo`)
  * makes the engine follow formula text in the data (see formulasFollowData).
  */
@@ -145,7 +145,7 @@ export function useOGridFormulas<T>(
   props: Pick<
     IOGridProps<T>,
     'formulas' | 'initialFormulas' | 'onFormulaRecalc' | 'formulaFunctions' | 'namedRanges' | 'formulaLimits' | 'sheets' | 'onUndo' | 'mergedCells' | 'getRowId' | 'formulaDataAccessor'
-    | 'formulaEngine' | 'onCellsMoved' | 'onCellsCopied' | 'onPasteOverflow' | 'activeSheet' | 'sheetName' | 'sheetDefs'
+    | 'formulaEngine' | 'onError' | 'onCellsMoved' | 'onCellsCopied' | 'onPasteOverflow' | 'activeSheet' | 'sheetName' | 'sheetDefs'
   >,
   sheetItems: T[],
   columns: IColumnDef<T>[],
@@ -170,7 +170,6 @@ export function useOGridFormulas<T>(
     return (col: number, row: number) => bounds.some(b => row >= b.row && row < b.row + b.rows && col >= b.col && col < b.col + b.cols);
   }, [formulas, mergedCells, getRowId, sheetItems, columns]);
   const [ownVersion, setFormulaVersion] = useState(0);
-  const formulaVersion = host?.version ?? ownVersion;
   const wrappedOnFormulaRecalc = useCallback((result: IRecalcResult) => {
     setFormulaVersion(v => v + 1);
     onFormulaRecalc?.(result);
@@ -181,6 +180,7 @@ export function useOGridFormulas<T>(
     flatColumns: columns,
     initialFormulas,
     onFormulaRecalc: wrappedOnFormulaRecalc,
+    onError: props.onError,
     formulaFunctions,
     namedRanges,
     formulaLimits,
@@ -193,6 +193,7 @@ export function useOGridFormulas<T>(
     activeSheet: props.activeSheet,
     rowsAbove,
   });
+  const formulaVersion = host?.version ?? ownVersion + (ownEngine.revision ?? 0);
   const hostEngine = host?.engine;
   const hostAccessor = host?.accessor;
   const hostSheet = host?.sheet;

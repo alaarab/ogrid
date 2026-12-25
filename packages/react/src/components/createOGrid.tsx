@@ -8,7 +8,7 @@ import type { IColumnDef, IColumnDefinition } from '../types';
 import type { IColumnChooserProps } from './ColumnChooserProps';
 import type { IPaginationControlsProps } from './PaginationControlsProps';
 import { FormulaAssistContext } from './FormulaAssist';
-import { loadFormulaAssistModule } from '../hooks/formulaAssistModule';
+import { formulaAssist as formulaAssistModule } from '../hooks/formulaAssistModule';
 import type { FormulaAssistPopupProps, IFormulaAssistConfig } from './FormulaAssist';
 
 export interface InlineCellEditorProps<T> {
@@ -84,7 +84,7 @@ export function createOGrid(components: CreateOGridComponents) {
     // soon as a formula grid mounts so it is ready before the first edit.
     const assistEnabled = formulaAssist != null;
     React.useEffect(() => {
-      if (assistEnabled) loadFormulaAssistModule().catch(() => {});
+      if (assistEnabled) formulaAssistModule.load().catch(() => {});
     }, [assistEnabled]);
 
     return (

@@ -12,6 +12,9 @@
       "@alaarab/ogrid-core/formula": [
         "../core/src/formula/index.ts"
       ],
+      "@alaarab/ogrid-core/formula/engine": [
+        "../core/src/formula/engine.ts"
+      ],
       "@alaarab/ogrid-core/formula/assist": [
         "../core/src/formula/assist.ts"
       ]

@@ -14,7 +14,7 @@ import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { IFormulaCompletion } from '@alaarab/ogrid-core';
-import { useFormulaAssistModule } from './formulaAssistModule';
+import { formulaAssist } from './formulaAssistModule';
 import { FormulaAssistContext, FormulaAssistHost } from '../components/FormulaAssist';
 import type { IFormulaArgumentHint } from '../components/FormulaAssist';
 import { activeElementOf } from '../utils/domScope';
@@ -70,7 +70,7 @@ export function useFormulaAssist(params: UseFormulaAssistParams): UseFormulaAssi
   const { value, onChange, getInput, enabled: enabledParam } = params;
   const config = useContext(FormulaAssistContext);
   // Function metadata and autocomplete load lazily; help stays inactive until they arrive.
-  const assist = useFormulaAssistModule(enabledParam && config != null);
+  const assist = formulaAssist.useModule(enabledParam && config != null);
   const enabled = enabledParam && config != null && assist != null;
 
   const idRef = useRef('');

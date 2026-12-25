@@ -11,7 +11,7 @@ import DynamicArraysDemo from '@site/src/components/demos/DynamicArraysDemo';
 
 Type `=SUM(A1:A5)` into any editable cell and it evaluates instantly. Change a value in A1 and everything that depends on it recalculates. It works like Excel, built right into your grid — no external library, no backend call, no wiring required.
 
-The engine is instantiated when `formulas` is enabled. For direct TypeScript use, import it from `@alaarab/ogrid-core/formula` without the grid UI.
+The engine is loaded when a grid with `formulas` is first shown, so grids without formulas don't download it. For direct TypeScript use, import it from `@alaarab/ogrid-core/formula` without the grid UI.
 
 ## Live Demo
 
@@ -155,6 +155,24 @@ Use `initialFormulas` to seed formulas when the grid mounts — useful for repor
 ```
 
 Coordinates are 0-based: `col` is the position in your flat columns array, `row` is the position in your data array.
+
+## Loading the engine early
+
+The formula engine is about 39 kB of extra JavaScript, which your bundler puts in a file of its own. The first grid with `formulas` loads it. Until it has arrived, formula cells are blank; formulas can already be typed and changed, and nothing is lost. All later grids have it from the start.
+
+To have the results as soon as the grid appears, load the engine first, for example together with your data:
+
+```tsx
+import { loadFormulaEngine } from '@alaarab/ogrid-react-radix';
+
+const [report] = await Promise.all([fetchReport(), loadFormulaEngine()]);
+```
+
+Do the same in tests that check calculated values: `beforeAll(loadFormulaEngine)`.
+
+If the engine can't be loaded, for example because the connection is gone, formula cells show `#ERROR!` and `onError` gets the error. Call `loadFormulaEngine()` to try again; grids on the page then calculate their formulas.
+
+With a [`formulaEngine` of your own](#one-engine-for-several-sheets), nothing is loaded.
 
 ## How recalculation works
 
@@ -469,7 +487,7 @@ These come with [`excelFunctions`](#more-excel-functions). Without it they are `
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `formulas` | `boolean` | `false` | Instantiate the formula engine and enable formula editing. |
+| `formulas` | `boolean` | `false` | [Load the formula engine](#loading-the-engine-early) and enable formula editing. |
 | `initialFormulas` | `Array<{ col, row, formula }>` | — | Pre-load formulas on mount (0-based col/row indices). |
 | `onFormulaRecalc` | `(result: IRecalcResult) => void` | — | Called after each recalculation with the updated cell list. |
 | `formulaFunctions` | `Record<string, IFormulaFunction>` | — | Custom functions to register alongside built-ins. |

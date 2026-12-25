@@ -39,6 +39,7 @@ All notable changes to OGrid will be documented in this file.
 
 **Formulas** (`@alaarab/ogrid-core/formula`)
 
+- Grids load the formula engine when they need it, so formula cells are blank for a moment on the first grid with `formulas`. `await loadFormulaEngine()` before you show it avoids that. Tests that read calculated values need it too, or have to wait for them.
 - `adjustFormulaReferences` takes options as its fourth argument: `{ strict: true }` instead of `true`.
 - `createDetachedEvaluator` takes the name of the sheet as `sheet`. Its `rowOffset` and the `alias` of changes are gone.
 - `COUNTA` counts formulas that come to empty text, and `ISBLANK` is `FALSE` for them, as in Excel.
@@ -72,9 +73,11 @@ All notable changes to OGrid will be documented in this file.
 - `dateToEditText` (`@alaarab/ogrid-core`): a date as text you can edit and parse again.
 - **Formula functions take computed arrays**: `SUMPRODUCT`, `TEXTJOIN`, `INDEX`, `MATCH` and `XLOOKUP` accept expressions such as `=SUMPRODUCT((A1:A9="North")*B1:B9)`, not only ranges. `INDIRECT` reads other sheets (`"Sheet2!A1"`) and named ranges.
 - `onError` also receives errors from data sources that load rows in windows (`getRows`).
+- `loadFormulaEngine()` loads the formula engine before a grid needs it, and `@alaarab/ogrid-core/formula/engine` has the engine alone.
 
 ### Changed
 
+- **Grids without formulas no longer download the formula engine**: 34 kB less, minified and compressed (`@alaarab/ogrid-react-radix` goes from 215 to 181 kB, `-react-fluent` from 255 to 221 kB). It used to be part of every grid.
 - **Excel files open and save faster, with less memory** (`@alaarab/ogrid-react-xlsx`): ExcelJS is replaced by our own engine. A workbook of 100,000 × 50 numbers opens in 2.8 s instead of 12.8 s, the longest freeze while loading goes from 5 s to 0.3 s, and memory from 1.9 GB to 0.9 GB. The package is 349 kB instead of 516 kB with all dependencies (minified and compressed; 33 kB of rarer functions load when a workbook uses them), and installs `fflate` instead of ExcelJS, JSZip and saxes with everything they need.
 - **Inserting and deleting rows and columns moves everything** (`@alaarab/ogrid-react-xlsx`): images, charts and their data ranges, pivot tables and their sources, tables, filters, print areas and sparklines now follow, as in Excel. They used to stay where they were. A name whose cells are all deleted becomes `#REF!` instead of disappearing. Formulas that name a table's columns, such as `SUM(Sales[Amount])`, follow when a column's header is changed or the column is deleted.
 - **Importing one component no longer pulls in the whole grid** (`@alaarab/ogrid-react-radix`, `-react-fluent`): bundlers can now drop what you don't use. `PaginationControls` alone goes from 189 kB to 23 kB in Radix and from 229 kB to 32 kB in Fluent (minified and compressed, with all dependencies).
