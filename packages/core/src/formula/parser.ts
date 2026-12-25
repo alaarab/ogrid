@@ -39,6 +39,8 @@ export interface IParseOptions {
   cell?: ICellAddress;
   /** The names on another sheet, for `Data!Rate`. */
   namesOn?: (sheet: string) => ReadonlyMap<string, string> | undefined;
+  /** Called for each name that stands for something. */
+  onName?: () => void;
   /** Filled with where in the text references, functions and names are. A name comes with what it stands for. */
   origins?: Map<ASTNode, { position: number; isName: boolean }>;
 }
@@ -466,6 +468,7 @@ function parseTokens(tokens: Token[], options: IParseOptions, names: NameScope):
       return { kind: 'error', error: new FormulaError('#NAME?', `Unknown name: ${nameToken.value}`) };
     }
 
+    options.onName?.();
     const unknown = (reason: string): ASTNode => ({ kind: 'error', error: new FormulaError('#NAME?', reason) });
     if (ref.length > 32767) return unknown('Name stands for too long a formula');
     if (names.open.has(name)) return unknown(`${nameToken.value} stands for itself`);

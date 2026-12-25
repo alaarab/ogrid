@@ -14,6 +14,8 @@ import { useRowSelection } from './useRowSelection';
 import { useCellEditing } from './useCellEditing';
 import { useActiveCell } from './useActiveCell';
 import { useLatestRef } from './useLatestRef';
+import { buildSheetRowIndex } from './ogridDerivations';
+import { idOfId, useRowIds } from './useRowIds';
 import { useDataGridLayout } from './useDataGridLayout';
 import { useDataGridEditing } from './useDataGridEditing';
 import { useDataGridInteraction } from './useDataGridInteraction';
@@ -32,7 +34,7 @@ function resolveFrozenRowCount(frozenRows: number | undefined, rowCount: number)
 /** The grid moves focus itself (roving tabindex in useGridCellFocus). */
 const ACTIVE_CELL_OPTIONS = { focus: false } as const;
 /** Shared empty row list for the validation context while no rules exist. */
-const NO_VALIDATION_ITEMS: readonly unknown[] = [];
+const NO_ROWS: readonly unknown[] = [];
 
 export interface UseDataGridStateParams<T> {
   props: IOGridDataGridProps<T>;
@@ -383,24 +385,29 @@ export function useDataGridState<T>(
   const { getSpillRange, getFormulaValue, formulaVersion } = props;
   // All grid edit paths (typing, paste, fill, Delete, Find/Replace and the bar)
   // use these columns, so one editability rule protects spilled children.
+  const windowedIds = useRowIds(windowedRows ?? NO_ROWS as T[], getRowId);
+  const windowedPlaces = useMemo(() => buildSheetRowIndex(windowedIds, idOfId), [windowedIds]);
+  const rowPlaces = windowedRows ? windowedPlaces : layoutResult.layout.rowIndexByRowId;
   // biome-ignore lint/correctness/useExhaustiveDependencies: formulaVersion refreshes the column identities and all memoized rows after spill resize/recalc
   const protectedColumns = useMemo(() => {
     if (!getSpillRange || !getFormulaValue) return null;
-    const rowByItem = new Map<T, number>();
-    rowItems.forEach((item, row) => { rowByItem.set(item, props.formulaRowMap?.toSheetRow(row) ?? row); });
+    const sheetRowOf = (item: T): number => {
+      const row = rowPlaces.get(getRowId(item));
+      return row === undefined ? -1 : props.formulaRowMap?.toSheetRow(row) ?? row;
+    };
     return new Map(rawFlatColumns.map((column, col) => {
-      const spillAt = (item: T) => getSpillRange(col, rowByItem.get(item) ?? -1);
+      const spillAt = (item: T) => getSpillRange(col, sheetRowOf(item));
       const child = (item: T) => {
         const spill = spillAt(item);
-        return !!spill && (spill.anchorCol !== col || spill.anchorRow !== rowByItem.get(item));
+        return !!spill && (spill.anchorCol !== col || spill.anchorRow !== sheetRowOf(item));
       };
       return [column.columnId, {
         ...column,
         editable: (item: T) => !child(item) && isColumnEditable(column, item),
-        valueGetter: (item: T) => child(item) ? getFormulaValue(col, rowByItem.get(item) ?? -1) : getCellValue(item, column),
+        valueGetter: (item: T) => child(item) ? getFormulaValue(col, sheetRowOf(item)) : getCellValue(item, column),
       } as IColumnDef<T>] as const;
     }));
-  }, [rawFlatColumns, rowItems, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
+  }, [rawFlatColumns, rowPlaces, getRowId, props.formulaRowMap, getSpillRange, getFormulaValue, formulaVersion]);
   const flatColumns = useMemo(() => protectedColumns ? rawFlatColumns.map(c => protectedColumns.get(c.columnId) ?? c) : rawFlatColumns, [rawFlatColumns, protectedColumns]);
   const visibleCols = useMemo(() => protectedColumns ? rawVisibleCols.map(c => protectedColumns.get(c.columnId) ?? c) : rawVisibleCols, [rawVisibleCols, protectedColumns]);
 
@@ -495,13 +502,10 @@ export function useDataGridState<T>(
   const validationOn = validationRules.rules.length > 0;
   // Without rules the validator reads no cell values, so a data change must not
   // replace it: the cell renderer depends on it, and a new one repaints every row.
-  const validationItems = validationOn ? rowItems : NO_VALIDATION_ITEMS as T[];
+  const validationItems = validationOn ? rowItems : NO_ROWS as T[];
   const validationContext = useMemo(() => validationContextFor(props.validationContext, validationItems, flatColumns), [props.validationContext, validationItems, flatColumns]);
-  const sheetIndex = useMemo(() => {
-    const map = new Map<RowId, number>();
-    if (validationOn) validationContext.items.forEach((item, row) => { if (item !== undefined) map.set(getRowId(item), row); });
-    return map;
-  }, [validationOn, validationContext.items, getRowId]);
+  const validationIds = useRowIds(validationOn ? validationContext.items : NO_ROWS as T[], getRowId);
+  const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
   const validation = useDataValidation({ rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });

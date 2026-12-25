@@ -333,6 +333,17 @@ export interface IKnownFormula {
   isStale?: boolean;
 }
 
+/** Rows or columns that came or went, see `FormulaEngine.take`. */
+export interface IFormulaShift {
+  /** Left out for the grid's own cells. */
+  sheet?: string;
+  axis: 'row' | 'col';
+  /** Where the first new one is, or the first one was that is gone. */
+  index: number;
+  /** How many came in. Negative when they were deleted. */
+  count: number;
+}
+
 /**
  * Per-formula resource limits. A formula that exceeds one evaluates to #VALUE!.
  * The defaults suit large grids; lower them for untrusted imported workbooks.

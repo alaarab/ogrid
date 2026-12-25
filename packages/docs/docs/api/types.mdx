@@ -618,13 +618,11 @@ interface ICellValueChangedEvent<T> {
   getRowId={(item) => item.id}
   editable={true}
   onCellValueChanged={(event) => {
-    const updated = { ...event.item, [event.columnId]: event.newValue };
-
-    // Put the new value into your data
-    setData((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
+    // Put the new value into your data: const saveEdit = useRowEdits(setData, (row) => row.id)
+    saveEdit(event);
 
     // Send the change to the server
-    updateProduct(updated);
+    updateProduct(event.item.id, { [event.columnId]: event.newValue });
   }}
 />
 ```

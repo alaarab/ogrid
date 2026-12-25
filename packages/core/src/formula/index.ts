@@ -30,6 +30,7 @@ export type {
   IDetachedEvaluationOptions,
   IFormulaCellChange,
   IKnownFormula,
+  IFormulaShift,
   IFormulaTable,
   IFormulaFunction,
   IEvaluator,

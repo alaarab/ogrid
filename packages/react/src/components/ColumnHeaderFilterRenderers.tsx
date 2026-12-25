@@ -138,7 +138,7 @@ function MultiSelectModeSelect({ modes, value, onChange, columnName }: {
 export function renderFilterContent(
   filterType: ColumnFilterType,
   state: UseColumnHeaderFilterStateResult,
-  options: FilterOption[],
+  options: FilterOption[] | (() => FilterOption[]) | undefined,
   isLoadingOptions: boolean,
   selectedUser: UserLike | undefined,
   renderers: FilterContentRenderers,
@@ -153,7 +153,7 @@ export function renderFilterContent(
       inputLabel: columnName && `Search ${columnName} options`,
       searchText: state.searchText,
       onSearchChange: state.setSearchText,
-      options,
+      options: typeof options === 'function' ? state.options : options ?? [],
       filteredOptions: state.filteredOptions,
       selected: state.tempSelected,
       onOptionToggle: state.handlers.handleCheckboxChange,

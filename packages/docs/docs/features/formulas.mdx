@@ -26,8 +26,8 @@ If you've ever had users copy grid data into Excel to calculate totals or derive
 ## Enable formulas
 
 ```tsx
-import { OGrid } from '@alaarab/ogrid-react-radix';
-import type { IColumnDef, ICellValueChangedEvent } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits } from '@alaarab/ogrid-react-radix';
+import type { IColumnDef } from '@alaarab/ogrid-react-radix';
 
 const columns: IColumnDef<Row>[] = [
   { columnId: 'a', name: 'A', type: 'numeric', editable: true },
@@ -38,11 +38,7 @@ const columns: IColumnDef<Row>[] = [
 function App() {
   const [data, setData] = useState(initialData);
 
-  const handleChange = (e: ICellValueChangedEvent<Row>) => {
-    setData(prev => prev.map(row =>
-      row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row
-    ));
-  };
+  const saveEdit = useRowEdits(setData, (row) => row.id);
 
   return (
     <OGrid
@@ -51,7 +47,7 @@ function App() {
       getRowId={(r) => r.id}
       editable
       formulas
-      onCellValueChanged={handleChange}
+      onCellValueChanged={saveEdit}
       initialFormulas={[
         { col: 2, row: 0, formula: '=A1+B1' },
         { col: 2, row: 1, formula: '=SUM(A1:A2)' },
@@ -185,10 +181,8 @@ When you pass `onUndo` / `onRedo` (for example from your own [`useUndoRedo`](/do
 Store `newValue` in your data like any other value. In this mode the grid treats a data value that is a string starting with `=` as that cell's formula: it loads those on mount, and when a cell's value changes to formula text (your undo writes `'=B2*C2'` back) the formula comes back; when it changes from formula text to anything else, the formula is removed. Your undo stays a plain data write.
 
 ```tsx
-const applyEdit = useCallback((e: ICellValueChangedEvent<Row>) => {
-  setData((prev) => prev.map((r) => (r.id === e.item.id ? { ...r, [e.columnId]: e.newValue } : r)));
-}, []);
-const history = useUndoRedo<Row>({ onCellValueChanged: applyEdit });
+const saveEdit = useRowEdits(setData, (row) => row.id);
+const history = useUndoRedo<Row>({ onCellValueChanged: saveEdit });
 
 <OGrid
   formulas

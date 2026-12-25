@@ -64,13 +64,22 @@ export interface UseOGridFiltersState {
   setInternalFilters: Dispatch<SetStateAction<IFilters>>;
 }
 
-/** What each value filter lists: the column's own options, those of the data source, or the values in the rows. */
+/**
+ * What each value filter lists: the column's own options, those of the data source, or the values in the rows.
+ * The values in the rows are collected when a list is read, so that a change of data costs nothing while no filter is open.
+ */
 export function listFilterOptions<T>(columns: ICoreColumnDef<T>[], rows: T[], serverOptions?: Record<string, FilterOption[]>): Record<string, FilterOption[]> {
-  const options: Record<string, FilterOption[]> = { ...(serverOptions ?? deriveFilterOptionsFromData(rows, columns)) };
+  const options: Record<string, FilterOption[]> = { ...serverOptions };
   for (const column of columns) {
-    if (column.filterable?.type === 'multiSelect' && column.filterable.options !== undefined) {
-      options[column.filterable.filterField ?? column.columnId] = column.filterable.options;
-    }
+    if (column.filterable?.type !== 'multiSelect') continue;
+    const field = column.filterable.filterField ?? column.columnId;
+    let list = column.filterable.options;
+    if (list === undefined && serverOptions) continue;
+    // Not enumerable: development builds of React go through changed props, and would read them all.
+    Object.defineProperty(options, field, {
+      configurable: true, enumerable: false,
+      get: () => (list ??= deriveFilterOptionsFromData(rows, [column])[field] ?? []),
+    });
   }
   return options;
 }

@@ -49,6 +49,30 @@ describe('useOGridSheetCoordinates', () => {
     expect(result.current.formulaRowMap?.toSheetRow(0)).toBe(1);
   });
 
+  it('keeps the places of rows while only cells change', () => {
+    const { result, rerender } = renderHook((a: Args) => useOGridSheetCoordinates(...a), { initialProps: args() });
+    const before = result.current;
+    const edited = rows.map((row) => ({ ...row }));
+    rerender([true, false, edited, { displayItems: [edited[1] as Row], windowed: null }, { page: 1, pageSize: 10 }, getRowId]);
+    expect(result.current.sheetItems).toBe(edited);
+    expect(result.current.sheetRowById).toBe(before.sheetRowById);
+    expect(result.current.formulaRowMap).toBe(before.formulaRowMap);
+  });
+
+  it('with preserveRowOrder, rows keep the sheet rows they had first', () => {
+    const run = (data: Row[]): Args => [true, false, data, { displayItems: data, windowed: null }, { page: 1, pageSize: 'all' }, getRowId, true];
+    const { result, rerender } = renderHook((a: Args) => useOGridSheetCoordinates(...a), { initialProps: run(rows) });
+    expect(result.current.sheetItems).toBe(rows);
+    const added = { ...rows[0], id: 'new' } as unknown as Row;
+    const moved = [added, ...rows].reverse();
+    rerender(run(moved));
+    expect(result.current.sheetItems).toEqual([...rows, added]);
+    expect(moved.map((_, i) => result.current.formulaRowMap?.toSheetRow(i))).toEqual([...rows.map((_, i) => rows.length - 1 - i), rows.length]);
+    const edited = moved.map((row) => ({ ...row }));
+    rerender(run(edited));
+    expect(result.current.sheetItems[0]).toBe(edited[rows.length - 1] as Row);
+  });
+
   it('has no row map outside spreadsheet mode', () => {
     const { result } = renderHook(() => useOGridSheetCoordinates(...args({ spreadsheetMode: false })));
     expect(result.current.formulaRowMap).toBeUndefined();

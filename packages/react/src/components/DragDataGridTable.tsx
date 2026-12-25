@@ -3,6 +3,8 @@ import { applyRowOrder } from '@alaarab/ogrid-core';
 import type { IRowOrderChange } from '@alaarab/ogrid-core';
 import type { RowId } from '../types';
 import { useDroppedOrder, useGridDragDrop, useHostReordered } from '../hooks/useGridDragDrop';
+import { buildSheetRowIndex } from '../hooks/ogridDerivations';
+import { idOfId, useRowIds, type RowIdList } from '../hooks/useRowIds';
 import type { BaseDataGridTableContent } from './BaseDataGridTable';
 import type { BaseDataGridTableProps } from './BaseDataGridTable';
 
@@ -38,25 +40,27 @@ export default function DragDataGridTable<T>(props: DragDataGridTableProps<T>): 
     () => order && !sorted && !props.windowed ? applyRowOrder(items, order, getRowId) : items,
     [items, order, getRowId, sorted, props.windowed],
   );
-  const formulaRows = React.useRef({ sheetKey, rows: new Map<RowId, number>() });
-  if (formulaRows.current.sheetKey !== sheetKey) formulaRows.current = { sheetKey, rows: new Map() };
+  const ids = useRowIds(items, getRowId);
+  const orderedIds = useRowIds(orderedItems, getRowId);
+  const formulaRows = React.useRef<{ sheetKey?: string; ids: RowIdList | null; rows: Map<RowId, number> }>({ sheetKey, ids: null, rows: new Map() });
+  if (formulaRows.current.sheetKey !== sheetKey) formulaRows.current = { sheetKey, ids: null, rows: new Map() };
   const { rows: firstRows } = formulaRows.current;
-  for (const item of items) {
-    const id = getRowId(item);
-    if (!firstRows.has(id)) firstRows.set(id, firstRows.size);
+  if (formulaRows.current.ids !== ids) {
+    formulaRows.current.ids = ids;
+    for (const id of ids) if (id !== undefined && !firstRows.has(id)) firstRows.set(id, firstRows.size);
   }
   const formulaRowMap = React.useMemo(() => {
-    const originalIndex = new Map(items.map((item, i) => [getRowId(item), i]));
-    const sheetRows = orderedItems.map((item) => {
-      const i = originalIndex.get(getRowId(item)) ?? -1;
-      return i < 0 ? -1 : (props.formulaRowMap?.toSheetRow(i) ?? firstRows.get(getRowId(item)) ?? i);
+    const originalIndex = buildSheetRowIndex(ids, idOfId);
+    const sheetRows = orderedIds.map((id) => {
+      const i = id === undefined ? -1 : originalIndex.get(id) ?? -1;
+      return i < 0 ? -1 : (props.formulaRowMap?.toSheetRow(i) ?? firstRows.get(id as RowId) ?? i);
     });
     const displayRows = new Map(sheetRows.map((row, i) => [row, i]));
     return {
       toSheetRow: (row: number) => sheetRows[row] ?? -1,
       toDisplayRow: (row: number) => displayRows.get(row) ?? -1,
     };
-  }, [orderedItems, items, getRowId, props.formulaRowMap, firstRows]);
+  }, [orderedIds, ids, props.formulaRowMap, firstRows]);
   const applyOrder = React.useCallback((event: IRowOrderChange<T>) => {
     const current = order ? applyRowOrder(rowOrderRows, order, getRowId) : rowOrderRows;
     const data = orderDisplayedRows(current, event.rowIds, getRowId);

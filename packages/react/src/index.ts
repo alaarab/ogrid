@@ -94,6 +94,7 @@ export {
   useOGrid,
   useHeadlessGrid,
   useInlineEdit,
+  useRowEdits,
   useRangeSelection,
   useFillHandle,
   useCellClipboard,

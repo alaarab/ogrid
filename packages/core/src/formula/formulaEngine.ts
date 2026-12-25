@@ -20,6 +20,7 @@ import type {
   IDetachedEvaluationOptions,
   IFormulaCellChange,
   IKnownFormula,
+  IFormulaShift,
   IFormulaTable,
 } from './types';
 import { areasOf } from './references';
@@ -71,6 +72,11 @@ const REF_ERROR_NODE: ASTNode = { kind: 'error', error: /* @__PURE__ */ new Form
 
 /** These answer about where cells are and not about what is in them. */
 const POSITION_FUNCTIONS = new Set(['ROW', 'ROWS', 'COLUMN', 'COLUMNS', 'AREAS']);
+
+/** What these answer can change when rows or columns come or go, also when they read the same cells as before. */
+const PLACE_FUNCTIONS: ReadonlySet<string> = new Set([...POSITION_FUNCTIONS, ...VISIBLE_ROW_FUNCTIONS, 'CELL', 'FORMULATEXT', 'INFO', 'SHEET', 'SHEETS']);
+/** With a third argument these go on past the end of it, if the first is longer. */
+const EXTENDING_FUNCTIONS: ReadonlySet<string> = new Set(['SUMIF', 'AVERAGEIF', 'LOOKUP']);
 
 /**
  * Whether a call only takes the place of its argument `index`, so that a
@@ -283,6 +289,12 @@ export class FormulaEngine {
   private readonly visibleRowCells = new Set<CellKey>();
   /** Formulas that stand for other cells when there are other sheets: SUM(Jan:Mar!B2), or names of one sheet. */
   private readonly sheetSetCells = new Set<CellKey>();
+  /** Formulas that use names. */
+  private readonly nameCells = new Set<CellKey>();
+  /** The functions that aren't of this engine. */
+  private readonly ownFunctions = new Set<string>();
+  /** Formulas that depend on themselves, as of when they were last calculated. */
+  private readonly circularCells = new Set<CellKey>();
   /** Whether sheets came or went, or their names changed, since those formulas were read. */
   private hasOtherSheets = false;
   /** Sheets named in any formula so far, or undefined once INDIRECT can come to all of them. */
@@ -307,6 +319,7 @@ export class FormulaEngine {
     if (config?.customFunctions) {
       for (const [name, fn] of Object.entries(config.customFunctions)) {
         builtIns.set(name.toUpperCase(), fn);
+        this.ownFunctions.add(name.toUpperCase());
       }
     }
     if (config?.namedRanges) {
@@ -338,17 +351,23 @@ export class FormulaEngine {
    * that is stale, or they have a new one every time, like NOW(). A formula that
    * the engine can't calculate, for example with a function it doesn't know,
    * keeps its result.
+   *
+   * With `shift` the results are those from before rows or columns came or went,
+   * and the formulas are as they are now, with references that moved along.
+   * Formulas that can come to something else since then are calculated.
    */
-  take(formulas: readonly IKnownFormula[], accessor: IGridDataAccessor = this.lastAccessor ?? NO_CELLS): void {
+  take(formulas: readonly IKnownFormula[], accessor: IGridDataAccessor = this.lastAccessor ?? NO_CELLS, shift?: IFormulaShift): void {
     this.lastAccessor = accessor;
+    const moved = shift && { ...shift, sheet: shift.sheet === undefined ? undefined : this.sheetId(shift.sheet) };
     const known: Array<{ key: CellKey; result: unknown }> = [];
     for (const { col, row, sheet, formula, result, isStale = false } of formulas) {
       const key = this.keyOf(col, row, sheet);
       this.rememberFormula(key, formula);
       if (result !== undefined) {
         known.push({ key, result });
-        if (!this.isKnown(this.parsedFormulas.get(key))) { this.fixed.add(key); this.hasStaleFixed ||= isStale; continue; }
-        if (!isStale && !this.volatileCells.has(key)) continue;
+        if (!this.isKnown(this.parsedFormulas.get(key))) { this.fixed.add(key); this.hasStaleFixed ||= isStale || shift !== undefined; continue; }
+        const isOld = isStale || this.volatileCells.has(key) || (moved && (Array.isArray(result) || (result instanceof FormulaError && result.type === '#SPILL!') || this.canDiffer(key, moved)));
+        if (!isOld) continue;
       }
       this.waiting.add(key);
     }
@@ -361,6 +380,46 @@ export class FormulaEngine {
     }
     this.pendingSpillChanges.clear();
     for (const key of spilled) this.pendingSpillChanges.add(key);
+  }
+
+  /** Whether a formula can come to something else after rows or columns came or went. */
+  private canDiffer(key: CellKey, { sheet, axis, index, count }: { sheet: string | undefined; axis: 'row' | 'col'; index: number; count: number }): boolean {
+    if (this.nameCells.has(key) || this.sheetSetCells.has(key)) return true;
+    // Where the new ones are, or the two that are next to each other now.
+    const [first, last] = count > 0 ? [index, index + count - 1] : [index - 1, index];
+    const own = fromCellKey(key);
+    const at = own[axis];
+    const ownShift = own.sheet === sheet && at >= index ? count : 0;
+    const isIn = (place: number, from: number, to: number) => place >= from && place <= to;
+    const ast = this.parsedFormulas.get(key);
+    const stack = ast ? [ast] : [];
+    for (let node = stack.pop(); node; node = stack.pop()) {
+      switch (node.kind) {
+        case 'number': case 'string': case 'boolean': break;
+        case 'cellRef':
+          // It can be what is left of a range.
+          if (count < 0 && node.address.sheet === sheet && isIn(node.address[axis], first, last)) return true;
+          break;
+        case 'range': {
+          const from = Math.min(node.start[axis], node.end[axis]), to = Math.max(node.start[axis], node.end[axis]);
+          const isThere = node.start.sheet === sheet;
+          if (isThere && to >= first && from <= last) return true;
+          // Where one value is wanted, it is the one in the same row or column as the formula.
+          const shift = isThere && to >= index ? count : 0;
+          if (shift !== ownShift && (isIn(at, from, to) || isIn(at - ownShift, from - shift, to - shift))) return true;
+          break;
+        }
+        case 'functionCall':
+          if (PLACE_FUNCTIONS.has(node.name) || this.ownFunctions.has(node.name) || (EXTENDING_FUNCTIONS.has(node.name) && node.args.length > 2)) return true;
+          stack.push(...node.args);
+          break;
+        case 'binaryOp': stack.push(node.left, node.right); break;
+        case 'unaryOp': stack.push(node.operand); break;
+        case 'areas': stack.push(...node.areas); break;
+        default: return true;
+      }
+    }
+    return false;
   }
 
   /** Whether there are formulas from `take` that still have to be calculated. */
@@ -463,6 +522,7 @@ export class FormulaEngine {
    */
   registerFunction(name: string, fn: IFormulaFunction): void {
     this.evaluator.registerFunction(name, fn);
+    this.ownFunctions.add(name.toUpperCase());
   }
 
   /**
@@ -629,6 +689,9 @@ export class FormulaEngine {
     this.values.clear();
     this.depGraph.clear();
     this.dynamicReferenceCells.clear();
+    this.sheetSetCells.clear();
+    this.nameCells.clear();
+    this.circularCells.clear();
     this.volatileCells.clear();
     this.visibleRowCells.clear();
     this.readSheets = new Set();
@@ -954,7 +1017,7 @@ export class FormulaEngine {
     const readCell = (addr: ICellAddress, fresh = false): unknown => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const ast = this.parsedFormulas.get(key);
-        if (ast && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !evaluated.has(key)) {
+        if (ast && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
           if (active.has(key)) {
             // Everything since is part of the cycle, also a cell that would make a value of the error.
             let isInCycle = false;
@@ -1085,6 +1148,8 @@ export class FormulaEngine {
       const context = this.createContext(accessor, cycleCells);
       const oldValues = new Map(pending.map(key => [key, this.values.get(key)]));
       const cycle = [...cycleCells].filter((key) => this.parsedFormulas.has(key) && !this.fixed.has(key));
+      for (const key of pending) this.circularCells.delete(key);
+      for (const key of cycle) this.circularCells.add(key);
       for (const key of cycle) {
         // A calculation that goes on starts from where it was, or from 0.
         if (!this.iterations) this.applyResult(key, new FormulaError('#CIRC!', 'Circular reference detected'), accessor);
@@ -1218,7 +1283,7 @@ export class FormulaEngine {
   }
 
   /** `onSheetSet` is told when the formula would be another one with other sheets, or other names on them. */
-  private parseFormula(formula: string, sheet?: string, place?: { col: number; row: number }, onSheetSet?: () => void): ASTNode {
+  private parseFormula(formula: string, sheet?: string, place?: { col: number; row: number }, onSheetSet?: () => void, onName?: () => void): ASTNode {
     // Strip leading '=' if present
     const expression = formula.startsWith('=') ? formula.slice(1) : formula;
     try {
@@ -1228,6 +1293,7 @@ export class FormulaEngine {
         names: id && this.sheetNames.get(id) || this.namedRanges,
         get tables() { return tables(); },
         sheetId: (name) => this.sheetId(name),
+        ...(onName ? { onName } : {}),
         sheetsBetween: (first, last) => { onSheetSet?.(); return this.sheetsBetween(first, last); },
         namesOn: (name) => { onSheetSet?.(); return this.sheetNames.get(name) ?? this.namedRanges; },
         ...(place ? { cell: { col: place.col, row: place.row, absCol: false, absRow: false, ...(id ? { sheet: id } : {}) } } : {}),
@@ -1270,10 +1336,12 @@ export class FormulaEngine {
   /** Take in a formula, in place of any that the cell had. Its value stays until it is calculated. */
   private rememberFormula(key: CellKey, formula: string): void {
     const { col, row, sheet } = fromCellKey(key);
-    let dependsOnSheets = false;
-    const ast = this.parseFormula(formula, sheet, { col, row }, () => { dependsOnSheets = true; });
+    let dependsOnSheets = false, usesNames = false;
+    const ast = this.parseFormula(formula, sheet, { col, row }, () => { dependsOnSheets = true; }, () => { usesNames = true; });
     if (dependsOnSheets) this.sheetSetCells.add(key);
     else this.sheetSetCells.delete(key);
+    if (usesNames) this.nameCells.add(key);
+    else this.nameCells.delete(key);
     const deps = extractDependencies(ast);
     this.formulas.set(key, formula);
     this.parsedFormulas.set(key, ast);
@@ -1308,6 +1376,8 @@ export class FormulaEngine {
     this.values.delete(key);
     this.dynamicReferenceCells.delete(key);
     this.sheetSetCells.delete(key);
+    this.nameCells.delete(key);
+    this.circularCells.delete(key);
     this.volatileCells.delete(key);
     this.visibleRowCells.delete(key);
     const { col, row, sheet } = fromCellKey(key);

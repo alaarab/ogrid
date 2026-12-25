@@ -9,7 +9,7 @@
 // Places are those on the sheet, counted from zero.
 
 import type { ISpillRange } from '@alaarab/ogrid-core';
-import { FormulaEngine, FormulaError, type FormulaErrorType, type IFormulaCellChange, type IFormulaFunction, type IGridDataAccessor, type IKnownFormula } from '@alaarab/ogrid-core/formula';
+import { FormulaEngine, FormulaError, type FormulaErrorType, type IFormulaCellChange, type IFormulaFunction, type IFormulaShift, type IGridDataAccessor, type IKnownFormula } from '@alaarab/ogrid-core/formula';
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
 import { cellInput, formulaResult, isBlank, isFormulaText, withoutMark } from './cellValues';
 import { FileFormulas, formulaNames, formulaTables } from './fileFormulas';
@@ -65,11 +65,20 @@ interface KnownSheet {
   isIn: boolean;
 }
 
+/** Rows or columns that came or went since the results in a workbook were right. */
+export interface ShiftSince {
+  shift: IFormulaShift;
+  /** Sheets whose results were right then, in lower case. */
+  upToDate: ReadonlySet<string>;
+}
+
 export interface CalculatorOptions {
   /** The sheet as it is in the grid, once it is open there. */
   stateOf: (sheet: string) => SheetState | undefined;
   /** The results in the workbook may be out of date. */
   isStale: boolean;
+  /** Then only these are, as far as is known. */
+  since?: ShiftSince | undefined;
   /** Besides those of the engine. */
   functions?: Record<string, IFormulaFunction> | undefined;
   /** Whether the functions that few workbooks use are among them. */
@@ -208,7 +217,8 @@ export class Calculator {
   /** Take in the formulas of a sheet that opens. */
   *open(name: string): Steps {
     yield* this.take(name);
-    if (this.engine.isWaiting || this.changed.size) yield* this.settle();
+    // Formulas of other sheets that this one reads can come to something else as well.
+    if (this.engine.isWaiting || this.changed.size || this.options.since) yield* this.settle();
   }
   /** Take in the formulas on other sheets that a change could reach, so that the first one doesn't have to wait for them. */
   *prepare(): Steps {
@@ -273,7 +283,8 @@ export class Calculator {
 
   private hand(sheet: string, { worksheet, formulas }: KnownSheet, cells: readonly Cell[]): void {
     const state = this.options.stateOf(sheet);
-    const { isStale } = this.options;
+    const { since } = this.options;
+    const isStale = this.options.isStale && !since?.upToDate.has(sheet.toLowerCase());
     const known: IKnownFormula[] = [];
     for (const cell of cells) {
       const stored = cell.stored as FormulaValue;
@@ -284,7 +295,7 @@ export class Calculator {
       const result = stored.result === null ? undefined : storedResult(worksheet, stored);
       known.push({ sheet, col, row, formula, result, isStale });
     }
-    this.engine.take(known);
+    this.engine.take(known, undefined, since?.shift);
   }
 
   /** Do without a damaged sheet. Formulas that read it keep the results they have in the file. */
@@ -431,6 +442,32 @@ export class Calculator {
       // It stays an array formula, but has no claim on other cells any more.
       else if (cell.stored.array !== undefined) cell.stored = cell.stored.with({ array: cell.address });
     }
+  }
+
+  /**
+   * Put the results into a copy of the workbook, in which rows or columns are
+   * about to come or go. Returns the sheets that have right ones then. Arrays
+   * are left out: they are calculated again.
+   */
+  keepResults(workbook: Workbook, isChanged: boolean): Set<string> | undefined {
+    const { engine } = this;
+    if (engine.isWaiting || workbook.calcProperties.iterate) return undefined;
+    const areAllRight = !isChanged && !this.options.isStale && this.changed.size === 0;
+    const upToDate = new Set(workbook.worksheets.map(({ name }) => name).filter((name) => !this.damaged.has(name) && (areAllRight || this.known.get(name)?.isIn)));
+    for (const { sheet = '', col, row } of engine.getAllFormulas()) {
+      if (!upToDate.has(sheet)) continue;
+      const target = workbook.getWorksheet(sheet);
+      const own = target?.opened ? target.findCell(row + 1, col + 1) : this.known.get(sheet)?.worksheet.findCell(row + 1, col + 1);
+      if (!(own?.stored instanceof FormulaValue) || own.stored.array !== undefined) continue;
+      const value = engine.getSpillRange(col, row, sheet) ? undefined : engine.getValue(col, row, sheet);
+      if (value !== undefined && own.stored.result !== null && this.isSame(value, cellValueOf(own.stored.result))) continue;
+      // A sheet that is still as in the file stays so.
+      if (!target?.opened) { upToDate.delete(sheet); continue; }
+      own.result = formulaResult(value);
+      // Then it is calculated again.
+      if (!this.isSame(value, cellValueOf(own.stored.result))) own.result = undefined;
+    }
+    return new Set([...upToDate].map((name) => name.toLowerCase()));
   }
 
   /** Whether a formula still comes to what the file has for it, in all the cells it fills. */

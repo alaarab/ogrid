@@ -17,6 +17,75 @@ const columns: IColumnDef<Row>[] = [
 ];
 const getRowId = (r: Row) => r.id;
 
+describe('useFindReplace with many cells', () => {
+  const many: Row[] = Array.from({ length: 30_000 }, (_, i) => ({ id: `r${i}`, name: `Item ${i}`, qty: i }));
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  function setup(options: { onCellEdit?: jest.Mock; activeCell?: { rowIndex: number; columnIndex: number } } = {}) {
+    let reads = 0;
+    const cols: IColumnDef<Row>[] = [{ columnId: 'name', name: 'Name', editable: true, valueGetter: (r) => { reads++; return r.name; } }, { columnId: 'qty', name: 'Qty' }];
+    const onNavigate = jest.fn();
+    const view = renderHook(({ data }: { data: Row[] }) => useFindReplace({ rows: data, columns: cols, getRowId, onNavigate, ...options }), { initialProps: { data: many } });
+    act(() => view.result.current.open('replace'));
+    return { ...view, onNavigate, reads: () => reads };
+  }
+
+  it('waits for a pause in typing', () => {
+    const { result, onNavigate, reads } = setup();
+    for (const q of ['I', 'It', 'Item 2999']) act(() => result.current.setQuery(q));
+    expect(reads()).toBe(0);
+    expect(result.current.query).toBe('Item 2999');
+    act(() => { jest.advanceTimersByTime(200); });
+    expect(reads()).toBe(30_000);
+    expect(result.current.statusText).toBe('1 of 11');
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ rowId: 'r2999' }));
+  });
+
+  it('Enter searches at once and goes to the first match', () => {
+    const { result, onNavigate } = setup({ activeCell: { rowIndex: 5000, columnIndex: 0 } });
+    act(() => result.current.setQuery('Item 2999'));
+    act(() => result.current.next());
+    expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ rowId: 'r29990' }));
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(result.current.activeMatch?.rowId).toBe('r29990');
+    act(() => result.current.next());
+    expect(onNavigate).toHaveBeenLastCalledWith(expect.objectContaining({ rowId: 'r29991' }));
+  });
+
+  it('Replace all right after typing replaces what is in the box, not the last search', () => {
+    const onCellEdit = jest.fn();
+    const { result } = setup({ onCellEdit });
+    act(() => result.current.setQuery('Item'));
+    act(() => { jest.advanceTimersByTime(200); });
+    act(() => { result.current.setQuery('Item 29999'); result.current.setReplacement('X'); });
+    act(() => { result.current.replaceAll(); });
+    expect(onCellEdit.mock.calls[0]?.[0]).toHaveLength(1);
+  });
+
+  it('live data does not put the search off', () => {
+    const { result, rerender } = setup();
+    act(() => result.current.setQuery('Item 29999'));
+    for (let i = 0; i < 4; i++) {
+      rerender({ data: many.slice() });
+      act(() => { jest.advanceTimersByTime(50); });
+    }
+    expect(result.current.matches).toHaveLength(1);
+  });
+
+  it('shows no match of the last search after the box was emptied', () => {
+    const { result } = setup();
+    act(() => result.current.setQuery('Item 29999'));
+    act(() => { jest.advanceTimersByTime(200); });
+    act(() => result.current.setQuery(''));
+    expect(result.current.matches).toHaveLength(0);
+    act(() => result.current.setQuery('Item 5'));
+    expect(result.current.matches).toHaveLength(0);
+  });
+});
+
 describe('useFindReplace (headless)', () => {
   it('finds from the active cell, walks with wrapping and reports status', () => {
     const onNavigate = jest.fn();

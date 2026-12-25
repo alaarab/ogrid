@@ -14,7 +14,7 @@ const initial = Array.from({ length: 300 }, (_, id): Row => ({
 const column = (columnId: string, name: string, more: Partial<IColumnDef<Row>> = {}): IColumnDef<Row> =>
   ({ columnId, name, editable: true, defaultWidth: 120, ...more });
 const columns: IColumnDef<Row>[] = [
-  column('name', 'Name', { pinned: 'left', filterable: { type: 'text' } }),
+  column('name', 'Name', { pinned: 'left', filterable: params.has('nofilter') ? undefined : { type: 'text' } }),
   column('choice', 'Choice', { cellEditor: 'select', cellEditorParams: { values: choices } }),
   column('search', 'Search', { cellEditor: 'richSelect', cellEditorParams: { values: choices } }),
   column('due', 'Due', { cellEditor: DatePickerEditor }),
@@ -29,7 +29,7 @@ const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [{ headerName: 'Item
 /**
  * The grid of e2e/layout.spec.ts, for what only a browser can check. The page
  * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>,
- * &frozen (two frozen rows), &flex (next to something else in a flex row),
+ * &nofilter (no column has a filter), &plain (nothing around the grid has a height), &frozen (two frozen rows), &flex (next to something else in a flex row),
  * &groups (column letters and a row of column groups above the names), &reorder (columns can be dragged),
  * &embed=shadow|iframe (see embed.ts).
  */
@@ -46,6 +46,7 @@ export function LayoutExample({ Grid }: { Grid: ElementType }) {
       virtualScroll={rowHeight ? { enabled: true, paginate: false, rowHeight } : undefined}
       onCellValueChanged={(e: ICellValueChangedEvent<Row>) => setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)))} />
   );
+  if (params.has('plain')) return grid;
   const box = <div style={rowHeight ? { height: 420, display: 'flex', flexDirection: 'column' } : undefined}>{grid}</div>;
   if (params.has('flex')) return <div style={{ display: 'flex' }}><nav style={{ width: 120 }}>Menu</nav><main style={{ flex: 1 }}>{grid}</main></div>;
   return params.has('dialog') ? <dialog ref={dialogRef} style={{ width: '90vw' }}>{box}</dialog> : box;

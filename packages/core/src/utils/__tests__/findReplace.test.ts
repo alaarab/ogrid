@@ -105,6 +105,65 @@ describe('findMatches', () => {
   });
 });
 
+describe('findMatches after an earlier search', () => {
+  type Item = { id: number; a: string; b: string };
+  const cols: IColumnDef<Item>[] = [{ columnId: 'a', name: 'A' }, { columnId: 'b', name: 'B' }];
+  const getRowId = (r: Item) => r.id;
+
+  it('finds what a full search finds, after another letter and after changed rows', () => {
+    let seed = 7;
+    const random = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    const word = () => Array.from({ length: 1 + random(4) }, () => 'abAB'[random(4)]).join('');
+    for (let round = 0; round < 300; round++) {
+      let items: Item[] = Array.from({ length: 12 }, (_, id) => ({ id, a: word(), b: word() }));
+      const options = {
+        matchCase: random(2) === 0, matchEntireCell: random(4) === 0,
+        searchOrder: random(2) === 0 ? 'byRows' as const : 'byColumns' as const,
+        scope: random(3) === 0 ? 'selection' as const : 'grid' as const,
+      };
+      const selection = { startRow: 2, endRow: 8, startCol: random(2), endCol: 1 };
+      let before = { source: { items, columns: cols, getRowId }, query: word() };
+      let matches = findMatches(before.source, before.query, options, selection);
+      for (let i = 0; i < 5; i++) {
+        if (random(2) === 0) items = items.map((r) => (random(4) === 0 ? { ...r, a: word() } : r));
+        const query = random(2) === 0 ? before.query : random(2) === 0 ? before.query + word() : word();
+        const next = { source: { items, columns: cols, getRowId }, query };
+        const found = findMatches(next.source, query, options, selection, { ...before, matches });
+        expect(found).toEqual(findMatches(next.source, query, options, selection));
+        before = next;
+        matches = found;
+      }
+    }
+  });
+
+  it('reads only the cells that can match now, and gives back the same matches when nothing changed', () => {
+    let reads = 0;
+    const items: Item[] = Array.from({ length: 100 }, (_, id) => ({ id, a: `n${id}`, b: 'x' }));
+    const columns: IColumnDef<Item>[] = [{ columnId: 'a', name: 'A', valueGetter: (r) => { reads++; return r.a; } }];
+    const source = { items, columns, getRowId };
+    const first = { source, query: 'n1', matches: findMatches(source, 'n1') };
+    expect([reads, first.matches.length]).toEqual([100, 11]);
+    reads = 0;
+    expect(findMatches(source, 'n12', {}, null, first).map((m) => m.rowId)).toEqual([12]);
+    expect(reads).toBe(11);
+    reads = 0;
+    expect(findMatches({ ...source, items: items.slice() }, 'n1', {}, null, first)).toBe(first.matches);
+    expect(reads).toBe(0);
+    const changed = items.map((r) => (r.id === 50 ? { ...r, a: 'n1!' } : r));
+    expect(findMatches({ ...source, items: changed }, 'n1', {}, null, first).map((m) => m.rowId)).toContain(50);
+    expect(reads).toBe(1);
+  });
+
+  it('searches everything again when formulas are there, whose results change with other cells', () => {
+    const items: Item[] = [{ id: 0, a: 'x', b: '' }, { id: 1, a: 'x', b: '' }];
+    let result = 'old';
+    const source = { items, columns: cols, getRowId, getFormula: (_: Item, c: IColumnDef<Item>) => (c.columnId === 'b' ? '=A1' : undefined), getFormulaValue: () => result };
+    const first = { source, query: 'new', matches: findMatches(source, 'new') };
+    result = 'new';
+    expect(findMatches({ ...source }, 'new', {}, null, first)).toHaveLength(2);
+  });
+});
+
 describe('findNextMatchIndex', () => {
   const ms = findMatches(source(), 'apple');
 

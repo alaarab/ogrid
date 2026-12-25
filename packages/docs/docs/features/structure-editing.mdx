@@ -26,13 +26,14 @@ store the new arrays, the same way `onCellValueChanged` reports edits:
 
 ```tsx
 import { useRef, useState } from 'react';
-import { OGrid, type IOGridApi, type IColumnDef, type IColumnGroupDef } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits, type IOGridApi, type IColumnDef, type IColumnGroupDef } from '@alaarab/ogrid-react-radix';
 
 let nextId = 1000;
 
 function Sheet() {
   const apiRef = useRef<IOGridApi<Row>>(null);
   const [data, setData] = useState<Row[]>(rows);
+  const saveEdit = useRowEdits(setData, (row) => row.id);
   const [columns, setColumns] = useState<(IColumnDef<Row> | IColumnGroupDef<Row>)[]>(initialColumns);
 
   return (
@@ -46,9 +47,7 @@ function Sheet() {
       allowStructureEdits
       rowResize
       createRow={() => ({ id: nextId++ })}
-      onCellValueChanged={(e) =>
-        setData((prev) => prev.map((r) => (r.id === e.item.id ? { ...r, [e.columnId]: e.newValue } : r)))
-      }
+      onCellValueChanged={saveEdit}
       onRowsChange={(e) => setData(e.data)}
       onColumnsChange={(e) => setColumns(e.columns)}
     />

@@ -22,6 +22,7 @@ import { GridContextMenu } from './GridContextMenu';
 import { EmptyState } from './EmptyState';
 import { LoadingOverlay } from './LoadingOverlay';
 import { DropIndicator } from './DropIndicator';
+import { FocusTrapKeeper, TrapPopover, useFocusTrap } from '../focusTrap';
 import { FindReplacePanel } from '../FindReplacePanel/FindReplacePanel';
 import {
   createDataGridTable,
@@ -46,8 +47,12 @@ const dataGridStyles: DataGridStyles = {
   rowNumberHeaderCell: styles.rowNumberHeaderCellWrapper,
 } as DataGridStyles;
 
+const TableEl = /* @__PURE__ */ React.forwardRef<HTMLTableElement, React.ComponentProps<typeof Table>>(function TableEl(props, ref) {
+  return <><Table {...props} ref={ref} /><FocusTrapKeeper /></>;
+});
+
 const primitives: DataGridPrimitives = {
-  TableEl: Table,
+  TableEl,
   Thead: TableHeader,
   Tbody: TableBody,
   Tr: TableRow,
@@ -109,6 +114,7 @@ const NOTE_SURFACE_STYLE: React.CSSProperties = { padding: 0, border: 'none', ba
 
 /** Cell-note popover, positioned at the noted cell. The shared body owns open state and focus. */
 function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }: CellNotePopoverRenderProps) {
+  useFocusTrap(mode === 'edit');
   return (
     <Popover
       open
@@ -161,20 +167,20 @@ function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor
       <div ref={anchorRef} style={POPOVER_ANCHOR_STYLE}>
         {anchorContent}
       </div>
-      <Popover
-        open={open && target != null}
-        onOpenChange={(event: OpenPopoverEvents, data: OnOpenChangeData) => {
-          if (!data.open) onClose('key' in event && event.key === 'Escape' ? 'escape' : undefined);
-        }}
-        mountNode={getPopoverContainer(target)}
-        trapFocus
-        unstable_disableAutoFocus
-        positioning={{ target: target ?? undefined, overflowBoundaryPadding: 8, autoSize: 'height' }}
-      >
-        <PopoverSurface className={styles.popoverEditor} aria-label={ariaLabel}>
-          <FocusedEditor>{editor}</FocusedEditor>
-        </PopoverSurface>
-      </Popover>
+      {open && target && (
+        <TrapPopover
+          onOpenChange={(event: OpenPopoverEvents, data: OnOpenChangeData) => {
+            if (!data.open) onClose('key' in event && event.key === 'Escape' ? 'escape' : undefined);
+          }}
+          mountNode={getPopoverContainer(target)}
+          unstable_disableAutoFocus
+          positioning={{ target, overflowBoundaryPadding: 8, autoSize: 'height' }}
+        >
+          <PopoverSurface className={styles.popoverEditor} aria-label={ariaLabel}>
+            <FocusedEditor>{editor}</FocusedEditor>
+          </PopoverSurface>
+        </TrapPopover>
+      )}
     </>
   );
 }

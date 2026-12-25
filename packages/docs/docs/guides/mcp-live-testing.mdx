@@ -44,7 +44,7 @@ claude mcp add ogrid -- npx -y @alaarab/ogrid-mcp --bridge
 
 ```tsx
 import { useEffect, useRef, useState } from 'react';
-import { OGrid, type ICellValueChangedEvent, type IOGridApi } from '@alaarab/ogrid-react-radix';
+import { OGrid, useRowEdits, type IOGridApi } from '@alaarab/ogrid-react-radix';
 import { connectGridToBridge } from '@alaarab/ogrid-mcp/bridge-client';
 
 const getRowId = (row: Row) => row.id;
@@ -60,14 +60,10 @@ export function MyGrid() {
     return () => bridge.disconnect();
   }, []);
 
-  const handleEdit = (event: ICellValueChangedEvent<Row>) => {
-    setData((prev) =>
-      prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row))
-    );
-  };
+  const saveEdit = useRowEdits(setData, getRowId);
 
   return (
-    <OGrid ref={apiRef} data={data} columns={columns} getRowId={getRowId} onCellValueChanged={handleEdit} />
+    <OGrid ref={apiRef} data={data} columns={columns} getRowId={getRowId} onCellValueChanged={saveEdit} />
   );
 }
 ```

@@ -24,13 +24,11 @@ same hook powers `<OGrid>`'s `onUndo` / `onRedo` props.
 ## Quick example
 
 ```tsx
-import { useHeadlessGrid, useInlineEdit, useUndoRedo } from '@alaarab/ogrid-react';
+import { useHeadlessGrid, useInlineEdit, useRowEdits, useUndoRedo } from '@alaarab/ogrid-react';
 import type { ICellValueChangedEvent } from '@alaarab/ogrid-react';
 
 // The raw writer. Must be a pure "set this cell to newValue" function.
-const applyEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
-  setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
-}, []);
+const applyEdit = useRowEdits(setData, getRowId);
 
 const undo = useUndoRedo<Employee>({ onCellValueChanged: applyEdit, maxUndoDepth: 100 });
 const commit = undo.onCellValueChanged ?? applyEdit; // defined whenever you passed a handler

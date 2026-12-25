@@ -24,8 +24,8 @@ The demo above uses Radix UI for styling. Each framework renders editors with it
 Here's a realistic setup: an employee table with text, dropdown, and numeric columns — including validation that rejects bad salary values before they're saved.
 
 ```tsx
-import { OGrid, type ICellValueChangedEvent, type IColumnDef } from '@alaarab/ogrid-react-radix';
-import { useCallback, useState } from 'react';
+import { OGrid, useRowEdits, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { useState } from 'react';
 
 const DEPTS = ['Engineering', 'Marketing', 'Sales', 'Finance', 'Operations'];
 const STATUSES = ['Active', 'Draft', 'Archived'];
@@ -61,9 +61,7 @@ const columns: IColumnDef<Employee>[] = [
 
 function App() {
   const [data, setData] = useState<Employee[]>(initialData);
-  const applyEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
-    setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
-  }, []);
+  const saveEdit = useRowEdits(setData, (row) => row.id);
 
   return (
     <OGrid
@@ -71,7 +69,7 @@ function App() {
       data={data}
       getRowId={(item) => item.id}
       editable
-      onCellValueChanged={applyEdit}
+      onCellValueChanged={saveEdit}
     />
   );
 }
@@ -85,6 +83,24 @@ Same props across all React packages — just change the import:
 :::
 
 That single setup gives you inline editing, clipboard paste, fill handle, and full undo/redo. `onCellValueChanged` is required: the grid never changes your data itself, and without this callback cells can't be edited.
+
+### Saving edits
+
+`useRowEdits(setRows, getRowId)` returns an `onCellValueChanged` for rows in React state. It puts each new value into the field named like the column.
+
+`onCellValueChanged` is called once for each cell, also when a paste, a fill or the Delete key changes thousands at a time. `useRowEdits` puts all of them in together. If you write your own handler, for a store or for columns with a `valueGetter`, do the same: a `rows.map(…)` for each cell takes seconds when a column of 30,000 rows changes. Collect the events and apply them in one go:
+
+```tsx
+const pending = useRef<ICellValueChangedEvent<Employee>[]>([]);
+const saveEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
+  if (pending.current.push(event) > 1) return;
+  queueMicrotask(() => {
+    const events = pending.current;
+    pending.current = [];
+    store.updateCells(events); // one update for the whole paste
+  });
+}, []);
+```
 
 ## Editing a cell
 

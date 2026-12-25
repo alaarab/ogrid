@@ -50,6 +50,26 @@ describe('useHeaderFilterConfigs', () => {
     expect(result.current.get('status')).toBe(first.get('status'));
   });
 
+  it('gives a new config to a column when its list can have changed, without making the list', () => {
+    const makeList = jest.fn(() => ['a']);
+    const lazy = () => Object.defineProperty({}, 'status', { get: makeList }) as Record<string, string[]>;
+    const { result, rerender } = renderHook(({ input }) => useHeaderFilterConfigs(columns, input), {
+      initialProps: { input: makeInput({ filterOptions: lazy() }) },
+    });
+    const first = result.current;
+    rerender({ input: makeInput({ filterOptions: lazy() }) });
+    expect(result.current.get('status')).not.toBe(first.get('status'));
+    expect(result.current.get('name')).toBe(first.get('name'));
+    expect(makeList).not.toHaveBeenCalled();
+    const { options } = result.current.get('status') ?? {};
+    expect(typeof options === 'function' && options()).toEqual(['a']);
+    const list = ['b'];
+    rerender({ input: makeInput({ filterOptions: { status: list } }) });
+    const own = result.current;
+    rerender({ input: makeInput({ filterOptions: { status: list } }) });
+    expect(result.current.get('status')).toBe(own.get('status'));
+  });
+
   it('gives a new config to the column whose sort changed', () => {
     const { result, rerender } = renderHook(({ input }) => useHeaderFilterConfigs(columns, input), {
       initialProps: { input: makeInput() },

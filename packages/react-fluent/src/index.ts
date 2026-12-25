@@ -147,6 +147,7 @@ export {
   useOGrid,
   useHeadlessGrid,
   useInlineEdit,
+  useRowEdits,
   useRangeSelection,
   useCellClipboard,
   useFindReplace,

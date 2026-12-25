@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Button, Checkbox, Popover, PopoverSurface } from '@fluentui/react-components';
+import { Button, Checkbox, PopoverSurface } from '@fluentui/react-components';
 import type { CheckboxOnChangeData, OnOpenChangeData, OpenPopoverEvents } from '@fluentui/react-components';
 import { TableSettingsRegular, ChevronDownRegular, ChevronUpRegular } from '@fluentui/react-icons';
 import type { IColumnChooserProps } from '@alaarab/ogrid-react';
@@ -12,6 +12,7 @@ import {
   type IColumnChooserActionsProps,
   type ColumnChooserContentClassNames,
 } from '@alaarab/ogrid-react';
+import { FocusTrapKeeper, TrapPopover } from '../focusTrap';
 import styles from './ColumnChooser.module.scss';
 
 export type { IColumnChooserProps };
@@ -87,16 +88,13 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
         Column Visibility ({visibleCount} of {totalCount})
         {open ? <ChevronUpRegular /> : <ChevronDownRegular />}
       </Button>
-      {/* Mounted only while open: Fluent's focus handling listens for Tab on the whole page. */}
+      <FocusTrapKeeper />
       {open && (
-        <Popover
-          open
+        <TrapPopover
           onOpenChange={handleOpenChange}
           mountNode={getPopoverContainer(containerRef.current)}
           positioning={{ target: buttonRef.current ?? undefined, position: 'below', align: 'end', offset: 4, overflowBoundaryPadding: 12, autoSize: 'height' }}
           surfaceMotion={null}
-          // Moves focus into the dialog and keeps Tab inside it.
-          trapFocus
         >
           <PopoverSurface className={styles.dropdown} style={{ ...portalTheme, padding: 0 }} aria-label="Column visibility">
             <ColumnChooserContent
@@ -112,7 +110,7 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
               Actions={Actions}
             />
           </PopoverSurface>
-        </Popover>
+        </TrapPopover>
       )}
     </div>
   );

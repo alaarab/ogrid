@@ -175,7 +175,7 @@ export function selectFormulaRowMap<T>(
   windowedRowCount: number | null,
   sheetRowById: Map<RowId, number> | null,
   pageOffset: number,
-  displayItems: T[],
+  displayItems: readonly T[],
   getRowId: (item: T) => RowId,
   rowsAbove = 0,
 ): IFormulaRowMap | undefined {

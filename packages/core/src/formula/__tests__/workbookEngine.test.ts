@@ -135,6 +135,58 @@ describe('an engine with the formulas of several sheets', () => {
     expect([1, 2, 3, 4].map((col) => engine.getValue(col, 0, 'One'))).toEqual([2, 7, 9, 5]);
   });
 
+  describe('takes results from before rows came or went', () => {
+    /** The formulas that are calculated again, of a sheet "One" in which rows came or went at row 5. */
+    const calculated = (count: number, formulas: string[], { sheet = 'One', row = 20 } = {}) => {
+      const engine = new FormulaEngine({ namedRanges: { RATE: 'One!A1' }, customFunctions: { OWN: { minArgs: 0, maxArgs: 1, evaluate: () => 1 } } });
+      for (const name of ['One', 'Two']) engine.registerSheet(name, { getCellValue: () => 1, getRowCount: () => 40, getColumnCount: () => 3 });
+      engine.take(formulas.map((formula, i) => ({ sheet, col: 5 + 2 * i, row, formula, result: 'before' })), undefined, { sheet: 'one', axis: 'row', index: 4, count });
+      engine.update([]);
+      return formulas.filter((_, i) => engine.getValue(5 + 2 * i, row, sheet) !== 'before');
+    };
+
+    it('keeps those of formulas whose cells only moved', () => {
+      const same = ['=A1+A9*2', '=SUM(A7:B30)', '=SUM($A$1:$A$4)', '=IF(B9>1,"x",VLOOKUP(1,A1:B4,2,0))', '=SUM(Two!A1:B10)', '=MATCH(1,1:1,0)', '=COUNTIF(A10:A12,">0")', '=1/0'];
+      expect(calculated(2, same)).toEqual([]);
+      expect(calculated(2, ['=ABS(One!A1:A4)', '=One!A20'], { sheet: 'Two' })).toEqual([]);
+      expect(calculated(-2, ['=A1+A9*2', '=SUM(A6:B30)', '=SUM($A$1:$A$3)'])).toEqual([]);
+    });
+
+    it('calculates those that have other cells now', () => {
+      const other = ['=SUM(A1:A9)', '=SUM(A:A)', '=SUM(One!A5:A6)', '=ROW()', '=ROWS(A7:A9)', '=OFFSET(A1,1,0)', '=INDIRECT("A9")', '=SUM(A1:INDEX(A7:A9,2))', '=RATE*2', '=SUM(One:Two!A1)',
+        '=SUBTOTAL(9,A7:A9)', '=SUMIF(A1:A3,1,B9)', '=FORMULATEXT(A1)', '=OWN(A1)', '=LET(x,A1,x)', '=NOW()'];
+      expect(calculated(2, other)).toEqual(other);
+      // Rows are gone between A4 and A5, so that a range can have ended there.
+      expect(calculated(-2, ['=SUM(A1:A4)', '=SUM(A5:A9)', '=ABS(A4:A4)', '=SUM(#REF!)', '=SUM(A6:A9)'])).toEqual(['=SUM(A1:A4)', '=SUM(A5:A9)', '=ABS(A4:A4)', '=SUM(#REF!)']);
+    });
+
+    it('calculates those that find the cell in their own row in a range that moved, or that did not', () => {
+      expect(calculated(2, ['=ABS(Two!A15:A25)', '=ABS(Two!A15:A19)', '=ABS(Two!A1:A9)'])).toEqual(['=ABS(Two!A15:A25)', '=ABS(Two!A15:A19)']);
+      expect(calculated(2, ['=ABS(One!A20:A30)', '=ABS(One!A7:A9)'], { sheet: 'Two' })).toEqual(['=ABS(One!A20:A30)']);
+    });
+
+    it('calculates what depends on one of them, and arrays', () => {
+      const engine = new FormulaEngine();
+      engine.registerSheet('One', { getCellValue: (col) => (col === 0 ? 1 : undefined), getRowCount: () => 9, getColumnCount: () => 4 });
+      engine.take([
+        { sheet: 'One', col: 1, row: 0, formula: '=SUM(A1:A9)', result: 8 }, { sheet: 'One', col: 2, row: 0, formula: '=B1*2', result: 16 },
+        { sheet: 'One', col: 3, row: 0, formula: '=SEQUENCE(2)', result: [[7], [8]] }, { sheet: 'One', col: 4, row: 0, formula: '=A1', result: 5 },
+      ], undefined, { sheet: 'One', axis: 'row', index: 4, count: 1 });
+      engine.update([]);
+      expect([1, 2, 3, 4].map((col) => engine.getValue(col, 0, 'One'))).toEqual([9, 18, 1, 5]);
+    });
+  });
+
+  it('leaves a circular formula circular when INDIRECT leads to it', () => {
+    const book = workbook({ One: [[1, '=IF(A2>1,B1,"x")', '=INDIRECT("B1")&A1']] });
+    const values = () => [1, 2].map((col) => book.value('One', col, 0));
+    expect(values()).toEqual(['#CIRC!', '#CIRC!']);
+    book.set('One', 0, 0, 2);
+    expect(values()).toEqual(['#CIRC!', '#CIRC!']);
+    book.set('One', 1, 0, '=A1');
+    expect(values()).toEqual([2, '22']);
+  });
+
   it('says what depends on what, across sheets', () => {
     const book = workbook({ One: [[1, '=A1']], Two: [['=One!B1']] });
     expect(book.engine.getDependents(1, 0, 'One').map(({ cellKey }) => fromCellKey(cellKey))).toEqual([{ sheet: 'Two', col: 0, row: 0 }]);

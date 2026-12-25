@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Popover, PopoverSurface, type OpenPopoverEvents, type OnOpenChangeData } from '@fluentui/react-components';
+import { PopoverSurface, type OpenPopoverEvents, type OnOpenChangeData } from '@fluentui/react-components';
 import { FilterRegular } from '@fluentui/react-icons';
 import type { IColumnHeaderFilterProps } from '@alaarab/ogrid-react';
 import {
@@ -11,6 +11,7 @@ import {
   renderFilterContent,
 } from '@alaarab/ogrid-react';
 import type { FilterContentRenderers } from '@alaarab/ogrid-react';
+import { FocusTrapKeeper, TrapPopover } from '../focusTrap';
 import { TextFilterPopover } from './TextFilterPopover';
 import { MultiSelectFilterPopover } from './MultiSelectFilterPopover';
 import { PeopleFilterPopover } from './PeopleFilterPopover';
@@ -181,26 +182,27 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
               <FilterRegular />
               {hasActiveFilter && <span className={styles.filterBadge} />}
             </button>
-            <Popover
-              open={isFilterOpen}
-              mountNode={getPopoverContainer(headerRef.current)}
-              onOpenChange={(_: OpenPopoverEvents, data: OnOpenChangeData) => { if (!data.open) setFilterOpen(false); }}
-              positioning={{ target: filterBtnRef.current ?? undefined, position: 'below', align: 'start', offset: 4, overflowBoundaryPadding: 12, autoSize: 'height' }}
-              // Keep collision-positioned bounds stable while opening.
-              surfaceMotion={null}
-              trapFocus
-            >
-              <PopoverSurface
-                ref={popoverRef as React.RefObject<HTMLDivElement>}
-                className={styles.filterPopover}
-                aria-label={`Filter ${columnName}`}
-                onClick={handlers.handlePopoverClick}
-                style={{ padding: 0 }}
+            <FocusTrapKeeper />
+            {isFilterOpen && (
+              <TrapPopover
+                mountNode={getPopoverContainer(headerRef.current)}
+                onOpenChange={(_: OpenPopoverEvents, data: OnOpenChangeData) => { if (!data.open) setFilterOpen(false); }}
+                positioning={{ target: filterBtnRef.current ?? undefined, position: 'below', align: 'start', offset: 4, overflowBoundaryPadding: 12, autoSize: 'height' }}
+                // Keep collision-positioned bounds stable while opening.
+                surfaceMotion={null}
               >
-                <div className={styles.popoverHeader}>Filter: {columnName}</div>
-                {renderFilterContent(filterType, state, options ?? [], isLoadingOptions, selectedUser, fluentRenderers, columnName)}
-              </PopoverSurface>
-            </Popover>
+                <PopoverSurface
+                  ref={popoverRef as React.RefObject<HTMLDivElement>}
+                  className={styles.filterPopover}
+                  aria-label={`Filter ${columnName}`}
+                  onClick={handlers.handlePopoverClick}
+                  style={{ padding: 0 }}
+                >
+                  <div className={styles.popoverHeader}>Filter: {columnName}</div>
+                  {renderFilterContent(filterType, state, options ?? [], isLoadingOptions, selectedUser, fluentRenderers, columnName)}
+                </PopoverSurface>
+              </TrapPopover>
+            )}
           </>
         )}
       </div>

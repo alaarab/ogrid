@@ -55,6 +55,15 @@ for (const where of ['shadow', 'iframe'] as const) {
       await expect.poll(async () => Math.round((await header.boundingBox())?.width ?? 0)).toBe(Math.round(width + 50));
     });
 
+    test('a filter stays open when it is used right away', async ({ page }) => {
+      await grid.getByRole('button', { name: 'Filter Name' }).click();
+      const box = grid.getByRole('textbox', { name: 'Filter Name' });
+      await box.fill('Row 12');
+      await page.waitForTimeout(400); // What closed it came 100 ms later.
+      await expect(box).toHaveValue('Row 12', { timeout: 1000 });
+      await expect(box).toBeFocused();
+    });
+
     test('menus and dropdowns open next to the grid, and react to clicks', async ({ page }) => {
       await cell(1, 'c0').click({ button: 'right' });
       await grid.getByRole('menuitem', { name: 'Select all' }).click();
