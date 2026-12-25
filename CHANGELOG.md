@@ -52,6 +52,7 @@ All notable changes to OGrid will be documented in this file.
 
 ### Added
 
+- `XlsxStreamWriter.abort(reason)` cancels a streaming Excel export.
 - **288 more Excel functions**, such as `NORM.DIST`, `PRICE`, `HEX2DEC`, `TAKE`, `DSUM` and `REGEXEXTRACT`. They are a separate download: import `excelFunctions` from `@alaarab/ogrid-core/formula/excel-functions` and pass it as `customFunctions` (engine) or `formulaFunctions` (grid). Excel grids load them by themselves. `TRUE()`, `FALSE()`, `NA()`, `UNICHAR` and `UNICODE` are built in.
 - **More of Excel's formula language**: whole columns and rows (`SUM(A:A)`), array constants (`{1,2;3,4}`), several sheets at once (`SUM(Jan:Mar!B2)`), unions, intersections, `A1:INDEX(…)`, and sheet names in any case. Names can stand for values and formulas and use letters of any language.
 - **Formulas across the sheets of a workbook** (`@alaarab/ogrid-react-xlsx`): a change on one sheet updates formulas on all others, also on sheets nobody opened. Tables (`Sales[Net]`, `[@Net]`), names of a single sheet and iterative calculation work as well.
@@ -119,12 +120,33 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
-- Redo restores edits on sheets first opened after an insertion or deletion.
-
-- Pasting a cut no longer clears or redirects references to source cells changed since the cut.
-
-- Switching sheets while a paste waits for more space no longer writes into the next sheet.
-
+- **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
+- **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
+- Notes and validation rules that the grid keeps itself stay on their own sheet.
+- Pasting a cut keeps a source cell that changed since the cut. Formulas follow a cut cell only when the source can be cleared or the paste replaces it.
+- Pasting past the end of a page checks validation rules for formulas, and skips cells filled by a formula on the next page.
+- Pasting an image or a file no longer repeats an earlier copy.
+- Paste values only keeps text that starts with `=` as text in workbooks.
+- Replace all skips cells covered by merges on other pages.
+- A bulk edit shows one Stop alert with the number of rejected cells instead of one for each, and **Cancel remaining** ends the other warnings.
+- Validation with a list of fixed values also works while formulas load, or when they can't.
+- A validation dialog that can't be loaded leaves the grid open with a Cancel button. The grid also stays usable without the files for dragging or prompts.
+- Column text filters follow changes to value formatters and date formats.
+- Top and bottom N and above and below average filters use the whole column after rows are added or removed.
+- Sorting in a worker settles when a grid gets the same hidden row ids in a new array on each render.
+- A value in the data that replaces a formula clears the old calculation, also when the columns changed or a row position is used again.
+- `INDIRECT` keeps Excel's saved results of functions the grid can't calculate.
+- Grids that load rows as you scroll use the latest functions of their data source, copy only loaded rows, finish a cut while other rows are still loading, and don't show deleted rows again when the source grows.
+- With `useGridFocus`, Tab in an editor moves focus to the next cell and can leave the grid at either end of a row.
+- Copying a cell no longer keeps a closed workbook in memory.
+- **Excel files**: read-only workbooks with a toolbar can't be changed, and can still be exported.
+- Excel files: redo restores edits on sheets first opened after rows or columns were added or removed.
+- Excel files: changing the date entry order keeps unsaved edits and undo history.
+- Excel files: text such as `#N/A` that was typed as text stays text in formulas and exported cells.
+- Excel files: saving a CSV or TSV file as Excel keeps the rows and columns beyond the load limits.
+- Excel files: a damaged part of a file is reported instead of importing changed values.
+- `XlsxStreamWriter` writes rows added since the last flush when it moves to another sheet, works with streams without a buffer, and releases the stream when done. After a failed write it keeps reporting the first error instead of finishing a corrupt file.
+- MCP bridge: a request that hangs no longer blocks the ones after it, commands that have expired don't run, and a tab that takes over a grid doesn't get the commands meant for the other one.
 - **Virtual rows in a page without a height**: the grid is as high as the window at most, and draws only the rows in view. It drew all of them, and 100,000 rows made the page hang. The CSS variable `--ogrid-virtual-scroll-max-height` sets another limit.
 - Fluent: a screen reader finds the page again after the column chooser, a popover editor, a note or the validation dialog closed in a grid without filters. It stayed hidden.
 - Fluent: in a modal `<dialog>` or a frame, a filter that is used as soon as it opens no longer closes, and what is typed right away isn't lost.
