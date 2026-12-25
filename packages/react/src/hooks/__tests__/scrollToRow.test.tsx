@@ -39,7 +39,7 @@ describe('scrollToRow API integration', () => {
     container.innerHTML = '<table><thead></thead></table>';
     Object.defineProperty(container, 'clientHeight', { value: 720 });
     container.querySelector('thead')!.getBoundingClientRect = () => ({ height: 48 }) as DOMRect;
-    container.scrollTo = jest.fn((options: ScrollToOptions) => { container.scrollTop = options.top ?? 0; });
+    container.scrollTo = jest.fn((options: ScrollToOptions) => { container.scrollTop = options.top ?? 0; }) as typeof container.scrollTo;
     result.current.wrapperRef.current = container;
     rerender();
     act(() => apiRef.current!.scrollToRow(5_000_000, { align: 'center' }));

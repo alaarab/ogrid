@@ -18,7 +18,7 @@ async function toZip64(blob: Blob): Promise<Blob> {
   const end = src.byteLength - 22;
   const count = view.getUint16(end + 10, true);
   const directory = view.getUint32(end + 16, true);
-  const parts: Uint8Array[] = [src.subarray(0, directory)];
+  const parts: Uint8Array<ArrayBuffer>[] = [src.subarray(0, directory)];
   let pos = directory;
   let size = 0;
   for (let i = 0; i < count; i++) {

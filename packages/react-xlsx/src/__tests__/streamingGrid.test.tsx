@@ -164,7 +164,7 @@ test('a read-only onDocument consumer still receives and exports a workbook abov
   wb.addWorksheet('Values').addRows([['Name', 'Amount'], ['Alice', 12]]);
   const zip = await JSZip.loadAsync(writeXlsx(wb));
   zip.file('host-padding.bin', new Uint8Array(1024 ** 2));
-  const blob = new Blob([await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })]);
+  const blob = new Blob([await zip.generateAsync({ type: 'arraybuffer', compression: 'STORE' })]);
   expect(blob.size).toBeGreaterThan(1024 ** 2);
   const docs: XlsxWorkbookDocument[] = [];
   render(<XlsxWorkbookGrid blob={blob} height={400} onDocument={doc => { docs.push(doc); }} />);

@@ -12,8 +12,11 @@ const HIT: IConditionalFormatStyle = { background: '#ff0' };
 
 const rowsOf = (values: unknown[]): Row[] => values.map((v, id) => ({ id, v }));
 
+/** A rule without its columns; `Omit` alone would merge the kinds of rules. */
+type RuleOf<R> = R extends unknown ? Omit<R, 'columnIds'> : never;
+
 /** Which rows of column `v` a single style rule highlights. */
-function matches(values: unknown[], rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>, extra: { now?: Date } = {}): number[] {
+function matches(values: unknown[], rule: RuleOf<IConditionalFormatRule<Row>>, extra: { now?: Date } = {}): number[] {
   const items = rowsOf(values);
   const f = createConditionalFormatter([{ columnIds: ['v'], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS, ...extra });
   return items.filter((it) => f?.getCellFormat(it, 'v')?.style.background === '#ff0').map((it) => it.id);
@@ -178,7 +181,7 @@ describe('createConditionalFormatter: targeting, priority, stopIfTrue', () => {
 });
 
 describe('createConditionalFormatter: scales, bars, icons', () => {
-  const formatOf = (values: unknown[], rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>) => {
+  const formatOf = (values: unknown[], rule: RuleOf<IConditionalFormatRule<Row>>) => {
     const items = rowsOf(values);
     const f = createConditionalFormatter([{ columnIds: ['v'], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS });
     return items.map((it) => f?.getCellFormat(it, 'v'));
@@ -251,7 +254,7 @@ describe('conditional format CSS', () => {
 
 describe('a rule for several ranges', () => {
   const items: Row[] = [1, 2, 3, 5, 100].map((v, id) => ({ id, v, w: id === 0 ? 100 : -id }));
-  const hits = (rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>) => {
+  const hits = (rule: RuleOf<IConditionalFormatRule<Row>>) => {
     const format = createConditionalFormatter([{ columnIds: ['v'], rows: { start: 0, end: 2 }, moreRanges: [{ columnIds: ['v'], rows: { start: 2, end: 4 } }, { columnIds: ['w'], rows: { start: 0, end: 1 } }], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS });
     return items.flatMap((item) => ['v', 'w'].filter((id) => format?.getCellFormat(item, id)?.style.background === '#ff0').map((id) => `${id}${item.id}`));
   };

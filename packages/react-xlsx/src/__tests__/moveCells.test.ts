@@ -39,7 +39,7 @@ describe('cells that were cut and pasted', () => {
     expect(doc.getValue('Other', 0, 'A')).toBe(30);
     const saved = await workbookFromBlob(await doc.toBlob());
     expect(formulasOf(saved)).toEqual([[['A2*$B$5', 10], ['A4*$B$5', 30], ['SUM(A2:A4)', 6], 1, 2], [null, null, null, ['Data!B5+Data!B3', 30], ['Price', 10]]]);
-    expect(saved.definedNames.get('Price')?.formula ?? saved.definedNames.list?.()).toBe('Data!$B$5');
+    expect(saved.definedNames.get('Price')?.formula).toBe('Data!$B$5');
     expect(saved.getWorksheet('Data')?.conditionalFormattings[0]?.rules[0]).toMatchObject({ formulae: ['A2>$B$5'] });
   });
 

@@ -9,6 +9,7 @@ import { workbookFromBlob } from '../loadWorkbook';
 import { sheetToGridData, type SheetRow } from '../sheetMapper';
 import { readXlsx, Workbook, type Worksheet, writeXlsx } from '../workbook';
 import { diskRoundTrip } from './fixtures/xlsxFile';
+import { validation } from './fixtures/excelJsTypes';
 /** A file made by ExcelJS as this package reads it, or a workbook saved and read again. */
 async function reload(wb: ExcelJS.Workbook | Workbook): Promise<Workbook> {
   return readXlsx(wb instanceof Workbook ? writeXlsx(wb) : await wb.xlsx.writeBuffer() as ArrayBuffer);
@@ -61,7 +62,7 @@ describe('XLSX data validation', () => {
     expect(ws.getCell('D2').dataValidation).toMatchObject({ type: 'time', formulae: [0.75] });
     const imported = readDataValidations(ws, { firstRowNumber: 2, rowCount: 3, columnCount: 8 });
     for (const [address, formulae] of Object.entries({ A2: [1, 10], B2: [0.1], C2: [new Date('2026-01-01'), new Date('2026-12-31')], D2: [0.75], E2: [5, 10], F2: ['"Open,Closed"'], F3: ['$H$2:$H$3'], F4: ['Statuses'], G2: ['G2<=A2'] })) {
-      expect(ws.getCell(address).dataValidation.formulae).toEqual(formulae);
+      expect(ws.getCell(address).dataValidation!.formulae).toEqual(formulae);
     }
     expect(imported.every((r) => r.errorAlert?.title === 'Edited')).toBe(true);
     expect(imported.find((r) => r.type === 'date')).toMatchObject({ value: 46023, value2: 46387 });
@@ -134,7 +135,7 @@ describe('validation review regressions', () => {
   it('round-trips an unrestricted input prompt without a type attribute', async () => {
     const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
     ws.addRows([['Value'], [42]]);
-    ws.getCell('A2').dataValidation = { type: 'any', formulae: [], showInputMessage: true, promptTitle: 'Help', prompt: 'Enter any value.' };
+    ws.getCell('A2').dataValidation = validation({ type: 'any', formulae: [], showInputMessage: true, promptTitle: 'Help', prompt: 'Enter any value.' });
     const doc = new XlsxWorkbookDocument(await workbookFromBlob(await diskRoundTrip(new Blob([await wb.xlsx.writeBuffer()]))));
     const blob = await diskRoundTrip(await doc.toBlob());
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
@@ -169,7 +170,7 @@ describe('validation review regressions', () => {
     expect(validator.isValid(state.rows[2]!, 'A', 3, 'last')).toBe(false);
     doc.setDataValidations('Data', state.dataValidations.map(r => ({ ...r, allowBlank: true })));
     const out = await saved(doc);
-    expect(out.workbook.getWorksheet('Data')!.getCell('A4').dataValidation.formulae).toEqual(['B2']);
+    expect(out.workbook.getWorksheet('Data')!.getCell('A4').dataValidation!.formulae).toEqual(['B2']);
     expect(out.xml).toContain('<formula1>B2</formula1>');
   });
   it('rebases surviving unloaded fragments to their new top-left cell', async () => {
@@ -180,7 +181,7 @@ describe('validation review regressions', () => {
     doc.setDataValidations('Data', []);
     const out = await saved(doc);
     expect(out.xml).toContain('<formula1>A4&gt;0</formula1>');
-    expect(out.workbook.getWorksheet('Data')!.getCell('A4').dataValidation.formulae).toEqual(['A4>0']);
+    expect(out.workbook.getWorksheet('Data')!.getCell('A4').dataValidation!.formulae).toEqual(['A4>0']);
     expect(out.workbook.getWorksheet('Data')!.getCell('A3').dataValidation?.type).toBeUndefined();
   });
   it.each([['A2 A4', 'B2'], ['A4 A2', 'B4']])('preserves the original %s origin when serializing disjoint validation fragments', async (sqref, formula) => {
@@ -196,8 +197,8 @@ describe('validation review regressions', () => {
     expect(validator.isValid(state.rows[0]!, 'A', 1, 'first')).toBe(true);
     expect(validator.isValid(state.rows[2]!, 'A', 3, 'last')).toBe(true);
     const out = await saved(doc), sheet = out.workbook.getWorksheet('Data')!;
-    expect(sheet.getCell('A2').dataValidation.formulae).toEqual(['B2']);
-    expect(sheet.getCell('A4').dataValidation.formulae).toEqual(['B4']);
+    expect(sheet.getCell('A2').dataValidation!.formulae).toEqual(['B2']);
+    expect(sheet.getCell('A4').dataValidation!.formulae).toEqual(['B4']);
     expect(resolverOf(out.workbook)('B4')).toEqual(['last']);
   });
   it('serializes formula date bounds verbatim and imports their meaning', async () => {
@@ -215,8 +216,8 @@ describe('validation review regressions', () => {
       { type: 'time', columnIds: ['D'], rows: { start: 2, end: 2 }, operator: 'greaterThan', value: '=B3' },
     ]);
     const out = await saved(doc), ws = out.workbook.getWorksheet('Data')!;
-    expect(ws.getCell('D2').dataValidation.formulae).toEqual([0.375, 17 / 24]);
-    expect(ws.getCell('D3').dataValidation.formulae).toEqual(['B3']);
+    expect(ws.getCell('D2').dataValidation!.formulae).toEqual([0.375, 17 / 24]);
+    expect(ws.getCell('D3').dataValidation!.formulae).toEqual(['B3']);
     expect(out.xml).toContain('<formula1>0.375</formula1>');
   });
   it('round-trips list items containing commas, quotes and long inline lists through a hidden source', async () => {
@@ -224,7 +225,7 @@ describe('validation review regressions', () => {
     const values = ['ACME, Inc.', 'He said "yes"', 'Other', 'x'.repeat(256)];
     doc.setDataValidations('Data', [{ type: 'list', columnIds: ['F'], values }]);
     const out = await saved(doc), ws = out.workbook.getWorksheet('Data')!;
-    const sourceRef = String(ws.getCell('F2').dataValidation.formulae[0]);
+    const sourceRef = String(ws.getCell('F2').dataValidation!.formulae![0]);
     expect(sourceRef.startsWith('"')).toBe(false);
     expect(resolverOf(out.workbook)(sourceRef)).toEqual(values);
     expect(out.workbook.worksheets.some(sheet => sheet.state === 'veryHidden')).toBe(true);
@@ -253,10 +254,10 @@ describe('validation review regressions', () => {
     doc.insertColumns('Data', 0); doc.insertRows('Data', 0);
     expect(doc.sheet('Data')!.dataValidations).toEqual([expect.objectContaining({ columnIds: ['B'], rows: { start: 2, end: 4 }, formula: '=B3>0' })]);
     let out = await saved(doc);
-    expect(out.workbook.getWorksheet('Data')!.getCell('B3').dataValidation.formulae).toEqual(['B3>0']);
+    expect(out.workbook.getWorksheet('Data')!.getCell('B3').dataValidation!.formulae).toEqual(['B3>0']);
     doc.undo('Data'); doc.undo('Data');
     out = await saved(doc);
-    expect(out.workbook.getWorksheet('Data')!.getCell('A2').dataValidation.formulae).toEqual(['A2>0']);
+    expect(out.workbook.getWorksheet('Data')!.getCell('A2').dataValidation!.formulae).toEqual(['A2>0']);
   });
   it('exposes the rules of a sheet mapped without a document', async () => {
     const original = source(), sheet = original.getWorksheet('Data')!;

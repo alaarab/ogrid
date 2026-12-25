@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { Workbook } from '../workbook';
+import { type CellInput, Workbook } from '../workbook';
 import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument, type XlsxDocumentOptions } from '../xlsxDocument';
 
-function open(rows: unknown[][], options?: XlsxDocumentOptions) {
+function open(rows: CellInput[][], options?: XlsxDocumentOptions) {
   const wb = new Workbook();
   wb.addWorksheet('S').addRows(rows);
   const doc = new XlsxWorkbookDocument(wb, options);

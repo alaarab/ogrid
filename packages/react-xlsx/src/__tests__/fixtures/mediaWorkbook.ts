@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { imageRange } from './excelJsTypes';
 
 // A real PNG and hand-authored, portable OOXML chart/pivot parts. ExcelJS
 // authors the cells and images: this package should read files it didn't write.
@@ -26,7 +27,7 @@ export async function mediaWorkbookBlob(options: { nativeOffsets?: boolean; oneC
   ws.getCell('D11').value = 'Grand Total'; ws.getCell('E11').value = 60;
   ws.getColumn(1).width = 18;
   ws.getRow(2).height = 30;
-  ws.addImage(wb.addImage({ base64: PNG, extension: 'png' }), { tl: { col: 0.25, row: 1.25 }, br: { col: 1.75, row: 3.5 } });
+  ws.addImage(wb.addImage({ base64: PNG, extension: 'png' }), imageRange({ tl: { col: 0.25, row: 1.25 }, br: { col: 1.75, row: 3.5 } }));
   const other = wb.addWorksheet('Charts');
   other.addRows([['Region', 'Sales', 'Label', 'D', 'E', 'F'], ['East', 10], ['West', 20], ['East', 30], [null], ['End', 60]]);
   const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());

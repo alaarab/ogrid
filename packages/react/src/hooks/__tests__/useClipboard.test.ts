@@ -522,7 +522,7 @@ describe('useClipboard', () => {
         selectionRange: selection,
         activeCell: null,
         editable: true,
-        onCellValueChanged: (e) => events.push({ rowIndex: e.rowIndex, newValue: e.newValue }),
+        onCellValueChanged: (e) => { events.push({ rowIndex: e.rowIndex, newValue: e.newValue }); },
       })
     );
     act(() => { result.current.handleCut(); });
@@ -548,7 +548,7 @@ describe('useClipboard', () => {
         selectionRange: { startRow: 1, startCol: 0, endRow: 0, endCol: 0 },
         activeCell: null,
         editable: true,
-        onCellValueChanged: (e) => events.push({ rowIndex: e.rowIndex }),
+        onCellValueChanged: (e) => { events.push({ rowIndex: e.rowIndex }); },
       })
     );
     readTextMock.mockResolvedValue('x');
@@ -593,7 +593,7 @@ describe('useClipboard', () => {
           editable: true,
           getRowId: (r) => r.id,
           onClipboardError,
-          onCellValueChanged: (e) => events.push({ rowIndex: e.rowIndex, newValue: e.newValue, item: e.item }),
+          onCellValueChanged: (e) => { events.push({ rowIndex: e.rowIndex, newValue: e.newValue, item: e.item }); },
         }),
       );
       return { events, state, ...hook };
@@ -680,7 +680,7 @@ describe('useClipboard', () => {
             selectionRange: null,
             activeCell: { rowIndex: 0, columnIndex: 0 },
             editable: true,
-            onCellValueChanged: (e) => events.push(e),
+            onCellValueChanged: (e) => { events.push(e); },
           }),
         { wrapper: React.StrictMode },
       );
@@ -706,7 +706,7 @@ describe('useClipboard', () => {
           activeCell: null,
           editable: true,
           getRowId: (r) => r.id,
-          onCellValueChanged: (e) => events.push({ rowIndex: e.rowIndex, newValue: e.newValue }),
+          onCellValueChanged: (e) => { events.push({ rowIndex: e.rowIndex, newValue: e.newValue }); },
           formulas: true,
           flatColumns: cols,
           getFormula: (col, row) => formulas.get(`${col},${row}`),

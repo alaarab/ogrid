@@ -97,7 +97,7 @@ describe('OGrid find integration with virtual scrolling', () => {
     container.innerHTML = '<table><thead></thead></table>';
     Object.defineProperty(container, 'clientHeight', { value: 600 });
     container.querySelector('thead')!.getBoundingClientRect = () => ({ height: 30 }) as DOMRect;
-    container.scrollTo = jest.fn((options: ScrollToOptions) => { container.scrollTop = options.top ?? 0; });
+    container.scrollTo = jest.fn((options: ScrollToOptions) => { container.scrollTop = options.top ?? 0; }) as typeof container.scrollTo;
     result.current.wrapperRef.current = container;
     rerender();
     act(() => result.current.findReplace.find.open('find'));

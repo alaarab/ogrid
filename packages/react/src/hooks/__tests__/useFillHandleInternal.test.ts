@@ -242,7 +242,7 @@ describe('useFillHandleInternal  -  tiled formula fill with undo (S01 + K05)', (
   const sheetRows = [10, 11, 3, 7, 20];
   const toSheet = (row: number) => sheetRows[row] ?? row;
 
-  function useHarness(store: Map<string, string>, wrapper: HTMLElement) {
+  function useHarness(store: Map<string, string>, wrapper: HTMLDivElement) {
     const formulaCells = {
       cellOf: () => null,
       getFormula: (col: number, row: number) => store.get(`${col},${row}`),

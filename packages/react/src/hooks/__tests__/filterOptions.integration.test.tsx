@@ -14,7 +14,7 @@ const columns: IColumnDef<Row>[] = [{
 const getRowId = (row: Row) => row.id;
 
 it('uses static labels in header and sidebar, and filters boolean client data by value', () => {
-  const { result } = renderHook(() => useOGrid({ columns, data, getRowId, sideBar: { panels: ['filters'], defaultPanel: 'filters' } }));
+  const { result } = renderHook(() => useOGrid({ columns, data, getRowId, sideBar: { panels: ['filters'], defaultPanel: 'filters' } }, null));
   const grid = result.current.dataGridProps;
   const config = getHeaderFilterConfig(columns[0]!, {
     ...grid, sortDirection: 'asc', filterOptions: { is_active: ['ignored'] },
@@ -32,7 +32,7 @@ it('sends raw values to the server and does not fetch options for static columns
   const fetchPage = jest.fn(async (_params: IFetchParams) => ({ items: data, totalCount: data.length }));
   const fetchFilterOptions = jest.fn(async () => ['ignored']);
   const dataSource: IDataSource<Row> = { fetchPage, fetchFilterOptions };
-  const { result } = renderHook(() => useOGrid({ columns, dataSource, getRowId }));
+  const { result } = renderHook(() => useOGrid({ columns, dataSource, getRowId }, null));
   await waitFor(() => expect(fetchPage).toHaveBeenCalled());
   expect(result.current.dataGridProps.filterOptions.is_active).toEqual(options);
   expect(fetchFilterOptions).not.toHaveBeenCalled();
@@ -48,6 +48,6 @@ it('accepts value/label options fetched from the data source', async () => {
     fetchPage: async () => ({ items: data, totalCount: data.length }),
     fetchFilterOptions: async () => options,
   };
-  const { result } = renderHook(() => useOGrid({ columns: dynamicColumns, dataSource, getRowId }));
+  const { result } = renderHook(() => useOGrid({ columns: dynamicColumns, dataSource, getRowId }, null));
   await waitFor(() => expect(result.current.dataGridProps.filterOptions.active).toEqual(options));
 });

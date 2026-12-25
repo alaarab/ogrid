@@ -1,6 +1,6 @@
 /** Formulas of a whole workbook: what an edit does on other sheets, open or not, and what is saved then. */
 import { describe, expect, mock, spyOn, test } from 'bun:test';
-import { readXlsx, Workbook, writeXlsx } from '../workbook';
+import { type CellFormulaValue, readXlsx, Workbook, writeXlsx } from '../workbook';
 import { partsOf, patch } from '../workbook/__tests__/helpers';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
@@ -14,7 +14,7 @@ function fileOf(sheets: Record<string, Rows>, change?: (workbook: Workbook) => v
   change?.(workbook);
   return readXlsx(writeXlsx(workbook));
 }
-const f = (formula: string, result?: unknown) => ({ formula, ...(result === undefined ? {} : { result }) });
+const f = (formula: string, result?: CellFormulaValue['result']): CellFormulaValue => ({ formula, ...(result === undefined ? {} : { result }) });
 const set = (document: XlsxWorkbookDocument, sheet: string, columnId: string, rowId: number, value: unknown) => document.setCellValues(sheet, [{ rowId, columnId, value }]);
 const saved = async (document: XlsxWorkbookDocument) => readXlsx(await (await document.toBlob()).arrayBuffer());
 const resultsOf = (workbook: Workbook, sheet: string, column = 1) => workbook.getWorksheet(sheet)?.getColumn(column).values.slice(1).map((value) => (value as { result?: unknown } | null)?.result ?? value);

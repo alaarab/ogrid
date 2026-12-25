@@ -59,7 +59,7 @@ describe('useOGridFormulas', () => {
   const columns = [{ columnId: 'v', name: 'V' }];
 
   it('exposes no engine functions or writer ref while formulas are off', () => {
-    const { result } = renderHook(() => useOGridFormulas<Row>({}, rows, columns, undefined));
+    const { result } = renderHook(() => useOGridFormulas<Row>({ getRowId }, rows, columns, undefined));
     const p = result.current.dgFormulaProps;
     expect(p.getFormulaValue).toBeUndefined();
     expect(p.setFormula).toBeUndefined();
@@ -69,7 +69,7 @@ describe('useOGridFormulas', () => {
 
   it('wires the engine and keeps dgFormulaProps stable across renders', () => {
     const { result, rerender } = renderHook(
-      (p: { formulas: boolean }) => useOGridFormulas<Row>({ ...p }, rows, columns, undefined),
+      (p: { formulas: boolean }) => useOGridFormulas<Row>({ getRowId, ...p }, rows, columns, undefined),
       { initialProps: { formulas: true } },
     );
     const first = result.current.dgFormulaProps;
@@ -82,9 +82,9 @@ describe('useOGridFormulas', () => {
 
   it('follows formula text in the data when the host owns undo (onUndo)', () => {
     const data = [{ id: 'a', v: '=1+2' }, { id: 'b', v: 2 }] as unknown as Row[];
-    const host = renderHook(() => useOGridFormulas<Row>({ formulas: true, onUndo: () => {} }, data, columns, undefined));
+    const host = renderHook(() => useOGridFormulas<Row>({ getRowId, formulas: true, onUndo: () => {} }, data, columns, undefined));
     expect(host.result.current.dgFormulaProps.getFormula?.(0, 0)).toBe('=1+2');
-    const internal = renderHook(() => useOGridFormulas<Row>({ formulas: true }, data, columns, undefined));
+    const internal = renderHook(() => useOGridFormulas<Row>({ getRowId, formulas: true }, data, columns, undefined));
     expect(internal.result.current.dgFormulaProps.getFormula?.(0, 0)).toBeUndefined();
   });
 });

@@ -20,7 +20,7 @@ Useful commands:
 bun run test                  # all unit tests (bun:test)
 bun run lint                  # Biome
 bun run typecheck             # tsc across all packages
-bun run typecheck:tests       # tsc on the Playwright files and part of the unit tests
+bun run typecheck:tests       # tsc on the Playwright files and the unit tests
 bun run check:docs-samples    # typecheck the code samples in the docs (build first)
 bun run test:e2e:smoke        # quick browser check of both kits (CI runs the full suite)
 bun run docs:dev:full         # build workspace packages + start the docs site

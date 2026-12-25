@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-async function fileBytes(blob: Blob): Promise<Uint8Array> {
+async function fileBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   const directory = await mkdtemp(join(tmpdir(), 'ogrid-spill-'));
   try {
     const path = join(directory, 'arrays.xlsx');

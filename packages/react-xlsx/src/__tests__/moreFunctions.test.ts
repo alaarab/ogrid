@@ -71,7 +71,7 @@ test('formulas of a file take one cell of a range where these functions want one
   for (const [name, { oneValue }] of Object.entries(await loadMoreFunctions())) expect([name, argumentsOf(name)?.oneValue]).toEqual([name, oneValue ?? []]);
   const { doc, value } = await open([['ACOSH(A1:A3)'], ['COSH(A1:A3)'], ['AVEDEV(A1:A3)']]);
   await doc.completeFormulas();
-  expect([doc.sheet('S')?.formulaAt(1, 'B'), doc.sheet('S')?.formulaAt(2, 'B')]).toEqual(['=COSH(@A1:A3)', '=AVEDEV(A1:A3)']);
+  expect([1, 2].map((row) => doc.sheet('S')?.rows[row]?.B)).toEqual(['=COSH(@A1:A3)', '=AVEDEV(A1:A3)']);
   expect(value(0)).toBe(0);
   expect(value(1)).toBeCloseTo(Math.cosh(2));
   expect(value(2)).toBeCloseTo(2 / 3);

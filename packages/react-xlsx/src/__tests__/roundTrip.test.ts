@@ -8,6 +8,7 @@ import ExcelJS from 'exceljs';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
 import { workbookFromBlob } from '../loadWorkbook';
 import { listSheets, sheetToGridData } from '../sheetMapper';
+import { sharedFormula } from './fixtures/excelJsTypes';
 
 async function toBlob(wb: ExcelJS.Workbook): Promise<Blob> {
   const buf = await wb.xlsx.writeBuffer();
@@ -21,7 +22,7 @@ describe('xlsx round-trip through serialization', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([['x', 'y', 'sum', 'copy'], [1, 2], [3, 4], [5, 6]]);
-    ws.getCell('C2').value = { formula: 'A2+$B2+A$2+$B$2', result: 6, shareType: 'shared', ref: 'C2:D4' };
+    ws.getCell('C2').value = sharedFormula({ formula: 'A2+$B2+A$2+$B$2', result: 6, shareType: 'shared', ref: 'C2:D4' });
     for (const address of ['D2', 'C3', 'D3', 'C4', 'D4']) {
       ws.getCell(address).value = { sharedFormula: 'C2', result: 10 };
     }
@@ -39,9 +40,9 @@ describe('xlsx round-trip through serialization', () => {
     const ws = wb.addWorksheet('Calc');
     wb.addWorksheet('FY2024 Budget');
     ws.addRows([['x', 'label', 'budget'], [1], [3]]);
-    ws.getCell('B2').value = { formula: 'IF(A2>2,"A1 big","small")', result: 'small', shareType: 'shared', ref: 'B2:B3' };
+    ws.getCell('B2').value = sharedFormula({ formula: 'IF(A2>2,"A1 big","small")', result: 'small', shareType: 'shared', ref: 'B2:B3' });
     ws.getCell('B3').value = { sharedFormula: 'B2', result: 'A1 big' };
-    ws.getCell('C2').value = { formula: "'FY2024 Budget'!A2*2", result: 0, shareType: 'shared', ref: 'C2:C3' };
+    ws.getCell('C2').value = sharedFormula({ formula: "'FY2024 Budget'!A2*2", result: 0, shareType: 'shared', ref: 'C2:C3' });
     ws.getCell('C3').value = { sharedFormula: 'C2', result: 0 };
     const parsed = await workbookFromBlob(await toBlob(wb));
     const out = sheetToGridData(parsed.getWorksheet('Calc'), { headerRow: 'none' });

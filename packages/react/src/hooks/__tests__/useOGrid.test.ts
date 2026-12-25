@@ -1074,7 +1074,7 @@ describe('useOGrid', () => {
     function renderWithInlineColumns() {
       return renderHook(
         ({ data }: { data: Row[] }) =>
-          useOGrid(makeClientProps({ data, columns: inlineColumns(), defaultSortBy: 'name' })),
+          useOGrid(makeClientProps({ data, columns: inlineColumns(), defaultSortBy: 'name' }), null),
         { wrapper, initialProps: { data: testData } },
       );
     }
@@ -1101,7 +1101,7 @@ describe('useOGrid', () => {
           useOGrid(makeClientProps({
             columns: [{ columnId: 'name', name: 'Name', compare }, { columnId: 'age', name: 'Age' }],
             defaultSortBy: 'name',
-          })),
+          }), null),
         { wrapper, initialProps: { compare: undefined as ((a: Row, b: Row) => number) | undefined } },
       );
       expect(result.current.dataGridProps.items[0]?.name).toBe('Alice');

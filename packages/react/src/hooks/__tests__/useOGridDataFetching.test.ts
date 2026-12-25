@@ -384,15 +384,16 @@ describe('useOGridDataFetching  -  windowed source through sort, filter, refresh
       },
     };
   }
-  const asc = { field: 'age', direction: 'asc' as const };
-  const desc = { field: 'age', direction: 'desc' as const };
+  type Sort = UseOGridDataFetchingParams<TestRow>['sort'];
+  const asc: Sort = { field: 'age', direction: 'asc' };
+  const desc: Sort = { field: 'age', direction: 'desc' };
   const ageFilter = { age: { type: 'numberRange', value: { min: 90 } } } as unknown as UseOGridDataFetchingParams<TestRow>['stableFilters'];
   const row0 = (w: ReturnType<typeof useOGridDataFetching<TestRow>>['windowed']) => {
     const slot = w?.getRow(0);
     return slot?.status === 'loaded' ? slot.row.name : slot?.status;
   };
 
-  async function setup(initial: { ds: unknown; sort?: typeof asc; filters?: UseOGridDataFetchingParams<TestRow>['stableFilters'] }) {
+  async function setup(initial: { ds: unknown; sort?: Sort; filters?: UseOGridDataFetchingParams<TestRow>['stableFilters'] }) {
     const hook = renderHook(
       ({ ds, sort, filters }) =>
         useOGridDataFetching(

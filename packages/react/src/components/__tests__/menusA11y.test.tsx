@@ -183,6 +183,7 @@ describe('SideBar tabs (A07)', () => {
         columns={[]}
         visibleColumns={new Set()}
         onVisibilityChange={noop}
+        onSetVisibleColumns={noop}
         filterableColumns={[]}
         filters={{}}
         onFilterChange={noop}

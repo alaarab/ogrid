@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { type CellRichTextValue, readXlsx, Workbook, type Worksheet, writeXlsx } from '../workbook';
+import { type CellInput, type CellRichTextValue, readXlsx, Workbook, type Worksheet, writeXlsx } from '../workbook';
 import { sheetToGridData } from '../sheetMapper';
 
-function buildSheet(rows: unknown[][]): Worksheet {
+function buildSheet(rows: CellInput[][]): Worksheet {
   const wb = new Workbook();
   const ws = wb.addWorksheet('s');
   for (const row of rows) ws.addRow(row);

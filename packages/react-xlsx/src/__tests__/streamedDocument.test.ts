@@ -16,7 +16,7 @@ test('a large sheet arrives in parts, and its document keeps the sheet order and
   wb.removeWorksheet(removed.id);
   for (let i = 1; i <= 20_000; i++) sheet.addRow([`row-${i}`, i, `${i} of many different texts`]);
   wb.addWorksheet('Other').addRow(['last sheet']);
-  const blob = await diskRoundTrip(new Blob([await wb.xlsx.writeBuffer()]));
+  const blob = await diskRoundTrip(new Blob([await wb.xlsx.writeBuffer()]) as globalThis.Blob);
   const parts: number[] = [];
   const streamed = await streamWorkbook(blob, { headerRow: 'none', onChunk: ({ sheet, rows }) => { if (sheet.name === 'Large') parts.push(rows.length); } });
   expect(parts.length).toBeGreaterThan(2);
@@ -61,7 +61,7 @@ test('images, charts and pivots of a streamed file survive an edit and an export
   const sales = reread.getWorksheet('Sales')!;
   expect(sales.getCell('B2').value).toBe(99);
   expect(sales.getImages()).toHaveLength(1);
-  expect(Buffer.from(reread.getImage(sales.getImages()[0]!.imageId)!.buffer!).toString('base64')).toBe(PNG);
+  expect(Buffer.from(reread.getImage(sales.getImages()[0]!.imageId)!.buffer as Uint8Array).toString('base64')).toBe(PNG);
   const before = await JSZip.loadAsync(await original.arrayBuffer());
   const after = await JSZip.loadAsync(await exported.arrayBuffer());
   for (const path of ['xl/charts/chart1.xml', 'xl/pivotTables/pivotTable1.xml', 'xl/pivotCache/pivotCacheRecords1.xml', 'xl/connections.xml']) {

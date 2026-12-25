@@ -11,7 +11,7 @@ describe('copying formulas', () => {
     const formula = '=IF(A1>0,\n"yes",\n"no")';
     const columns: IColumnDef<{ a: number; b: string }>[] = [{ columnId: 'a', name: 'A' }, { columnId: 'b', name: 'B' }];
     const tsv = formatSelectionAsTsv([{ a: 1, b: '' }], columns, { startRow: 0, startCol: 0, endRow: 0, endCol: 1 }, {
-      flatColumns: columns, hasFormula: (col) => col === 1, getFormula: (col) => (col === 1 ? formula : undefined),
+      colOffset: 0, flatColumns: columns, hasFormula: (col) => col === 1, getFormula: (col) => (col === 1 ? formula : undefined),
     });
     expect(parseTsvClipboard(tsv)).toEqual([['1', formula]]);
   });

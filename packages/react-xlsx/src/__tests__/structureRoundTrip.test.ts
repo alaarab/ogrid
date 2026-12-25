@@ -5,6 +5,7 @@ import { noteText } from '../cellNotes';
 import { readXlsx, type Workbook, type Worksheet } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { workbookFromBlob } from '../loadWorkbook';
+import { sharedFormula } from './fixtures/excelJsTypes';
 
 async function fixture(): Promise<Workbook> {
   const wb = new ExcelJS.Workbook();
@@ -51,7 +52,7 @@ describe('XLSX structural round trips', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Data');
     ws.addRows([[1], [2]]);
-    ws.getCell('B1').value = { formula: '_xlfn.XLOOKUP(A1,$A$1:$A$2,$A$1:$A$2)', shareType: 'shared', ref: 'B1:B2', result: 1 };
+    ws.getCell('B1').value = sharedFormula({ formula: '_xlfn.XLOOKUP(A1,$A$1:$A$2,$A$1:$A$2)', shareType: 'shared', ref: 'B1:B2', result: 1 });
     ws.getCell('B2').value = { sharedFormula: 'B1', result: 2 };
     const doc = await documentFrom(wb);
     doc.insertRows('Data', 2);
@@ -64,7 +65,7 @@ describe('XLSX structural round trips', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Data');
     ws.addRows([[1], [2]]);
-    ws.getCell('B1').value = { formula: 'SUM(Table1[Amount])+A1', shareType: 'shared', ref: 'B1:B2', result: 1 };
+    ws.getCell('B1').value = sharedFormula({ formula: 'SUM(Table1[Amount])+A1', shareType: 'shared', ref: 'B1:B2', result: 1 });
     ws.getCell('B2').value = { sharedFormula: 'B1', result: 2 };
     const doc = await documentFrom(wb);
     doc.insertRows('Data', 1);
@@ -78,7 +79,7 @@ describe('XLSX structural round trips', () => {
     wb.addWorksheet('Data').addRows([[1], [2]]);
     const ws = wb.addWorksheet('Arrays');
     ws.addRows([[10, 20], [null, null, 10], [null, null, 20]]);
-    ws.getCell('C2').value = { formula: 'TRANSPOSE(A1:B1)', shareType: 'array', ref: 'C2:C3', result: 10 };
+    ws.getCell('C2').value = sharedFormula({ formula: 'TRANSPOSE(A1:B1)', shareType: 'array', ref: 'C2:C3', result: 10 });
     const doc = await documentFrom(wb);
     doc.insertRows('Data', 0);
     expect((await reread(doc)).getWorksheet('Arrays')?.getCell('C2').value).toEqual({ formula: 'TRANSPOSE(A1:B1)', shareType: 'array', ref: 'C2:C3', result: 10 });
@@ -247,7 +248,7 @@ describe('XLSX structural round trips', () => {
     const ws = wb.addWorksheet("O'Brien");
     wb.addWorksheet('Other').getCell('A1').value = { formula: "SUM('O''Brien'!A:A)+SUM('O''Brien'!1:3)", result: 1 };
     ws.addRows([[1, 2], [3, 4], [5, 6]]);
-    ws.getCell('C1').value = { formula: 'SUM(A1:B1)+LEN("A1")', shareType: 'shared', ref: 'C1:C3', result: 5 };
+    ws.getCell('C1').value = sharedFormula({ formula: 'SUM(A1:B1)+LEN("A1")', shareType: 'shared', ref: 'C1:C3', result: 5 });
     ws.getCell('C2').value = { sharedFormula: 'C1', result: 9 };
     ws.getCell('C3').value = { sharedFormula: 'C1', result: 13 };
     const doc = new XlsxWorkbookDocument(await workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()])), { headerRow: 'none' });

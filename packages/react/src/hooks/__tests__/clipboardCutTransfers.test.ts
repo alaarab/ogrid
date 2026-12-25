@@ -28,7 +28,7 @@ for (const headless of [false, true]) {
         const component = useClipboard({
           items: state.rows, visibleCols: columns, colOffset: 0,
           selectionRange: state.selection, activeCell: null,
-          getRowId: (item) => item.id, onCellValueChanged: (event) => events.push(event),
+          getRowId: (item) => item.id, onCellValueChanged: (event) => { events.push(event); },
         });
         const custom = useCellClipboard({
           rangeSelection: params, rows: state.rows, columns, clipboard,

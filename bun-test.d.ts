@@ -3,7 +3,8 @@ declare module 'bun:test' {
   export const test: jest.It;
   export const it: jest.It;
   export const describe: jest.Describe;
-  export const expect: jest.Expect;
+  /** The message of a failure can start with a text. */
+  export const expect: jest.Expect & (<T>(actual: T, message?: string) => jest.JestMatchers<T>);
   export const beforeEach: jest.Lifecycle;
   export const afterEach: jest.Lifecycle;
   export const beforeAll: jest.Lifecycle;

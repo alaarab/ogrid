@@ -37,8 +37,8 @@ describe('core value regressions', () => {
   });
 
   it('derives a labeled blank option and sorts numeric options naturally', () => {
-    const rows = [10, 9, null, '', undefined, 'null', '(Blanks)'].map(value => ({ value }));
-    const options = deriveFilterOptionsFromData(rows, [{ ...column, filterable: { type: 'multiSelect' } }]).value;
+    const rows = [10, 9, null, '', undefined, 'null', '(Blanks)'].map((value): Row => ({ value }));
+    const options = deriveFilterOptionsFromData(rows, [{ ...column, filterable: { type: 'multiSelect' as const } }]).value;
     expect(options).toEqual(['', '(Blanks)', '9', '10', 'null']);
     expect(getFilterOptionLabel(options[0]!)).toBe('(Blanks)');
     expect(processClientSideData(rows, [column], { value: { type: 'multiSelect', value: [''] } })).toEqual(rows.slice(2, 5));
@@ -47,10 +47,10 @@ describe('core value regressions', () => {
 
   it('displays boolean strings using their parsed boolean value', () => {
     for (const value of [false, 'false', 'FALSE', '0', 0, '', 'no']) {
-      expect(resolveCellDisplayContent({ ...column, type: 'boolean' }, { value }, value)).toBe('False');
+      expect(resolveCellDisplayContent<Row>({ ...column, type: 'boolean' }, { value }, value)).toBe('False');
     }
     for (const value of [true, 'true', '1', 1, 'yes', 'Y', 2]) {
-      expect(resolveCellDisplayContent({ ...column, type: 'boolean' }, { value }, value)).toBe('True');
+      expect(resolveCellDisplayContent<Row>({ ...column, type: 'boolean' }, { value }, value)).toBe('True');
     }
   });
 

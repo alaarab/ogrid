@@ -104,7 +104,7 @@ describe('moveCellRange', () => {
       },
     ];
     const events = moveCellRange({
-      items: [{ id: 1, a: 'x' }, { id: 2, a: 'y' }],
+      items: [{ id: 1, a: 'x', b: '' }, { id: 2, a: 'y', b: '' }],
       visibleCols: upperCols,
       source: { startRow: 0, startCol: 0, endRow: 0, endCol: 0 },
       targetRow: 1,

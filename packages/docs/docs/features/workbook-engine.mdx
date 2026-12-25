@@ -30,7 +30,7 @@ const blob = await saveXlsx(workbook);
 const again = readXlsx(await blob.arrayBuffer());
 ```
 
-By itself the engine is 62 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
+By itself the engine is 65 kB, minified and compressed. Its only outside dependency is `fflate`, for ZIP compression.
 
 ## Reading
 
@@ -157,7 +157,7 @@ Measured with 50,000 rows × 10 columns of text, numbers, dates and formulas on 
 | Read all cells | 0.45 s | 1.8 s |
 | Write | 0.85 s | 2.2 s |
 | Memory in use after reading | 305 MB | 800 MB |
-| Size in a browser bundle (compressed) | 62 kB | 218 kB |
+| Size in a browser bundle (compressed) | 65 kB | 218 kB |
 
 ## Related
 

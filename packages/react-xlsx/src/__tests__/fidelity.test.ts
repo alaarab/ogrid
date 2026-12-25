@@ -10,6 +10,7 @@ import { workbookFromBlob } from '../loadWorkbook';
 import { columnWidthToPx, pxToColumnWidth } from '../workbook/units';
 import type { Workbook } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
+import { sharedFormula } from './fixtures/excelJsTypes';
 
 async function reload(wb: ExcelJS.Workbook): Promise<Workbook> {
   return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
@@ -217,7 +218,7 @@ describe('export after edits', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([[1, 2], [3, 4], [5, 6]]);
-    ws.getCell('C1').value = { formula: 'A1+B1', result: 3, shareType: 'shared', ref: 'C1:C3' };
+    ws.getCell('C1').value = sharedFormula({ formula: 'A1+B1', result: 3, shareType: 'shared', ref: 'C1:C3' });
     ws.getCell('C2').value = { sharedFormula: 'C1', result: 7 };
     ws.getCell('C3').value = { sharedFormula: 'C1', result: 11 };
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
@@ -233,7 +234,7 @@ describe('export after edits', () => {
     const ws = wb.addWorksheet('Calc');
     wb.addWorksheet('FY2024 Budget');
     ws.addRows([[1], [2], [3]]);
-    ws.getCell('C1').value = { formula: 'IF(A1>0,"Q1 2024",\'FY2024 Budget\'!A1)', result: 'Q1 2024', shareType: 'shared', ref: 'C1:C3' };
+    ws.getCell('C1').value = sharedFormula({ formula: 'IF(A1>0,"Q1 2024",\'FY2024 Budget\'!A1)', result: 'Q1 2024', shareType: 'shared', ref: 'C1:C3' });
     for (const row of [2, 3]) ws.getCell(`C${row}`).value = { sharedFormula: 'C1', result: 'Q1 2024' };
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
     doc.setCellValues('Calc', [{ rowId: 0, columnId: 'C', value: 100 }]);

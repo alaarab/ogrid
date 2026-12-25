@@ -127,7 +127,7 @@ it('rejects direct, indirect and range candidate cycles without changing the liv
 });
 
 it.each(['array arithmetic', 'spill shape'])('validates candidate %s without changing the sheet', kind => {
-  const data = [{ value: 2, limit: '' }, { value: 3, limit: '' }, { value: '', limit: '' }];
+  const data = [{ value: 2, limit: '' }, { value: 3, limit: '' }, { value: '', limit: '' }] as unknown as typeof items;
   const accessor = { getCellValue: (col: number, row: number) => data[row]?.[col === 0 ? 'value' : 'limit'], getRowCount: () => 3, getColumnCount: () => 2 };
   const engine = new FormulaEngine();
   const validator = createDataValidator([], { items: data, columns, evaluateFormula: (f, a, c, proposed) => engine.createDetachedEvaluator(accessor, { preserveArrays: true, proposed: proposed ? { ...c, value: proposed.value } : undefined })(f, a, c) });
