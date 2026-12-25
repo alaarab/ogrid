@@ -67,6 +67,9 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
   const sourceBlob = 'blob' in props ? props.blob : null;
   const sourceWorkbook = 'workbook' in props ? props.workbook : null;
   const [workbook, setWorkbook] = useState<Workbook | null>(sourceWorkbook);
+  // Once identified as Excel, this Blob's decoding is independent of the entry preference.
+  const [binary, setBinary] = useState<{ blob: Blob; order: typeof dateOrder }>();
+  const csvOrder = binary && binary.blob === sourceBlob ? binary.order : dateOrder;
   const [error, setError] = useState<string | null>(null);
   const { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes } = limits ?? {};
 
@@ -87,11 +90,15 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
     // Drop the previous file's workbook so it isn't shown (and editable)
     // while the new one parses.
     setWorkbook(null);
-    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder }, signal)
-      .then((loaded) => { if (!signal.aborted) setWorkbook(loaded); })
+    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder: csvOrder }, signal)
+      .then((loaded) => {
+        if (signal.aborted) return;
+        setBinary(loaded.source ? { blob: sourceBlob, order: csvOrder } : undefined);
+        setWorkbook(loaded);
+      })
       .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
     return () => controller.abort();
-  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder]);
+  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, csvOrder]);
 
   const sheetNames = useMemo(() => shownSheets(workbook?.worksheets ?? [], initialSheet), [workbook, initialSheet]);
   // One document per loaded workbook and mapping options: edits survive sheet switches.
