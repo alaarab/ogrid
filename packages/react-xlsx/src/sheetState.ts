@@ -2,7 +2,7 @@
 // formulas and everything about them count the sheet's own rows from zero, so
 // that `offset` lies between the two.
 
-import { indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId } from '@alaarab/ogrid-core';
+import { columnLetterToIndex, indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId } from '@alaarab/ogrid-core';
 import { arrayBlock, isCalculated } from './calculator';
 import { readSheetNotes } from './cellNotes';
 import type { XlsxCellStyle } from './cellStyles';
@@ -69,6 +69,13 @@ export interface SheetEdits {
 function startsAsFormula(stored: Stored | null): boolean {
   const text = typeof stored === 'string' ? stored : stored && typeof stored === 'object' && 'richText' in stored ? stored.richText.find((run) => run.text)?.text : undefined;
   return text !== undefined && (text.startsWith('=') || text.startsWith("'"));
+}
+
+/** Sizes and frozen panes that somebody set, by places in the grid. */
+export interface SheetView {
+  widths: Array<readonly [col: number, width: number]>;
+  heights: Array<readonly [row: number, height: number]>;
+  frozen: { rows: number; columns: number } | undefined;
 }
 
 export interface CellPlace { row: number; col: number; columnId: string }
@@ -206,14 +213,33 @@ export class SheetState implements XlsxSheetState {
     const left = this.columnIndex.get(columnId) ?? -1;
     return { top, left, bottom: top + rowSpan - 1, right: left + colSpan - 1 };
   }
+  /** Whether blocks were merged or split since the sheet was opened. A merged block can keep an array formula from filling its cells. */
+  get hasNewMerges(): boolean { return this.merges !== this.source.formatting.merges; }
   /** Whether a cell of the sheet, counted from zero, is in a merged block. */
   isMerged(sheetRow: number, col: number): boolean {
     const row = sheetRow - this.offset;
     const block = this.worksheet.content.merges.at(sheetRow + 1, col + 1);
     // One that starts in the header row isn't among the grid's own.
-    if (this.merges === this.source.formatting.merges || !this.rows[row] || !this.columns[col] || (block && block.top <= this.offset)) return block !== undefined;
+    if (!this.hasNewMerges || !this.rows[row] || !this.columns[col] || (block && block.top <= this.offset)) return block !== undefined;
     if (this.blocks?.of !== this.merges) this.blocks = { of: this.merges, index: new RangeIndex((range) => range, this.merges.map((merge) => this.boundsOf(merge))) };
     return this.blocks.index.at(row, col) !== undefined;
+  }
+
+  // ---- Sizes and frozen panes ------------------------------------------------------
+
+  /** Those that somebody set since the sheet was opened. They aren't part of the undo history. */
+  viewEdits(): SheetView {
+    const { columnWidths, rowHeights } = this.source.formatting;
+    return {
+      widths: Object.entries(this.columnWidths).flatMap(([id, width]) => columnWidths[id] === width ? [] : [[columnLetterToIndex(id), width] as const]),
+      heights: [...this.rowHeights].filter(([row, height]) => rowHeights.get(row) !== height),
+      frozen: this.freezeEdited ? this.frozen : undefined,
+    };
+  }
+  setView({ widths, heights, frozen }: SheetView): void {
+    this.columnWidths = { ...this.columnWidths, ...Object.fromEntries(widths.map(([col, width]) => [indexToColumnLetter(col), width])) };
+    this.rowHeights = new Map([...this.rowHeights, ...heights]);
+    if (frozen) [this.frozen, this.freezeEdited] = [frozen, true];
   }
 
   // ---- Edits as a whole ------------------------------------------------------------
@@ -229,10 +255,10 @@ export class SheetState implements XlsxSheetState {
       rows: new Map(this.rows.flatMap((row, i) => row === this.initialRows[i] ? [] : [[i, row] as const])), styles,
     };
   }
-  /** Bring a sheet that was just opened to where it was. */
-  redo({ opened, whole, rows, styles }: SheetEdits): void {
-    const { source } = this;
-    Object.assign(this, whole, { source: { ...source, dataValidations: opened.dataValidations, formatting: { ...source.formatting, merges: opened.merges } } });
+  /** Bring a sheet that was just opened to where it was. With `keepsView` its sizes and frozen panes stay as they are now. */
+  redo({ opened, whole, rows, styles }: SheetEdits, keepsView = false): void {
+    const { source, frozen, freezeEdited, columnWidths, rowHeights } = this;
+    Object.assign(this, whole, keepsView ? { frozen, freezeEdited, columnWidths, rowHeights } : {}, { source: { ...source, dataValidations: opened.dataValidations, formatting: { ...source.formatting, merges: opened.merges } } });
     if (rows.size) this.rows = this.rows.slice();
     for (const [index, row] of rows) {
       this.rows[index] = { ...this.rows[index], ...row };

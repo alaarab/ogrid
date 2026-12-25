@@ -75,6 +75,15 @@ describe('sheetToGridData', () => {
     expect(out.rows.length).toBe(2);
   });
 
+  test('does not promote a row with a formula, also when the file has no result for it', () => {
+    const sheet = new Workbook().addWorksheet('S');
+    sheet.addRows([['Sum', { formula: 'SUM(B2:B3)' }], ['a', 1], ['b', 2]]);
+    const { firstRowNumber, initialFormulas } = sheetToGridData(sheet);
+    expect(firstRowNumber).toBe(1);
+    expect(initialFormulas).toEqual([{ col: 1, row: 0, formula: '=SUM(B2:B3)' }]);
+    expect(sheetToGridData(sheet, { headerRow: 'header' }).firstRowNumber).toBe(2);
+  });
+
   test('does not promote when there is only one row', () => {
     const sheet = buildSheet([['only', 'header', 'row']]);
     const out = sheetToGridData(sheet);

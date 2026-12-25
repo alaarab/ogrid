@@ -355,3 +355,15 @@ test('the filters of a grid count for SUBTOTAL, but not in the file', async () =
   accessor?.setRowFilter?.(undefined);
   expect([values(), listener.mock.calls.length]).toEqual([[7, 7, 8], 2]);
 });
+
+test('a formula that undo brings back reads a sheet that nobody opened', () => {
+  const document = new XlsxWorkbookDocument(fileOf({ Data: [['x', 'y'], [1]], Calc: [[f('SUM(Data!A:A)*10', 5)]] }), NO_HEADER);
+  document.sheet('Data');
+  set(document, 'Data', 'A', 1, 3);
+  set(document, 'Data', 'B', 0, '=Calc!A1');
+  expect(document.getValue('Data', 0, 'B')).toBe(30);
+  document.insertRows('Data', 1);
+  expect(document.getValue('Data', 0, 'B')).toBe(30);
+  document.undo('Data');
+  expect(document.getValue('Data', 0, 'B')).toBe(30);
+});

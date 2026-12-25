@@ -106,6 +106,11 @@ All notable changes to OGrid will be documented in this file.
 - Cells far away that only have a style no longer make a sheet that large (`@alaarab/ogrid-react-xlsx`), and Merge is off where the selection can't be merged.
 - Rows and columns can be inserted in files from LibreOffice, and workbooks with an Excel 5 macro sheet open (`@alaarab/ogrid-react-xlsx`).
 - `SUBTOTAL` leaves out rows that a filter hides: the grid's column filters and quick filter, and filters in an Excel file. An Excel file is saved with the results without the grid's filters.
+- **CSV files** (`@alaarab/ogrid-react-xlsx`): numbers with many decimals (`0.30000000000000004`) are numbers, and a title above the table no longer hides what separates the columns. With `formatted`, `writeCsv` puts no apostrophe before negative amounts. Times are written as `09:30:00`, counted hours as `30:15:00`, and a merged block has its value once.
+- Amounts in Excel's own currency and accounting formats have their `$` and brackets (`@alaarab/ogrid-react-xlsx`). They looked like plain numbers.
+- Undoing an inserted or deleted row or column keeps column widths, row heights and frozen panes that were set after it (`@alaarab/ogrid-react-xlsx`).
+- A sheet whose first row has formulas without saved results, as openpyxl writes them, shows that row as data (`@alaarab/ogrid-react-xlsx`).
+- Renaming or removing a sheet updates formulas that use the sheet's own names (`=Data!Rate`), and `row.splice` takes notes and links along (`@alaarab/ogrid-react-xlsx/workbook`).
 - Text that starts with `=` can be typed as `'=1+1` (`@alaarab/ogrid-react-xlsx`), and such text in a file no longer becomes a formula when it is edited or copied.
 - `LET` shows up in the suggestions of the formula bar, with its arguments.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.

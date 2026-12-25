@@ -379,10 +379,19 @@ export class Row {
 
   /** Remove cells from a column on, closing the gap, and put values in their place. Only this row moves. */
   splice(start: number, count: number, ...insert: CellInput[]): void {
-    const kept = this.cells.slice(start - 1 + count).map((cell) => cell && { stored: cell.stored, styleId: cell.styleId });
+    const { links, notes, threads } = this.worksheet.content;
+    const besides = [links, notes.cells, threads] as const;
+    const moved = this.cells.slice(start - 1);
+    const kept = moved.slice(count).map((cell) => cell && { cell, stored: cell.stored, styleId: cell.styleId, besides: besides.map((map) => map.get(cell)) });
+    for (const cell of moved) if (cell) for (const map of besides) map.delete(cell);
     this.cells.length = Math.min(this.cells.length, start - 1);
     insert.forEach((value, i) => { this.getCell(start + i).value = value; });
-    kept.forEach((from, i) => { if (from) Object.assign(this.getCell(start + insert.length + i), from); });
+    kept.forEach((from, i) => {
+      if (!from) return;
+      const cell = this.getCell(start + insert.length + i);
+      [cell.stored, cell.styleId] = [from.stored, from.styleId];
+      besides.forEach((map, at) => { if (from.besides[at] !== undefined) (map as Map<Cell, unknown>).set(cell, from.besides[at]); });
+    });
   }
 
   /** Start a new printed page after this row. */

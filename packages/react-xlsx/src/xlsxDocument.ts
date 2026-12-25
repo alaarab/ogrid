@@ -6,7 +6,7 @@
 // Everything the grid has no place for (rich text, links, print setup, charts,
 // sheets the user never opened, header rows) stays as the file has it.
 
-import { UndoRedoStack, triggerBlobDownload, columnLetterToIndex, type ICellNote, type IDataValidationRule, type RowId } from '@alaarab/ogrid-core';
+import { UndoRedoStack, triggerBlobDownload, columnLetterToIndex, type ICellNote, type IDataValidationRule, type ISpillRange, type RowId } from '@alaarab/ogrid-core';
 import { FormulaError, type FormulaEngine, type IFormulaFunction, type IGridDataAccessor, type StructureAxis } from '@alaarab/ogrid-core/formula';
 import { arrayBlock, Calculator, isCalculated, type Place } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
@@ -17,10 +17,11 @@ import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
 import { loadMoreFunctions, moreFunctions } from './moreFunctions';
 import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type SheetRow, type SheetSize, type SheetToGridDataOptions } from './sheetMapper';
-import { sameValue, setOrDelete, SheetState, type SheetEdits, type XlsxSheetState } from './sheetState';
+import { sameValue, setOrDelete, SheetState, type SheetEdits, type SheetView, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
 import { encodeAddress, intersects, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
 import { FormulaValue } from './workbook/cells';
+import { moveIndex, moveSpan } from './workbook/references';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
 import { fittingName } from './workbook/writeWorkbook';
@@ -674,8 +675,15 @@ export class XlsxWorkbookDocument {
   }
 
   /** Undo a structure edit. Doing it again starts from the current workbook. */
-  private undoStep({ before }: StructureStep): void {
+  private undoStep({ before, sheetName, change }: StructureStep): void {
+    const views = [...this.sheets.values()].map((state) => ({ name: state.name, headerPromoted: state.source.formatting.headerPromoted, view: state.viewEdits() }));
     this.goBack(before);
+    for (const { name, headerPromoted, view } of views) {
+      if (!view.widths.length && !view.heights.length && !view.frozen) continue;
+      const state = this.sheets.get(name) ?? this.reopen(name, headerPromoted);
+      state.setView(change.kind === 'shift' && name.toLowerCase() === sheetName.toLowerCase() ? moveView(view, change.axis, change.index, -change.count) : view);
+      this.sheets.set(name, state);
+    }
     before.workbook = undefined;
     this.dropWorkbooks();
   }
@@ -730,7 +738,7 @@ export class XlsxWorkbookDocument {
       const state = this.reopen(name, formatting.headerPromoted);
       if (change.kind === 'cells' || name !== sheetName) state.layout = layout;
       const edits = after.get(key);
-      if (edits) state.redo(edits);
+      if (edits) state.redo(edits, true);
       this.sheets.set(key, state);
     }
   }
@@ -838,9 +846,9 @@ export class XlsxWorkbookDocument {
     return saveXlsx(this.finish(), options);
   }
 
-  /** Whether a value anywhere isn't what the file has. One can change a formula on any sheet, and so can a row that is gone. */
+  /** Whether a value or a merged block anywhere isn't what the file has. One can change a formula on any sheet, and so can a row that is gone. */
   private isEdited(): boolean {
-    return this.current !== this.workbook || [...this.sheets.values()].some((state) => state.changedCells().length > 0);
+    return this.current !== this.workbook || [...this.sheets.values()].some((state) => state.hasNewMerges || state.changedCells().length > 0);
   }
   private finish(): Workbook {
     const { workbook, isEdited } = this.write();
@@ -857,7 +865,7 @@ export class XlsxWorkbookDocument {
       const sheet = workbook.getWorksheet(state.name);
       if (!sheet) continue;
       const changed = this.writeValues(state, sheet);
-      if (changed.length) isEdited = true;
+      if (changed.length || state.hasNewMerges) isEdited = true;
       this.writeFormatting(state, sheet);
       for (const { cell, isKept } of changed) {
         // This is how Excel marks text that somebody typed with an apostrophe.
@@ -887,6 +895,15 @@ export class XlsxWorkbookDocument {
     for (const { cell } of changes) {
       const block = isCalculated(cell.stored) ? arrayBlock(cell.stored) : undefined;
       if (block) clearCells(sheet, block);
+    }
+    // An array formula gives up its block when somebody put something in there. Nothing is to fill the block again.
+    const isInside = ({ row, col }: Cell, { anchorRow, anchorCol, endRow, endCol }: ISpillRange) => row > anchorRow && row <= endRow + 1 && col > anchorCol && col <= endCol + 1;
+    for (const range of state.source.arrayRanges ?? []) {
+      const anchor = sheet.findCell(range.anchorRow + 1, range.anchorCol + 1);
+      const inside = changes.filter(({ cell }) => isInside(cell, range));
+      if (!anchor || !isCalculated(anchor.stored) || inside.some(({ cell }) => cell === anchor) || inside.every(({ value }) => isBlank(value))) continue;
+      clearCells(sheet, { top: range.anchorRow + 1, left: range.anchorCol + 1, bottom: range.endRow + 1, right: range.endCol + 1 });
+      anchor.stored = anchor.stored.with({ array: anchor.address });
     }
     const formulas = new FileFormulas(sheet);
     for (const { cell, value, formula } of changes) {
@@ -947,6 +964,20 @@ export class XlsxWorkbookDocument {
     views[index] = xSplit || ySplit ? { ...settings, state: 'frozen', xSplit, ySplit, topLeftCell: encodeAddress(ySplit + 1, xSplit + 1) } : { ...settings, state: 'normal' };
     sheet.views = views;
   }
+}
+
+/** Sizes and frozen panes after rows or columns came or went. */
+function moveView({ widths, heights, frozen }: SheetView, axis: StructureAxis, at: number, count: number): SheetView {
+  const follow = (sizes: SheetView['widths']) => sizes.flatMap(([index, size]) => {
+    const next = moveIndex(index, at, count);
+    return next === undefined ? [] : [[next, size] as const];
+  });
+  const side = axis === 'row' ? 'rows' : 'columns';
+  return {
+    widths: axis === 'col' ? follow(widths) : widths,
+    heights: axis === 'row' ? follow(heights) : heights,
+    frozen: frozen && { ...frozen, [side]: frozen[side] && (moveSpan(1, frozen[side], at + 1, count)?.[1] ?? 0) },
+  };
 }
 
 /** Empty a block except for its first cell. */

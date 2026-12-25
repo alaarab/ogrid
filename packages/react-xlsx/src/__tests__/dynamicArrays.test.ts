@@ -367,4 +367,28 @@ describe('array formulas entered for a block of cells, as before arrays spilled'
     edit(1, 'D', '');
     expect(shown().map(([value]) => value)).toEqual([0, 0, 0]);
   });
+
+  test('and still do after rows are inserted', async () => {
+    const { doc, edit, shown, saved } = await show('A1:A3*2', 'D1:D3');
+    edit(1, 'D', 'mine');
+    doc.insertRows('Data', 3);
+    expect(shown().map(([value]) => value)).toEqual([2, 'mine', '']);
+    expect((await saved()).getColumn(4).values.slice(1, 4)).toEqual([expect.objectContaining({ ref: 'D1', result: 2 }), 'mine']);
+    doc.undo('Data');
+    edit(1, 'D', '');
+    expect(shown().map(([value]) => value)).toEqual([2, 4, 6]);
+  });
+
+  test('a formula in one of the cells takes its place too', async () => {
+    const { edit, shown } = await show('A1:A3*2', 'D1:D3');
+    edit(1, 'D', '=A1+10');
+    expect(shown().map(([value]) => value)).toEqual([2, 11, '']);
+  });
+
+  test('cells merged over a part of the block are blank in the file, as on screen', async () => {
+    const { doc, shown, saved } = await show('A1:A3*2', 'D1:D3');
+    doc.mergeCells('Data', { rowIds: [1, 2], columnIds: ['D', 'E'] });
+    expect(shown().map(([value]) => value)).toEqual([2, '', '']);
+    expect((await saved()).getColumn(4).values.slice(1)).toEqual([expect.objectContaining({ ref: 'D1', result: 2 })]);
+  });
 });

@@ -1,6 +1,7 @@
 // CSV as people have it: with commas, semicolons or tabs, quotes around line
 // breaks, and in whatever encoding their Excel saved it.
 
+import { dateToSerial } from '@alaarab/ogrid-core/number-format';
 import { displayText } from './cells';
 import { isFormula } from './formulaSyntax';
 import { runThrough, type Steps } from './steps';
@@ -74,9 +75,13 @@ function detectDelimiter(sample: string, quote: string): string {
   const lines = (quote ? sample.split(quote).filter((_, i) => i % 2 === 0).join('') : sample).split(/\r\n?|\n/).filter(Boolean).slice(0, 20);
   /** The share of lines with as many as the first; more of them decide between equals. */
   const score = (candidate: string, texts: readonly string[]) => {
-    const counts = texts.map((line) => line.split(candidate).length - 1);
+    const all = texts.map((line) => line.split(candidate).length - 1);
+    // A title can come first. Then nearly all other lines have to agree, or it is just text with a few of them in it.
+    const titles = all.findIndex(Boolean);
+    const counts = all.slice(Math.max(titles, 0));
     const [usual = 0] = counts;
-    return usual ? counts.filter((count) => count === usual).length / counts.length + usual / 1000 : 0;
+    const share = counts.filter((count) => count === usual).length / counts.length;
+    return usual && (!titles || (counts.length > 1 && share > 0.8)) ? share + usual / 1000 : 0;
   };
   const [best = ';'] = [';', '\t', '|'].sort((a, b) => score(b, lines) - score(a, lines));
   const rival = score(best, lines);
@@ -153,12 +158,12 @@ const FIRST_DATE = Date.UTC(1900, 0, 1);
 function csvValue(text: string, order: DateOrder | undefined, commas: boolean): { value: CellInput; numFmt?: string } {
   const trimmed = text.trim();
   if (NUMBER.test(trimmed)) {
-    // Codes such as 00123 and numbers with more digits than Excel has would not survive as numbers.
+    // Codes such as 00123 and whole numbers with more digits than Excel has would not survive as numbers.
     const digits = trimmed.replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '');
     const number = Number(trimmed);
     // 12e456 is more likely a code than a number, and too large or too small for one.
     const isOutOfReach = !Number.isFinite(number) || (number === 0 && digits !== '');
-    return { value: /^[+-]?0\d/.test(trimmed) || digits.length > 15 || isOutOfReach ? text : number };
+    return { value: /^[+-]?0\d/.test(trimmed) || (digits.length > 15 && /^[+-]?\d+$/.test(trimmed)) || isOutOfReach ? text : number };
   }
   if (trimmed.startsWith('=') && isFormula(trimmed.slice(1))) return { value: { formula: trimmed.slice(1) } };
   if (ERROR_CODES.has(trimmed)) return { value: { error: trimmed as CellErrorValue['error'] } };
@@ -206,8 +211,8 @@ export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = 
   const sheet = from instanceof Workbook ? options.sheet === undefined ? from.worksheets[0] : from.getWorksheet(options.sheet) : from;
   if (!sheet) throw new Error(`No worksheet ${options.sheet ?? 1}`);
   const special = new RegExp(`["\\r\\n]|${delimiter.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}|^\\s|\\s$`);
-  const write = (value: unknown) => {
-    const guard = preventFormulaInjection && typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !NUMBER.test(value);
+  const write = (value: unknown, isText = true) => {
+    const guard = preventFormulaInjection && isText && typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !NUMBER.test(value);
     const text = `${guard ? "'" : ''}${value ?? ''}`;
     return special.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
@@ -219,7 +224,11 @@ export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = 
     const fields: string[] = [];
     row.eachCell((cell, column) => {
       while (fields.length < column - 1) fields.push('');
-      fields.push(write(map ? map(cell.value, column, number) : formatted && !isUnsolved(cell.value) ? cell.text : plainValue(cell.value)));
+      // The cells that a merged block covers have nothing of their own.
+      const value = cell.master === cell ? cell.value : null;
+      if (map) fields.push(write(map(value, column, number)));
+      else if (!formatted || value === null || isUnsolved(value)) fields.push(write(plainValue(value, cell.numFmt, sheet.workbook.properties.date1904)));
+      else fields.push(write(cell.text, isText(value)));
     });
     lines.push(fields.join(delimiter));
   });
@@ -229,18 +238,29 @@ export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = 
 /** A formula whose result isn't known. */
 const isUnsolved = (value: CellValue) => value !== null && typeof value === 'object' && 'formula' in value && (value.result ?? null) === null;
 
-function plainValue(value: CellValue): unknown {
+/** Whether a cell holds text, or a formula whose result is. */
+const isText = (value: CellValue | undefined): boolean => typeof value === 'string'
+  || (typeof value === 'object' && value !== null && ('richText' in value || ('result' in value && isText(value.result as CellValue))));
+
+function plainValue(value: CellValue, numFmt = '', date1904 = false): unknown {
   if (value === null || typeof value !== 'object') return value === true ? 'TRUE' : value === false ? 'FALSE' : value;
-  if (value instanceof Date) return isoDate(value);
+  if (value instanceof Date) return dateText(value, numFmt, date1904);
   if ('error' in value) return value.error;
   if ('richText' in value) return displayText(value, undefined);
   // Better the formula than nothing.
   if ('formula' in value && isUnsolved(value)) return `=${value.formula}`;
-  return 'result' in value ? plainValue(value.result as CellValue) : null;
+  return 'result' in value ? plainValue(value.result as CellValue, numFmt, date1904) : null;
 }
 
-/** `2024-03-04` for a day, with the time when there is one. */
-function isoDate(date: Date): string {
+/** `2024-03-04` for a day, with the time when there is one. `09:30:00` for a time of no day, and `30:15:00` for hours that are counted. */
+function dateText(date: Date, numFmt: string, date1904: boolean): string {
   const text = date.toISOString();
+  const code = numFmt.replace(/"[^"]*"|\\./g, '');
+  const days = dateToSerial(date, date1904);
+  if (days >= 0 && (/\[[hms]+\]/i.test(code) || (days < 1 && !/[yd]/i.test(code)))) {
+    const seconds = Math.round(days * 86_400);
+    const two = (part: number) => String(part).padStart(2, '0');
+    return `${two(Math.floor(seconds / 3600))}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+  }
   return text.endsWith('T00:00:00.000Z') ? text.slice(0, 10) : text.replace('.000Z', 'Z');
 }

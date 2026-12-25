@@ -209,7 +209,7 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
     if (r % ROWS_PER_STEP === 0) yield;
   }
 
-  const { promoted, names, types } = describeColumns(mapped, letters, options.headerRow, used.rowCount);
+  const { promoted, names, types } = describeColumns(mapped, letters, options.headerRow, hasUnsolved(sheet), used.rowCount);
   const rows = promoted ? mapped.slice(1) : mapped;
   const firstRowNumber = promoted ? 2 : 1;
   if (promoted) rows.forEach((row, index) => { row.__rowIdx = index; });
@@ -268,10 +268,14 @@ export function gridColumns({ content }: Worksheet, letters: readonly string[], 
   }));
 }
 
-/** Names and types of the columns, from the first rows of a sheet. */
-export function describeColumns(rows: readonly SheetRow[], letters: readonly string[], headerRow: SheetToGridDataOptions['headerRow'] = 'auto', rowCount = rows.length): { promoted: boolean; names: string[]; types: ColumnType[] } {
+/** Whether the first row has a formula that comes without its result, as many programs write them. */
+export const hasUnsolved = ({ content }: Worksheet): boolean =>
+  content.rows.get(1)?.cells.some((cell) => cell?.stored instanceof FormulaValue && cell.stored.source !== '' && cell.stored.result === null) ?? false;
+
+/** Names and types of the columns, from the first rows of a sheet. `hasUnsolved` when the first row has formulas without results, which don't show in it. */
+export function describeColumns(rows: readonly SheetRow[], letters: readonly string[], headerRow: SheetToGridDataOptions['headerRow'] = 'auto', hasUnsolved = false, rowCount = rows.length): { promoted: boolean; names: string[]; types: ColumnType[] } {
   const first = letters.map((letter) => rows[0]?.[letter] ?? '');
-  const promoted = headerRow === 'header' || (headerRow === 'auto' && rowCount > 1 && looksLikeHeaderRow(first));
+  const promoted = headerRow === 'header' || (headerRow === 'auto' && rowCount > 1 && !hasUnsolved && looksLikeHeaderRow(first));
   // The header's own text says nothing about what is below it.
   const sample = rows.slice(promoted ? 1 : 0, SAMPLE_SIZE + (promoted ? 1 : 0));
   return {

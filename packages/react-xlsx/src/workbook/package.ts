@@ -4,7 +4,7 @@
 
 import { escapeAttribute, kids, parseXml, tag, XML_HEADER } from './xml';
 import type { Steps } from './steps';
-import { ZipReader, type RawEntry, type ZipWriter } from './zip';
+import { decoderFor, ZipReader, type RawEntry, type ZipWriter } from './zip';
 
 export interface Relationship {
   id: string;
@@ -22,8 +22,10 @@ const PACKAGE_RELS = 'http://schemas.openxmlformats.org/package/2006/relationshi
 const OFFICE_RELS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 export function decodeText(bytes: Uint8Array): string {
-  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : undefined;
-  return new TextDecoder(utf16).decode(bytes);
+  const decoder = decoderFor(bytes);
+  const text = decoder.decode(bytes);
+  // Text is saved as UTF-8, and has to say so.
+  return decoder.encoding === 'utf-8' ? text : text.replace(/^(\s*<\?xml[^>]*?\sencoding\s*=\s*)(["'])[^"']*\2/, '$1$2UTF-8$2');
 }
 
 const relsPart = (part: string) => part.replace(/([^/]*)$/, '_rels/$1.rels');

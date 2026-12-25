@@ -6,7 +6,7 @@ import type { IDataSource } from '@alaarab/ogrid-core';
 import { WorkbookSheetTabs } from './WorkbookSheetTabs';
 import { ROW_HEIGHT_BY_DENSITY } from './XlsxGrid';
 import { LoadedWorkbookGrid, shownSheets, XlsxWorkbookGrid, type XlsxWorkbookGridProps } from './XlsxWorkbookGrid';
-import { describeColumns, gridColumns, HEADER_SAMPLE, loadedExtent, tabColorOf, type SheetRow } from './sheetMapper';
+import { describeColumns, gridColumns, hasUnsolved, HEADER_SAMPLE, loadedExtent, tabColorOf, type SheetRow } from './sheetMapper';
 import { streamWorkbook, type StreamedXlsxWorkbook, type XlsxStreamSheet } from './streamWorkbook';
 import { isZip } from './workbook/package';
 import type { XlsxWorkbookDocument } from './xlsxDocument';
@@ -144,7 +144,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
 /** Columns for the rows read so far. Sorting would only sort those, so there is none. */
 function previewOf(sheet: XlsxStreamSheet, headerRow: XlsxWorkbookGridProps['headerRow'], limits: XlsxWorkbookGridProps['limits'] = {}) {
   const letters = Array.from({ length: loadedExtent(sheet, limits).columnCount }, (_, i) => indexToColumnLetter(i));
-  const { promoted, names, types } = describeColumns(sheet.rows, letters, headerRow);
+  const { promoted, names, types } = describeColumns(sheet.rows, letters, headerRow, hasUnsolved(sheet.worksheet));
   return { promoted, columns: gridColumns(sheet.worksheet, letters, names, types).map((column) => ({ ...column, sortable: false })) };
 }
 

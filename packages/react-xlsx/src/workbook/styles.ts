@@ -17,6 +17,12 @@ const BUILT_IN_FORMATS: Record<number, string> = {
 };
 const BUILT_IN_IDS = new Map(Object.entries(BUILT_IN_FORMATS).map(([id, code]) => [code, Number(id)]));
 // Ids 27-36 and 50-58 are East Asian dates whose text depends on the reader's language.
+// Money. Excel shows the reader's own currency for these, so a style that gets one of them has it spelled out.
+Object.assign(BUILT_IN_FORMATS, {
+  5: '"$"#,##0_);("$"#,##0)', 6: '"$"#,##0_);[Red]("$"#,##0)', 7: '"$"#,##0.00_);("$"#,##0.00)', 8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
+  41: '_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)', 42: '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', 44: '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
+});
 for (let id = 27; id <= 58; id++) if (id <= 36 || id >= 50) BUILT_IN_FORMATS[id] = id >= 32 && id <= 35 ? 'h:mm:ss' : 'yyyy/m/d';
 
 export const colorXml = (name: string, color: ColorValue | undefined): string => !color ? '' : tag(name, {
