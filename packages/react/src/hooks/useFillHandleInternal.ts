@@ -8,6 +8,7 @@ import { createDragRangeMarker, dataCellAtPoint } from './dragRangeMarker';
 import { computeAutoFillEndRow, computeFillDragEdits } from '@alaarab/ogrid-core';
 import type { IFillFormulaOptions } from '../utils';
 import { useLatestRef } from './useLatestRef';
+import { viewOf } from '../utils/domScope';
 
 export interface UseFillHandleInternalParams<T> {
   items: T[];
@@ -210,15 +211,16 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       liveFillRangeRef.current = null;
     };
 
-    window.addEventListener('pointermove', onMove, true);
-    window.addEventListener('pointerup', onUp, true);
-    window.addEventListener('pointercancel', onCancel, true);
-    window.addEventListener('blur', onCancel);
+    const view = viewOf(wrapperRef.current);
+    view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('pointerup', onUp, true);
+    view.addEventListener('pointercancel', onCancel, true);
+    view.addEventListener('blur', onCancel);
     return () => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onCancel, true);
-      window.removeEventListener('blur', onCancel);
+      view.removeEventListener('pointermove', onMove, true);
+      view.removeEventListener('pointerup', onUp, true);
+      view.removeEventListener('pointercancel', onCancel, true);
+      view.removeEventListener('blur', onCancel);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, [

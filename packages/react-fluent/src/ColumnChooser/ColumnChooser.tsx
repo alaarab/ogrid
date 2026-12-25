@@ -60,7 +60,7 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
 
   const handleOpenChange = (event: OpenPopoverEvents, data: OnOpenChangeData) => {
     // The button's own click toggles; it is not a click outside.
-    if (data.open || (event.target instanceof Node && buttonRef.current?.contains(event.target))) return;
+    if (data.open || buttonRef.current?.contains(event.target as Node | null)) return;
     setOpen(false);
   };
 
@@ -68,8 +68,9 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
   React.useEffect(() => {
     if (!open) return;
     return () => {
-      const focused = document.activeElement;
-      if (!focused || focused === document.body) buttonRef.current?.focus({ preventScroll: true });
+      const button = buttonRef.current;
+      const focused = (button?.getRootNode() as Document | undefined)?.activeElement;
+      if (!focused || focused.tagName === 'BODY') buttonRef.current?.focus({ preventScroll: true });
     };
   }, [open]);
 

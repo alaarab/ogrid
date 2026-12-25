@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { ICellSelection, IGridView } from '@alaarab/ogrid-core';
 import type { IActiveCell, IColumnDef, IGridViewHandle, IOGridDataGridProps, ISelectionRange, RowId } from '../types';
 import { normalizeSelectionRange } from '../types';
-import { isFocusLost } from './useGridCellFocus';
+import { activeElementOf, isFocusLost } from '../utils/domScope';
 import { useLatestRef } from './useLatestRef';
 import { useSheetScopedState } from './useSheetScopedState';
 
@@ -110,7 +110,7 @@ export function useGridView<T>(params: UseGridViewParams<T>): void {
       setView: (view) => {
         pendingRef.current = { scrollTop: view.scrollTop, scrollLeft: view.scrollLeft, view };
         const wrapper = latest.current.wrapperRef.current;
-        const focused = wrapper?.ownerDocument.activeElement ?? null;
+        const focused = activeElementOf(wrapper);
         const focus = view.hasFocus && (isFocusLost(focused) || !!wrapper?.contains(focused));
         if (!setCellSelection(view.selection, { scroll: false, focus })) setCellSelection(null);
         wantsFocusRef.current = focus && !latest.current.hasFocus();

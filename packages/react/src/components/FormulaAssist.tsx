@@ -10,6 +10,7 @@ import type { IFormulaCompletion, IFormulaFunction, IFormulaSignaturePart } from
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
+import { scopeOf, viewOf } from '../utils/domScope';
 
 /** The argument hint for the function call the caret is in. */
 export interface IFormulaArgumentHint {
@@ -80,7 +81,7 @@ export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }
       const el = getInput();
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const below = window.innerHeight - rect.bottom;
+      const below = viewOf(el).innerHeight - rect.bottom;
       const flipUp = below < FLIP_THRESHOLD && rect.top > below;
       const box = getFixedBox(getOverlayContainer(el));
       const next: React.CSSProperties = {
@@ -94,11 +95,12 @@ export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }
       );
     };
     measure();
-    window.addEventListener('scroll', measure, true);
-    window.addEventListener('resize', measure);
+    const view = viewOf(getInput());
+    view.addEventListener('scroll', measure, true);
+    view.addEventListener('resize', measure);
     return () => {
-      window.removeEventListener('scroll', measure, true);
-      window.removeEventListener('resize', measure);
+      view.removeEventListener('scroll', measure, true);
+      view.removeEventListener('resize', measure);
     };
   }, [getInput, measureKey]);
 
@@ -106,7 +108,7 @@ export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }
   const { activeIndex, getOptionId, items } = popupProps;
   React.useEffect(() => {
     if (items.length === 0) return;
-    const option = document.getElementById(getOptionId(activeIndex));
+    const option = scopeOf(anchorRef.current).getElementById(getOptionId(activeIndex));
     if (option && typeof option.scrollIntoView === 'function') option.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, getOptionId, items]);
 

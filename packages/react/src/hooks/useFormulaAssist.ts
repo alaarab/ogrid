@@ -17,6 +17,7 @@ import type { IFormulaCompletion } from '@alaarab/ogrid-core';
 import { useFormulaAssistModule } from './formulaAssistModule';
 import { FormulaAssistContext, FormulaAssistHost } from '../components/FormulaAssist';
 import type { IFormulaArgumentHint } from '../components/FormulaAssist';
+import { activeElementOf } from '../utils/domScope';
 
 type EditorElement = HTMLInputElement | HTMLTextAreaElement;
 
@@ -92,7 +93,7 @@ export function useFormulaAssist(params: UseFormulaAssistParams): UseFormulaAssi
     const el = getInputRef.current();
     if (!el) return;
     setCaret(typeof el.selectionStart === 'number' ? el.selectionStart : null);
-    setFocused(typeof document !== 'undefined' && document.activeElement === el);
+    setFocused(activeElementOf(el) === el);
   }, []);
 
   // The text changed: re-read the caret (typing, F4, reference insertion).

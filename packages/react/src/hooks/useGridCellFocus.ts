@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import type * as React from 'react';
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import type { IActiveCell } from '../types';
+import { activeElementOf, isFocusLost } from '../utils/domScope';
 
 export interface UseGridCellFocusParams {
   wrapperRef: React.RefObject<HTMLElement | null>;
@@ -55,10 +56,6 @@ function readCellCoords(td: Element): IActiveCell | null {
   const rowIndex = Number(content.getAttribute('data-row-index'));
   const columnIndex = Number(content.getAttribute('data-col-index'));
   return Number.isInteger(rowIndex) && Number.isInteger(columnIndex) ? { rowIndex, columnIndex } : null;
-}
-
-export function isFocusLost(el: Element | null): boolean {
-  return el == null || el === document.body || el === document.documentElement;
 }
 
 /**
@@ -140,7 +137,7 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     if (wrapper.tabIndex !== wrapperTabIndex) wrapper.tabIndex = wrapperTabIndex;
 
     if (editingCell != null) return;
-    const focused = document.activeElement;
+    const focused = activeElementOf(wrapper);
     if (focused === stopEl) return;
     const options = cellFocusOptions(pointerRef.current);
 

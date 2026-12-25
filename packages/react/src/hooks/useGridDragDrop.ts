@@ -8,6 +8,7 @@ import {
 import type { IRowOrderChange } from '@alaarab/ogrid-core';
 import type { ICellDropEvent, IColumnDef, ISelectionRange, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
+import { elementAt, viewOf } from '../utils/domScope';
 
 /** Payload the grid puts on the DataTransfer for an internal row drag. */
 export const OGRID_ROW_DRAG_MIME = 'application/x-ogrid-row';
@@ -96,9 +97,7 @@ function dataCellAt(
   y: number,
   colOffset: number,
 ): { row: number; col: number; el: HTMLElement } | null {
-  const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest?.(
-    '[data-row-index][data-col-index]',
-  ) as HTMLElement | null;
+  const el = elementAt(wrapper, x, y)?.closest<HTMLElement>('[data-row-index][data-col-index]');
   if (!el || (wrapper && !wrapper.contains(el))) return null;
   return coordsOf(el, colOffset);
 }
@@ -231,9 +230,10 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
   // Safety net: a drag that ends outside the grid (no dragend on the wrapper).
   useEffect(() => {
     const onEnd = () => clearDragState();
-    window.addEventListener('dragend', onEnd);
-    return () => window.removeEventListener('dragend', onEnd);
-  }, [clearDragState]);
+    const view = viewOf(wrapperRef.current);
+    view.addEventListener('dragend', onEnd);
+    return () => view.removeEventListener('dragend', onEnd);
+  }, [clearDragState, wrapperRef]);
 
   const applyRowOrderChange = useCallback(
     (event: IRowOrderChange<T>) => {
@@ -496,7 +496,8 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
     };
     update();
     wrapper.addEventListener('scroll', update, true);
-    window.addEventListener('resize', update);
+    const view = viewOf(wrapper);
+    view.addEventListener('resize', update);
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
     resize?.observe(wrapper);
     resize?.observe(container);
@@ -504,7 +505,7 @@ export function useGridDragDrop<T>(params: UseGridDragDropParams<T>): UseGridDra
     mutation?.observe(container, { childList: true, subtree: true });
     return () => {
       wrapper.removeEventListener('scroll', update, true);
-      window.removeEventListener('resize', update);
+      view.removeEventListener('resize', update);
       resize?.disconnect();
       mutation?.disconnect();
     };

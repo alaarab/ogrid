@@ -230,13 +230,14 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
       scheduleCommit();
     };
 
-    document.addEventListener('pointermove', handlePointerMove);
-    document.addEventListener('pointerup', handlePointerUp);
-    document.addEventListener('pointercancel', handlePointerCancel);
+    const page = trackRef.current?.ownerDocument ?? document;
+    page.addEventListener('pointermove', handlePointerMove);
+    page.addEventListener('pointerup', handlePointerUp);
+    page.addEventListener('pointercancel', handlePointerCancel);
     return () => {
-      document.removeEventListener('pointermove', handlePointerMove);
-      document.removeEventListener('pointerup', handlePointerUp);
-      document.removeEventListener('pointercancel', handlePointerCancel);
+      page.removeEventListener('pointermove', handlePointerMove);
+      page.removeEventListener('pointerup', handlePointerUp);
+      page.removeEventListener('pointercancel', handlePointerCancel);
     };
   }, [isDragging, min, max, step, updateValue, scheduleCommit]);
 

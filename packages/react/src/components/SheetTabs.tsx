@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ISheetDef } from '@alaarab/ogrid-core';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
 import { getFixedBox } from '../utils/overlayContainer';
+import { scopeOf, targetOf, viewOf } from '../utils/domScope';
 
 export interface SheetTabsProps {
   sheets: ISheetDef[];
@@ -401,7 +402,7 @@ function SheetTabMenu(props: SheetTabMenuProps): React.ReactElement {
   const index = sheets.findIndex((s) => s.id === sheetId);
   const sheet = sheets[index];
   const getRestoreTarget = useCallback(
-    () => menuRef.current?.ownerDocument.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${CSS.escape(sheetId)}"]`) ?? null,
+    () => scopeOf(menuRef.current).querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${CSS.escape(sheetId)}"]`) ?? null,
     [menuRef, sheetId]
   );
   const { onKeyDown } = useMenuKeyboardNav(menuRef, { active: true, onClose, getRestoreTarget });
@@ -414,17 +415,18 @@ function SheetTabMenu(props: SheetTabMenuProps): React.ReactElement {
     const rect = el.getBoundingClientRect();
     const margin = 8;
     const top = Math.max(margin, menu.y - rect.height - 4);
-    const left = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin));
+    const left = Math.max(margin, Math.min(menu.x, viewOf(el).innerWidth - rect.width - margin));
     const box = getFixedBox(el.parentElement ?? el);
     setPosition({ left: left - box.left, top: top - box.top });
   }, [menu, menuRef]);
 
   React.useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) onClose();
+      if (!menuRef.current?.contains(targetOf(e))) onClose();
     };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+    const page = menuRef.current?.ownerDocument;
+    page?.addEventListener('pointerdown', onPointerDown, true);
+    return () => page?.removeEventListener('pointerdown', onPointerDown, true);
   }, [menuRef, onClose]);
 
   const run = (action: () => void, refocus = true) => {

@@ -8,6 +8,7 @@ import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
+import { activeElementOf, scopeOf, viewOf } from '../utils/domScope';
 
 /** Marks dropdowns portaled out of the cell as editor DOM for the grid keydown handler. */
 const EDITOR_MARKER_PROPS = { [CELL_EDITOR_ATTR]: '' };
@@ -286,7 +287,8 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
     if (!wrapper) return;
     const rect = wrapper.getBoundingClientRect();
     const maxH = 200;
-    const spaceBelow = window.innerHeight - rect.bottom;
+    const view = viewOf(wrapper);
+    const spaceBelow = view.innerHeight - rect.bottom;
     const flipUp = spaceBelow < maxH && rect.top > spaceBelow;
     const box = getFixedBox(getOverlayContainer(wrapper));
     const computedStyle = getComputedStyle(wrapper);
@@ -318,12 +320,12 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
       if (scrollParent) {
         scrollParent.addEventListener('scroll', handleScroll, { passive: true });
       }
-      window.addEventListener('scroll', handleScroll, { passive: true });
+      view.addEventListener('scroll', handleScroll, { passive: true });
     });
     return () => {
       cancelAnimationFrame(raf);
       if (scrollParent) scrollParent.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('scroll', handleScroll);
+      view.removeEventListener('scroll', handleScroll);
     };
   }, [editorType]);
 
@@ -369,7 +371,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
   // Keep the highlighted option in sight, also when the list opens on one further down.
   const highlightedOption = optionId(editorType === 'richSelect' ? richSelect.highlightedIndex : selectState.highlightedIndex);
   React.useEffect(() => {
-    if (fixedDropdownStyle) document.getElementById(highlightedOption)?.scrollIntoView({ block: 'nearest' });
+    if (fixedDropdownStyle) scopeOf(wrapperRef.current).getElementById(highlightedOption)?.scrollIntoView({ block: 'nearest' });
   }, [fixedDropdownStyle, highlightedOption]);
 
   // Portal the dropdown once it is positioned, to escape ancestor
@@ -385,7 +387,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
       requestAnimationFrame(() => {
         const wrapper = wrapperRef.current;
         if (!wrapper) return; // already closed (committed or cancelled)
-        const active = document.activeElement;
+        const active = activeElementOf(wrapper);
         if (active && (wrapper.contains(active) || active.closest(`[${CELL_EDITOR_ATTR}]`))) return;
         onCancelRef.current();
       });

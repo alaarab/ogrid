@@ -21,6 +21,7 @@ import { useDataGridContextMenu } from './useDataGridContextMenu';
 import { useDataGridFindReplace } from './useDataGridFindReplace';
 import type { DataGridFindReplaceState } from './useDataGridFindReplace';
 import type { UseVirtualScrollResult } from './useVirtualScroll';
+import { activeElementOf, isFocusLost } from '../utils/domScope';
 
 /** `frozenRows` clamped to a whole number of displayed rows. */
 function resolveFrozenRowCount(frozenRows: number | undefined, rowCount: number): number {
@@ -642,8 +643,8 @@ export function useDataGridState<T>(
     && (Math.max(selectionRange.startRow, selectionRange.endRow) > lastRow || Math.max(selectionRange.startCol, selectionRange.endCol) > lastCol);
   useEffect(() => {
     if (!activeOut && !rangeOut) return;
-    const focused = document.activeElement;
-    const hasKeyboard = !focused || focused === document.body || !!wrapperRef.current?.contains(focused);
+    const focused = activeElementOf(wrapperRef.current);
+    const hasKeyboard = isFocusLost(focused) || !!wrapperRef.current?.contains(focused);
     const cell = activeCell && lastRow >= 0 && lastCol >= 0 && hasKeyboard
       ? { rowIndex: Math.min(activeCell.rowIndex, lastRow), columnIndex: Math.min(activeCell.columnIndex, lastCol + colOffset) }
       : null;

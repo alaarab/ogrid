@@ -1,5 +1,5 @@
 /** Pinned, checkbox and row number cells have an inline offset, see `pinnedToStart`. */
-export const isPinnedCell = (el: Element): boolean => el instanceof HTMLElement && (el.style.left !== '' || el.style.right !== '');
+export const isPinnedCell = (el: Element): boolean => !!((el as HTMLElement).style?.left || (el as HTMLElement).style?.right);
 
 /**
  * Offsets of a cell that sticks to the start (left) or end of its row. On a

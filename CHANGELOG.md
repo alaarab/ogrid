@@ -102,6 +102,7 @@ All notable changes to OGrid will be documented in this file.
 - `LET` shows up in the suggestions of the formula bar, with its arguments.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.
 - **Menus, dropdowns, filters, notes and editors work in modal dialogs**, and scroll when they are taller than the screen.
+- Grids work in a shadow root, and in an iframe or popup window that they are rendered into from another page: focus, dragging, resizing, menus and dropdowns. Menus open inside the shadow root, where its styles are.
 - The active cell no longer ends up behind pinned columns, or out of view in virtual grids whose content is taller than `rowHeight`.
 - When the data changes from outside, the selection stays on its records, and an editor closes when its cell is gone or can't be edited any more.
 - A row inserted in a sorted grid shows next to the row that was clicked. Deleted rows leave the row selection, and undo brings them back to it.

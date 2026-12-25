@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { activeElementOf, isFocusLost } from '../utils/domScope';
 
 const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
@@ -29,7 +30,7 @@ export function useMenuKeyboardNav(
   React.useLayoutEffect(() => {
     if (!active) return;
     const menu = menuRef.current;
-    const previouslyFocused = (restoreRef.current?.() ?? document.activeElement) as HTMLElement | null;
+    const previouslyFocused = (restoreRef.current?.() ?? activeElementOf(menu)) as HTMLElement | null;
     // A programmatic focus from a cell whose mousedown was prevented can match
     // :focus-visible even after a mouse opening. Preserve the trigger's modality.
     if (menu) menu.dataset.ogridMenuKeyboard = String(initialFocusVisible ?? previouslyFocused?.matches(':focus-visible') ?? false);
@@ -40,9 +41,9 @@ export function useMenuKeyboardNav(
     menu?.querySelector<HTMLElement>(ITEM_SELECTOR)?.focus({ preventScroll: true });
     return () => {
       menu?.removeEventListener('pointerdown', onPointerDown);
-      const current = document.activeElement;
+      const current = activeElementOf(previouslyFocused);
       // Only restore if focus is still inside the menu (or was dropped to body); never steal it from a click target.
-      if (current && current !== document.body && !(menu?.contains(current))) return;
+      if (!isFocusLost(current) && !menu?.contains(current)) return;
       if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
     };
   }, [active, menuRef, initialFocusVisible]);
@@ -55,7 +56,7 @@ export function useMenuKeyboardNav(
       if (!menu) return;
       menu.dataset.ogridMenuKeyboard = 'true';
       const items = Array.from(menu.querySelectorAll<HTMLElement>(ITEM_SELECTOR));
-      const idx = items.indexOf(document.activeElement as HTMLElement);
+      const idx = items.indexOf(activeElementOf(menu) as HTMLElement);
       let next: number | null = null;
       switch (e.key) {
         case 'ArrowDown':

@@ -121,7 +121,7 @@ function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }:
           return;
         }
         // Pressing the viewed cell itself keeps its note open.
-        if (mode === 'view' && e.target instanceof Node && anchorEl.contains(e.target)) return;
+        if (mode === 'view' && anchorEl.contains(e.target as Node | null)) return;
         onDismiss();
       }}
     >

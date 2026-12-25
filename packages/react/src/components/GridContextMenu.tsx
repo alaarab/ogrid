@@ -3,6 +3,7 @@ import { GRID_CONTEXT_MENU_ITEMS, getContextMenuHandlers, getStructureMenuItems,
 import type { GridContextMenuHandlerProps } from '../utils';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
 import { getFixedBox } from '../utils/overlayContainer';
+import { targetOf, viewOf } from '../utils/domScope';
 
 export interface GridContextMenuClassNames {
   contextMenu?: string;
@@ -138,7 +139,7 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
   React.useEffect(() => {
     // Handle both mouse and touch click-outside to close the menu
     const handlePointerOutside = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(targetOf(e))) onClose();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -146,11 +147,12 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
       e.preventDefault();
       onClose();
     };
-    document.addEventListener('pointerdown', handlePointerOutside, true);
-    document.addEventListener('keydown', handleKeyDown, true);
+    const page = ref.current?.ownerDocument;
+    page?.addEventListener('pointerdown', handlePointerOutside, true);
+    page?.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('pointerdown', handlePointerOutside, true);
-      document.removeEventListener('keydown', handleKeyDown, true);
+      page?.removeEventListener('pointerdown', handlePointerOutside, true);
+      page?.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [onClose]);
 
@@ -161,9 +163,10 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
     if (!menu) return;
     const { width, height } = menu.getBoundingClientRect();
     const box = getFixedBox(menu.parentElement ?? menu);
+    const { innerWidth, innerHeight } = viewOf(menu);
     setMenuStyle({
-      left: Math.max(8, Math.min(x, window.innerWidth - width - 8)) - box.left,
-      top: Math.max(8, Math.min(y, window.innerHeight - height - 8)) - box.top,
+      left: Math.max(8, Math.min(x, innerWidth - width - 8)) - box.left,
+      top: Math.max(8, Math.min(y, innerHeight - height - 8)) - box.top,
     });
   }, [x, y]);
 

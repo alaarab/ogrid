@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { FluentProvider, webLightTheme, webDarkTheme } from '@fluentui/react-components';
+import { createDOMRenderer, FluentProvider, RendererProvider, webLightTheme, webDarkTheme } from '@fluentui/react-components';
 import { OGrid } from '@alaarab/ogrid-react-fluent';
 import type { IOGridApi } from '@alaarab/ogrid-react-fluent';
 import { DatePickerEditor, RatingEditor, ColorPickerEditor, SliderEditor, TagsEditor } from '@alaarab/ogrid-react-inputs';
@@ -10,6 +10,7 @@ import { createProjectExampleScenario, VIRTUAL_GRID_HOST_STYLE } from '../shared
 import { getExampleFeatureFlags } from '../shared/queryFlags';
 import { isHeaderMenuDemo, makeHeaderMenuItems, columnMenuItems } from '../shared/headerMenuDemo';
 import { ValidationExample } from '../shared/ValidationExample';
+import { embed } from '../shared/embed';
 import { LayoutExample } from '../shared/LayoutExample';
 import { XlsxExample } from '../shared/xlsxExample';
 import { makePremiumInputColumns, makePremiumInputRows } from '../shared/premiumInputsData';
@@ -145,7 +146,14 @@ if (rootEl) {
   if (new URLSearchParams(window.location.search).has('validation')) {
     createRoot(rootEl).render(<FluentProvider theme={getInitialTheme() === 'dark' ? webDarkTheme : webLightTheme}><ValidationExample Grid={OGrid} /></FluentProvider>);
   } else if (new URLSearchParams(window.location.search).has('layout')) {
-    createRoot(rootEl).render(<FluentProvider dir={new URLSearchParams(window.location.search).has('rtl') ? 'rtl' : 'ltr'} theme={getInitialTheme() === 'dark' ? webDarkTheme : webLightTheme}><LayoutExample Grid={OGrid} /></FluentProvider>);
+    const target = embed(rootEl);
+    createRoot(target).render(
+      <RendererProvider renderer={createDOMRenderer(target.ownerDocument)} targetDocument={target.ownerDocument}>
+        <FluentProvider targetDocument={target.ownerDocument} dir={new URLSearchParams(window.location.search).has('rtl') ? 'rtl' : 'ltr'} theme={getInitialTheme() === 'dark' ? webDarkTheme : webLightTheme}>
+          <LayoutExample Grid={OGrid} />
+        </FluentProvider>
+      </RendererProvider>,
+    );
   } else if (featureFlags.xlsx) {
     createRoot(rootEl).render(<XlsxExample />);
   } else {

@@ -29,7 +29,8 @@ const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [...columns.slice(0,
 /**
  * The grid of e2e/layout.spec.ts, for what only a browser can check. The page
  * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>,
- * &groups (column letters and a row of column groups above the names).
+ * &groups (column letters and a row of column groups above the names),
+ * &embed=shadow|iframe (see embed.ts).
  */
 export function LayoutExample({ Grid }: { Grid: ElementType }) {
   const rowHeight = Number(params.get('virtual'));

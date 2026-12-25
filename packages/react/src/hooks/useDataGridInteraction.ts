@@ -20,6 +20,7 @@ import { useLatestRef } from './useLatestRef';
 import { cellFocusOptions } from './useGridCellFocus';
 import { resolveUndoAvailability, usesHostFormulaHistory } from './undoRouting';
 import type { DataGridCellInteractionState } from './useDataGridState';
+import { activeElementOf } from '../utils/domScope';
 
 // Stable no-op handlers used when cellSelection is disabled (module-scope = no re-renders)
 const NOOP = () => {};
@@ -191,10 +192,10 @@ export interface UseDataGridInteractionResult<T> {
  */
 function focusGridForPointer(wrapper: HTMLElement | null, e: React.MouseEvent): void {
   if (!wrapper) return;
-  const focused = document.activeElement;
+  const focused = activeElementOf(wrapper);
   if (focused && focused.tagName === 'TD' && focused.hasAttribute('tabindex') && wrapper.contains(focused)) return;
   const cell = (e.currentTarget as Element | null)?.closest?.('td');
-  if (!e.shiftKey && cell instanceof HTMLElement && cell.tabIndex === 0 && wrapper.contains(cell)) {
+  if (!e.shiftKey && cell?.tabIndex === 0 && wrapper.contains(cell)) {
     cell.focus(cellFocusOptions(true));
     return;
   }

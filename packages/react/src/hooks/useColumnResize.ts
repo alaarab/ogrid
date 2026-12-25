@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { measureColumnContentWidth, ROW_NUMBER_COLUMN_ID, ROW_NUMBER_COLUMN_MIN_WIDTH } from '@alaarab/ogrid-core';
 import type { IColumnDef } from '../types';
 import { useLatestRef } from './useLatestRef';
+import { activeElementOf, viewOf } from '../utils/domScope';
 
 /** Width change per Arrow key press on a focused resize handle (px). */
 export const KEYBOARD_RESIZE_STEP = 10;
@@ -123,10 +124,12 @@ export function useColumnResize<T>({
     }
 
     // Lock cursor and prevent text selection during drag
-    const prevCursor = document.body.style.cursor;
-    const prevUserSelect = document.body.style.userSelect;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
+    const handle = e.currentTarget as HTMLElement;
+    const view = viewOf(handle);
+    const { style } = view.document.body;
+    const { cursor, userSelect } = style;
+    style.cursor = 'col-resize';
+    style.userSelect = 'none';
 
     const flushWidth = () => {
       setColumnSizingOverrides((prev) => ({
@@ -150,15 +153,15 @@ export function useColumnResize<T>({
     };
 
     const cleanup = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
-      document.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('blur', onUp);
+      view.removeEventListener('pointermove', onMove);
+      view.removeEventListener('pointerup', onUp);
+      view.removeEventListener('pointercancel', onUp);
+      view.removeEventListener('blur', onUp);
       cleanupRef.current = null;
 
       // Restore cursor and user-select
-      document.body.style.cursor = prevCursor;
-      document.body.style.userSelect = prevUserSelect;
+      style.cursor = cursor;
+      style.userSelect = userSelect;
 
       // Cancel pending RAF and flush final width synchronously
       if (rafRef.current) {
@@ -176,8 +179,8 @@ export function useColumnResize<T>({
       const wrapper = thEl?.closest('[tabindex]') as HTMLElement | null;
       if (wrapper) {
         wrapper.focus({ preventScroll: true });
-      } else if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
+      } else {
+        (activeElementOf(handle) as HTMLElement | null)?.blur?.();
       }
 
       if (onColumnResizedRef.current) {
@@ -185,12 +188,12 @@ export function useColumnResize<T>({
       }
     };
 
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    view.addEventListener('pointermove', onMove);
+    view.addEventListener('pointerup', onUp);
     // A cancelled pointer (touch pan takeover) or a lost window never sends
     // pointerup; finish the resize at the last width instead of staying stuck.
-    document.addEventListener('pointercancel', onUp);
-    window.addEventListener('blur', onUp);
+    view.addEventListener('pointercancel', onUp);
+    view.addEventListener('blur', onUp);
     cleanupRef.current = cleanup;
   }, [getColumnMinWidth, getConfiguredWidth, lockColumnWidths, setColumnSizingOverrides]);
 

@@ -2,6 +2,7 @@ import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import type { IActiveCell, RowId } from '../types';
 import type { UseVirtualScrollResult } from './useVirtualScroll';
 import { scrollCellIntoView } from '../utils/scrollCellIntoView';
+import { activeElementOf } from '../utils/domScope';
 
 const NOOP_SCROLL_TO_INDEX = (): void => {};
 
@@ -69,7 +70,7 @@ export function useActiveCell(
     pendingFocusRef.current = shouldFocus && cell == null;
 
     // Synchronous focus
-    if (shouldFocus && cell && document.activeElement !== cell && typeof cell.focus === 'function') {
+    if (shouldFocus && cell && activeElementOf(cell) !== cell && typeof cell.focus === 'function') {
       cell.focus({ preventScroll: true });
     }
 
