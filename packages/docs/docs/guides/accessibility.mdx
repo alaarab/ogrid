@@ -15,7 +15,7 @@ OGrid is built with this in mind. Keyboard navigation, screen reader support, hi
 You get all of this without any extra setup:
 
 - Full keyboard navigation — arrow keys, Tab, Home/End, Ctrl+Arrow, all working like a spreadsheet
-- Screen reader announcements for sort, edit, row selection and page changes
+- Screen reader announcements for sort, filter, edit, row selection and page changes
 - Proper ARIA roles and attributes on the grid, rows, cells, and headers
 - Roving focus: the active cell holds real keyboard focus, so screen readers can read each cell as you move
 - `:focus-visible` indicators so keyboard users always know where they are
@@ -149,10 +149,11 @@ The grid writes these texts to a polite live region, which screen readers read o
 - **Edit:** "Editing Salary, row 3"
 - **Value change:** "Salary changed from $68,000 to $72,000"
 - **Paste or fill:** "12 cells changed"
+- **Filter:** "12 rows match the filters"
 - **Pagination:** "Showing 21 to 40 of 250 rows, page 2 of 13"
 - **Row selection:** "5 rows selected"
 
-Moves between cells are not among them: focus moves to the cell, and the screen reader reads it with its header and position, in its own words. Filter changes are not announced either. To announce them, use a live region of your own, as shown [below](#providing-extra-context), with `onFiltersChange`.
+Moves between cells are not among them: focus moves to the cell, and the screen reader reads it with its header and position, in its own words.
 
 Use the `announcements` prop to translate or reword them. Any text you leave out keeps its English default, an empty string skips that announcement, and `announcements={false}` turns them all off:
 
@@ -190,7 +191,7 @@ For grids embedded in a page with other content, it helps to connect the grid to
 </div>
 ```
 
-If you need to announce other changes (the number of rows after a filter, save confirmations), use an ARIA live region alongside the grid:
+If you need to announce other changes, such as that something was saved, use an ARIA live region alongside the grid:
 
 ```tsx
 function GridWithAnnouncements() {
@@ -205,9 +206,9 @@ function GridWithAnnouncements() {
         data={orders}
         columns={columns}
         getRowId={(item) => item.id}
-        onFiltersChange={(filters) => {
-          const count = Object.keys(filters).length;
-          setStatus(count === 0 ? 'Filters removed' : `${count} ${count === 1 ? 'column' : 'columns'} filtered`);
+        onCellValueChanged={async (event) => {
+          await saveOrder(event);
+          setStatus('Saved');
         }}
       />
     </>

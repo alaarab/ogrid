@@ -127,6 +127,10 @@ export type {
   BooleanLiteral,
   ErrorNode,
   NameNode,
+  ValueNode,
+  SpillRefNode,
+  AreasNode,
+  FormulaFunctionCategory,
   CellRefNode,
   RangeNode,
   FunctionCallNode,
@@ -476,7 +480,7 @@ export type {
 export { useCellDragSource, useGridDragDrop } from '@alaarab/ogrid-react';
 export type {
   IRowOrderChange, ICellDropEvent, UseCellDragSourceParams, CellDragSourceProps,
-  CellDragPayload, UseGridDragDropParams, UseGridDragDropResult, CellDropEvent, RowDropLine,
+  CellDragPayload, UseGridDragDropParams, UseGridDragDropResult, RowDropLine,
 } from '@alaarab/ogrid-react';
-export type { IDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
+export type { IDataValidationRule, IDataValidationRuleBase, IListDataValidationRule, IComparisonDataValidationRule, ICustomDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
 export type { IFilterValidationResult, IInvalidFilter } from '@alaarab/ogrid-core';

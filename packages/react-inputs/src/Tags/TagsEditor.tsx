@@ -7,7 +7,6 @@
  *   const columns = [{
  *     columnId: 'labels',
  *     cellEditor: TagsEditor,
- *     cellEditorPopup: true,
  *     cellEditorParams: {
  *       suggestions: ['Bug', 'Feature', 'Docs'],
  *       allowCreate: true,   // default: true — set to false to restrict to suggestions
@@ -19,7 +18,7 @@
  * When suggestions are provided and `allowCreate: false`, the dropdown shows multi-select
  * behavior (checkboxes) similar to Select2 — all options shown by default, filtered as user types.
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  * Tags are stored as a comma-separated string.
  */
 import * as React from 'react';

@@ -7,11 +7,10 @@
  *   const columns = [{
  *     columnId: 'priority',
  *     cellEditor: RatingEditor,
- *     cellEditorPopup: true,
  *     cellEditorParams: { maxStars: 5, allowHalf: false },
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';

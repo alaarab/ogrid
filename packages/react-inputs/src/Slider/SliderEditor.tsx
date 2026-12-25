@@ -7,11 +7,10 @@
  *   const columns = [{
  *     columnId: 'progress',
  *     cellEditor: SliderEditor,
- *     cellEditorPopup: true,
  *     cellEditorParams: { min: 0, max: 100, step: 5 },
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';

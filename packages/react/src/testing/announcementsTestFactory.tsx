@@ -50,8 +50,28 @@ export function createAnnouncementTests(OGrid: unknown): void {
       await waitFor(() => expect(said()).toBe('Sorted by Salary, descending'));
       act(() => { api.current?.applyColumnState({ sort: { field: 'name', direction: 'asc' } }); });
       await waitFor(() => expect(said()).toBe('Sorted by Name, ascending'));
+      const sorted = api.current?.getColumnState();
       act(() => { api.current?.applyColumnState({ sort: { field: '', direction: 'asc' } }); });
       await waitFor(() => expect(said()).toBe('Sorting removed'));
+      // The state says so without a sort on nothing, and applying it removes a later sort.
+      const unsorted = api.current?.getColumnState();
+      expect([sorted?.sort, sorted?.sortModel, unsorted?.sort, unsorted?.sortModel]).toEqual([{ field: 'name', direction: 'asc' }, undefined, undefined, []]);
+      act(() => { if (sorted) api.current?.applyColumnState(sorted); });
+      await waitFor(() => expect(said()).toBe('Sorted by Name, ascending'));
+      act(() => { if (unsorted) api.current?.applyColumnState(unsorted); });
+      await waitFor(() => expect(said()).toBe('Sorting removed'));
+    });
+
+    it('count the rows that filters leave', async () => {
+      const { api, said } = setup({ quickFilterBox: true });
+      act(() => { api.current?.setFilterModel({ name: { type: 'text', value: 'Person 2' } }); });
+      await waitFor(() => expect(said()).toBe('7 rows match the filters'));
+      act(() => { api.current?.setFilterModel({ name: { type: 'text', value: 'nobody' } }); });
+      await waitFor(() => expect(said()).toBe('No rows match the filters'));
+      act(() => { api.current?.setFilterModel({}); });
+      await waitFor(() => expect(said()).toBe('Filters removed, 25 rows'));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Person 25' } });
+      await waitFor(() => expect(said()).toBe('1 row matches the filters'));
     });
 
     it('say which rows a page shows', async () => {

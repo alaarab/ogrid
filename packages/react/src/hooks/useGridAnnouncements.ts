@@ -17,8 +17,13 @@ const DEFAULT_ANNOUNCEMENTS: Required<IGridAnnouncements> = {
   pageChanged: ({ from, to, total, page, pageCount }) => total === 0
     ? 'No rows'
     : `Showing ${from} to ${to} of ${plural(total, 'row', 'rows')}, page ${page} of ${pageCount}`,
+  filtered: ({ count, isFiltered }) => count === 0
+    ? 'No rows match the filters'
+    : isFiltered ? `${plural(count, 'row matches', 'rows match')} the filters` : `Filters removed, ${plural(count, 'row', 'rows')}`,
   rowsSelected: (count) => count === 0 ? 'No rows selected' : `${plural(count, 'row', 'rows')} selected`,
 };
+
+const FILTER_PAUSE_MS = 400;
 
 type ChangeHandler<T> = ((event: ICellValueChangedEvent<T>) => void) | undefined;
 
@@ -89,7 +94,7 @@ function useOnChange(key: string, onChange: () => void): void {
   }, [key, onChangeRef]);
 }
 
-/** Announces the grid's sort, page, row selection and cell editor as they change. */
+/** Announces the grid's sort, filters, page, row selection and cell editor as they change. */
 export function useGridStateAnnouncements<T>(
   { announce }: GridAnnouncer<T>,
   props: IOGridDataGridProps<T>,
@@ -118,6 +123,19 @@ export function useGridStateAnnouncements<T>(
       pageCount: Math.max(1, Math.ceil(totalCount / size)),
     }));
   });
+
+  // Rows can take a moment to come, and people type a search letter by letter.
+  const { filters, quickFilterText = '', isLoading } = props;
+  const filterKey = useMemo(() => JSON.stringify([filters, quickFilterText]), [filters, quickFilterText]);
+  const announcedFilterRef = useRef(filterKey);
+  useEffect(() => {
+    if (announcedFilterRef.current === filterKey || isLoading || totalCount === undefined) return;
+    const timer = setTimeout(() => {
+      announcedFilterRef.current = filterKey;
+      announce((texts) => texts.filtered({ count: totalCount, isFiltered: quickFilterText.trim() !== '' || Object.values(filters).some((value) => value !== undefined) }));
+    }, FILTER_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [filterKey, filters, quickFilterText, isLoading, totalCount, announce]);
 
   const selectionRef = useRef(selectedRowIds);
   useEffect(() => {

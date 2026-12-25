@@ -443,7 +443,7 @@ export function useOGrid<T>(
     // A windowed source scrolls every row in one viewport: no page offset.
     currentPage: isWindowed ? 1 : page, pageSize, totalCount: displayTotalCount,
     statusBar: statusBarConfig, isLoading: isLoadingResolved,
-    ...dgFilterProps,
+    ...dgFilterProps, quickFilterText: quickFilterState.quickFilter,
     layoutMode, suppressHorizontalScroll, stickyHeader: stickyHeader ?? true, columnReorder, responsiveColumns,
     onFitHiddenColumnsChange: visibilityModel?.onFitHiddenColumnsChange,
     virtualScroll, rowHeight, density, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy, 'aria-describedby': props['aria-describedby'], announcements: props.announcements,
@@ -469,7 +469,7 @@ export function useOGrid<T>(
     rowSelection, effectiveSelectedRows, handleSelectionChange,
     showRowNumbersResolved, showColumnLettersResolved, showNameBox, showActiveCellChange, onActiveCellChange,
     isWindowed, page, pageSize, displayTotalCount, statusBarConfig,
-    isLoadingResolved, dgFilterProps,
+    isLoadingResolved, dgFilterProps, quickFilterState.quickFilter,
     layoutMode, suppressHorizontalScroll, stickyHeader, columnReorder, responsiveColumns, visibilityModel?.onFitHiddenColumnsChange, virtualScroll,
     rowHeight, density, ariaLabel, ariaLabelledBy, props['aria-describedby'], props.announcements, mergedCells, conditionalFormat,
     rowResize, rowHeights, onRowResized, structureActions, hidingActions, dgNoteProps,

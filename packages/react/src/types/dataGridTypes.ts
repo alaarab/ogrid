@@ -684,11 +684,13 @@ export interface IGridAnnouncements {
   pageChanged?: (rows: { from: number; to: number; total: number; page: number; pageCount: number }) => string;
   /** The selected rows changed. */
   rowsSelected?: (count: number) => string;
+  /** The filters or the quick filter changed, and `count` rows are left. `isFiltered` is false once there are none anymore. */
+  filtered?: (result: { count: number; isFiltered: boolean }) => string;
 }
 
-/** Client-side mode: pass a data array. */
+/** Client-side mode: pass a data array, or leave it out and fill the grid with `setRowData` of its API. */
 export interface IOGridClientProps<T> extends IOGridBaseProps<T> {
-  data: T[];
+  data?: T[];
   dataSource?: never;
   dataSourceKey?: never;
 }
@@ -859,6 +861,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   filters: IFilters;
   /** Single callback for all filter changes. Pass undefined to clear. */
   onFilterChange: (key: string, value: FilterValue | undefined) => void;
+  /** @internal Text of the quick filter, which OGrid applies. */
+  quickFilterText?: string;
   filterOptions: Record<string, FilterOption[]>;
   loadingFilterOptions: Record<string, boolean>;
   peopleSearch?: (query: string) => Promise<UserLike[]>;

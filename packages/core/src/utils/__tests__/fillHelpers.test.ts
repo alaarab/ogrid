@@ -245,19 +245,19 @@ describe('applyFillValues', () => {
     const nameCol: IColumnDef<EditorRow> = { columnId: 'name', name: 'Name', editable: true };
     const ratingCol: IColumnDef<EditorRow> = {
       columnId: 'rating', name: 'Rating', editable: true,
-      cellEditor: FakeRatingEditor, cellEditorPopup: true,
+      cellEditor: FakeRatingEditor,
     };
     const colorCol: IColumnDef<EditorRow> = {
       columnId: 'color', name: 'Color', editable: true,
-      cellEditor: FakeColorEditor, cellEditorPopup: true,
+      cellEditor: FakeColorEditor,
     };
     const progressCol: IColumnDef<EditorRow> = {
       columnId: 'progress', name: 'Progress', editable: true,
-      cellEditor: FakeSliderEditor, cellEditorPopup: true,
+      cellEditor: FakeSliderEditor,
     };
     const tagsCol: IColumnDef<EditorRow> = {
       columnId: 'tags', name: 'Tags', editable: true,
-      cellEditor: FakeTagsEditor, cellEditorPopup: true,
+      cellEditor: FakeTagsEditor,
     };
     const editorCols: IColumnDef<EditorRow>[] = [nameCol, ratingCol, colorCol, progressCol, tagsCol];
 
@@ -330,7 +330,7 @@ describe('applyFillValues', () => {
       // Two rating columns using the same editor component
       const ratingCol2: IColumnDef<EditorRow> = {
         columnId: 'progress', name: 'Rating 2', editable: true,
-        cellEditor: FakeRatingEditor, cellEditorPopup: true,
+        cellEditor: FakeRatingEditor,
       };
       const cols: IColumnDef<EditorRow>[] = [ratingCol, ratingCol2];
       const items: EditorRow[] = [

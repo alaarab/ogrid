@@ -120,7 +120,7 @@
 
   /* Surfaces */
   --ogrid-bg-subtle: #f5f5f5;
-  --ogrid-bg-hover: rgba(0, 0, 0, 0.04);
+  --ogrid-bg-hover: var(--ogrid-hover-bg);
   --ogrid-active-bg: rgba(0, 0, 0, 0.06);
   --ogrid-muted: #616161;
 
@@ -184,7 +184,7 @@
 
     /* Surfaces */
     --ogrid-bg-subtle: rgba(255, 255, 255, 0.04);
-    --ogrid-bg-hover: rgba(255, 255, 255, 0.08);
+    --ogrid-bg-hover: var(--ogrid-hover-bg);
     --ogrid-active-bg: rgba(255, 255, 255, 0.08);
     --ogrid-muted: #aaa;
 
@@ -248,7 +248,7 @@
 
   /* Surfaces */
   --ogrid-bg-subtle: rgba(255, 255, 255, 0.04);
-  --ogrid-bg-hover: rgba(255, 255, 255, 0.08);
+  --ogrid-bg-hover: var(--ogrid-hover-bg);
   --ogrid-active-bg: rgba(255, 255, 255, 0.08);
   --ogrid-muted: #aaa;
 

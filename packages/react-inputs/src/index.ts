@@ -5,13 +5,13 @@
  * Zero bundle impact when not installed.
  *
  * Available editors:
- * - DatePickerEditor  -  Calendar-based date picker (use with cellEditorPopup: true)
- * - TimePickerEditor  -  12-hour US time picker (use with cellEditorPopup: true)
- * - DateTimePickerEditor  -  Combined date + time picker (use with cellEditorPopup: true)
- * - RatingEditor  -  Star rating editor (use with cellEditorPopup: true)
- * - ColorPickerEditor  -  Color swatch grid + hex input (use with cellEditorPopup: true)
- * - SliderEditor  -  Range slider for numeric values (use with cellEditorPopup: true)
- * - TagsEditor  -  Multi-value tag/chip editor (use with cellEditorPopup: true)
+ * - DatePickerEditor  -  Calendar-based date picker
+ * - TimePickerEditor  -  12-hour US time picker
+ * - DateTimePickerEditor  -  Combined date + time picker
+ * - RatingEditor  -  Star rating editor
+ * - ColorPickerEditor  -  Color swatch grid + hex input
+ * - SliderEditor  -  Range slider for numeric values
+ * - TagsEditor  -  Multi-value tag/chip editor
  *
  * Usage:
  *   import { DatePickerEditor, TimePickerEditor, DateTimePickerEditor } from '@alaarab/ogrid-react-inputs';
@@ -19,7 +19,6 @@
  *   const columns = [{
  *     columnId: 'dueDate',
  *     cellEditor: DatePickerEditor,
- *     cellEditorPopup: true,
  *   }];
  */
 

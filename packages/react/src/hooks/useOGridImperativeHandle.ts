@@ -112,9 +112,9 @@ export function useOGridImperativeHandle<T>(params: UseOGridImperativeHandlePara
         columnVisibility: visibilityModelRef.current
           ? visibilityModelRef.current.getState()
           : columnVisibilityFromVisibleColumns(columnsRef.current, visibleColumnsRef.current),
-        sort: sortRef.current,
-        // Only multi-level sorts add `sortModel`; `sort` alone describes a single level.
-        ...(sortModelRef.current.length > 1 ? { sortModel: sortModelRef.current } : {}),
+        // `sort` alone describes a single level. An empty model says that nothing is sorted.
+        ...(sortRef.current.field ? { sort: sortRef.current } : {}),
+        ...(sortModelRef.current.length === 1 ? {} : { sortModel: sortModelRef.current }),
         // Empty parts are there too, so that applying the state clears what was set since.
         columnOrder: columnOrderRef.current ?? columnsRef.current.map((c) => c.columnId),
         columnWidths: columnWidthOverridesRef.current,

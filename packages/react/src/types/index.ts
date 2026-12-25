@@ -80,4 +80,4 @@ export { resolveGridMenuItems } from './gridMenuTypes';
 export { toUserLike, isInSelectionRange, normalizeSelectionRange, isWindowedDataSource } from './dataGridTypes';
 export type { PageSize } from '@alaarab/ogrid-core';
 
-export type { IDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
+export type { IDataValidationRule, IDataValidationRuleBase, IListDataValidationRule, IComparisonDataValidationRule, ICustomDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';

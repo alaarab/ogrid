@@ -158,8 +158,8 @@ interface IGridColumnState {
 | Name | Type | Description |
 |------|------|-------------|
 | `visibleColumns` | `string[]` | Array of visible column IDs. |
-| `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | The first sort level. `field` is empty when the grid is not sorted. |
-| `sortModel` | `SortModel` | Every sort level, the first level first. Present when the grid is sorted by several columns. |
+| `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | The first sort level. Left out when the grid is not sorted. |
+| `sortModel` | `SortModel` | Every sort level, the first level first. Left out when `sort` says it all, and empty when the grid is not sorted. |
 | `columnOrder` | `string[]` | Current column display order as an array of column IDs. |
 | `columnWidths` | `Record<string, number>` | Map of column IDs to their current pixel widths. Only includes columns that have been explicitly sized. |
 | `filters` | `IFilters` | Current filter state. |

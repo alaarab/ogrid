@@ -7,12 +7,11 @@
  *   const columns = [{
  *     columnId: 'scheduledAt',
  *     cellEditor: DateTimePickerEditor,
- *     cellEditorPopup: true,
  *   }];
  *
  * Value format: "YYYY-MM-DD h:mm AM/PM" (e.g. "2024-06-01 2:30 PM"), or
  * "YYYY-MM-DD HH:mm" when the stored value is 24-hour.
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';

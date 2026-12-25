@@ -7,10 +7,9 @@
  *   const columns = [{
  *     columnId: 'dueDate',
  *     cellEditor: DatePickerEditor,
- *     cellEditorPopup: true,
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';

@@ -66,7 +66,6 @@ export const PremiumEditors: Story = {
         sortable: true,
         editable: true,
         cellEditor: RatingEditor,
-        cellEditorPopup: true,
         cellEditorParams: { maxStars: 5 },
         renderCell: (item) => <span>{'★'.repeat(item.rating)}{'☆'.repeat(5 - item.rating)}</span>,
         minWidth: 120,
@@ -77,7 +76,6 @@ export const PremiumEditors: Story = {
         sortable: true,
         editable: true,
         cellEditor: ColorPickerEditor,
-        cellEditorPopup: true,
         renderCell: (item) => (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span style={{ width: 14, height: 14, borderRadius: 3, background: item.color, display: 'inline-block' }} />
@@ -92,7 +90,6 @@ export const PremiumEditors: Story = {
         sortable: true,
         editable: true,
         cellEditor: TagsEditor,
-        cellEditorPopup: true,
         cellEditorParams: { suggestions: TAG_SUGGESTIONS },
         minWidth: 180,
       },

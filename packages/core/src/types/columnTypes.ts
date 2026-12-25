@@ -77,13 +77,10 @@ export interface IColumnFilterDef {
   type: Exclude<ColumnFilterType, 'none'>;
   filterField?: string;
   /**
-   * Has no effect. Multi-select options come from `options` when set, otherwise
-   * from `dataSource.fetchFilterOptions()` when the data source has it, otherwise
+   * Static multi-select choices. Without them, the choices come from
+   * `dataSource.fetchFilterOptions()` when the data source has it, and otherwise
    * from the grid's data.
-   * @deprecated Not implemented. Set `options`, or implement `fetchFilterOptions` on the data source.
    */
-  optionsSource?: 'api' | 'static' | 'years';
-  /** Static multi-select choices. Take precedence over fetched or data-derived options. */
   options?: FilterOption[];
   /**
    * Multi-select only: the column's values are arrays (tags, reviewers). Each
@@ -92,8 +89,6 @@ export interface IColumnFilterDef {
    * the "All of" choice and keeps sorting off the Web Worker for the column.
    */
   multiValue?: boolean;
-  /** @deprecated Has no effect: `optionsSource: 'years'` is not implemented. */
-  yearsCount?: number;
 }
 
 export type DateFormat = 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD' | string;
@@ -165,11 +160,9 @@ export interface IColumnDef<T = unknown> extends IColumnMeta {
   valueParser?: (params: IValueParserParams<T>) => unknown;
   /** Whether the cell is editable (per-column or per-row). */
   editable?: boolean | ((item: T) => boolean);
-  /** Built-in editor type or framework-specific custom editor (e.g. React component).
+  /** Built-in editor type, which opens in the cell, or a framework-specific custom editor (e.g. React component), which opens in a popup.
    *  Core utilities never inspect this value  -  framework packages narrow the type. */
   cellEditor?: unknown;
-  /** Custom (component) cell editors always render in a popover/popper and built-in editors inline; this flag currently has no effect. */
-  cellEditorPopup?: boolean;
   /** Params passed to the cell editor (e.g. { values: string[] } for select). */
   cellEditorParams?: CellEditorParams;
   /**

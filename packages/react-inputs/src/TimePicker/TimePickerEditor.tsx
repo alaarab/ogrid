@@ -7,11 +7,10 @@
  *   const columns = [{
  *     columnId: 'meetingTime',
  *     cellEditor: TimePickerEditor,
- *     cellEditorPopup: true,
  *   }];
  *
  * Value format: "h:mm AM/PM" (12-hour US format), e.g. "2:30 PM"
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';

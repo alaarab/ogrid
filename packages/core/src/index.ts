@@ -414,10 +414,6 @@ export {
   SIDEBAR_TRANSITION_MS,
 } from './constants';
 
-// Constants  -  zIndex
-export { Z_INDEX } from './constants';
-export type { ZIndexKey } from './constants';
-
 // Formula types (type-only  -  zero runtime cost; runtime is in @alaarab/ogrid-core/formula)
 export type {
   ISpillRange,

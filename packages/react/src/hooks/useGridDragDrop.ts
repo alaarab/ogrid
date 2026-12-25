@@ -6,25 +6,11 @@ import {
   normalizeSelectionRange,
 } from '@alaarab/ogrid-core';
 import type { IRowOrderChange } from '@alaarab/ogrid-core';
-import type { IColumnDef, ISelectionRange, RowId } from '../types';
+import type { ICellDropEvent, IColumnDef, ISelectionRange, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
 
 /** Payload the grid puts on the DataTransfer for an internal row drag. */
 export const OGRID_ROW_DRAG_MIME = 'application/x-ogrid-row';
-
-/** The drop event handed to `onCellDrop`. */
-export interface CellDropEvent<T> {
-  rowId: RowId;
-  columnId: string;
-  dataTransfer: DataTransfer | null;
-  files: File[];
-  text: string;
-  event: DragEvent;
-  /** The row the drop landed on. */
-  item: T;
-  /** Display index the drop landed on. */
-  rowIndex: number;
-}
 
 export interface UseGridDragDropParams<T> {
   /** Displayed rows, in order. Those of a windowed source are sparse. */
@@ -60,7 +46,7 @@ export interface UseGridDragDropParams<T> {
   /** Opt-in: accept external drops on cells. */
   cellDrop?: boolean;
   /** External drop handler. When set, the grid never writes the value itself. */
-  onCellDrop?: (event: CellDropEvent<T>) => void;
+  onCellDrop?: (event: ICellDropEvent<T>) => void;
   /** Apply dropped text through the grid's edit path (default `cellDrop` behavior). */
   dropTextAt?: (rowIndex: number, colIndex: number, text: string) => void;
   /** Record a row reorder as one undo step. */

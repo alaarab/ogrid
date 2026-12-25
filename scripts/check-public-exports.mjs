@@ -31,8 +31,6 @@ const MAIN_TYPES = ['IOGridProps', 'IOGridApi', 'IColumnDef', 'IColumnGroupDef',
 /** Parts of `IOGridProps`, `IDataValidationRule` and `ASTNode`, which users name as a whole. */
 const PARTS = [
   'IOGridClientProps', 'IOGridServerProps', 'IDataValidationProps',
-  'IDataValidationRuleBase', 'IListDataValidationRule', 'IComparisonDataValidationRule', 'ICustomDataValidationRule',
-  'SpillRefNode', 'ValueNode',
 ];
 const TYPE_SOURCES = ['packages/core/src', 'packages/react/src'];
 const DOCS_DIR = 'packages/docs/docs';

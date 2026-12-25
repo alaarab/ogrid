@@ -649,7 +649,7 @@ interface IGridColumnState {
 | Field | Type | Description |
 |-------|------|-------------|
 | `visibleColumns` | `string[]` | Array of visible column IDs. |
-| `sort` | `{ field, direction }` | The first sort level. |
+| `sort` | `{ field, direction }` | The first sort level. Left out when the grid is not sorted. |
 | `sortModel` | `SortModel` | Every sort level, the first level first. `applyColumnState` uses it instead of `sort` when both are given. |
 | `columnOrder` | `string[]` | Column display order (array of column IDs). |
 | `columnWidths` | `Record<string, number>` | Column widths in pixels (column ID to width). |
