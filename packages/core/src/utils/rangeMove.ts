@@ -7,11 +7,11 @@
  */
 import type { IColumnDef, ICellValueChangedEvent } from '../types/columnTypes';
 import type { ISelectionRange } from '../types/dataGridTypes';
+import type { IReferenceOptions } from '../formula/referenceRewriter';
 import { normalizeSelectionRange } from '../types';
-import { applyCutClear, applyPastedValues } from './clipboardHelpers';
+import { applyCutClear, applyPastedValues, copyCells } from './clipboardHelpers';
 import type { IPasteFormulaSource } from './clipboardHelpers';
 import { getCellValue, isColumnEditable } from './cellValue';
-import { dateToEditText } from './dateFormatter';
 
 /** Formula-aware options shared by the TSV read and the paste write. */
 export interface RangeMoveFormulaOptions<T> {
@@ -25,6 +25,8 @@ export interface RangeMoveFormulaOptions<T> {
   setFormula?: (col: number, row: number, formula: string | null) => void;
   /** Sheet row of a display row, so pasted formulas shift in sheet space. */
   formulaRow?: (rowIndex: number) => number;
+  /** Defined names, in capitals (see `IReferenceOptions`). */
+  names?: IReferenceOptions['names'];
 }
 
 /** Parameters for {@link moveCellRange}. */
@@ -49,15 +51,10 @@ export interface MoveCellRangeParams<T> {
   isCoveredCell?: (row: number, col: number) => boolean;
 }
 
-/** A cell's value for its new column: as stored, or as editable text when the column parses its input. */
-function movedValue<T>(item: T, from: IColumnDef<T>, to: IColumnDef<T> | undefined): unknown {
-  const raw = getCellValue(item, from);
-  if (raw == null) return '';
-  if (raw instanceof Date) return to?.valueParser ? dateToEditText(raw) : raw;
-  if (typeof raw !== 'object') return to?.valueParser && typeof raw !== 'boolean' ? String(raw) : raw;
-  if (from === to && !to.valueParser) return raw;
-  // An object has no text of its own: use what the column shows or copies for it.
-  return from.clipboardFormatter?.(raw, item) ?? from.valueFormatter?.(raw, item) ?? String(raw);
+/** What a cell shows, for a column that cannot hold its value. */
+function shownText<T>(item: T, column: IColumnDef<T>): string {
+  const raw = getCellValue(item, column);
+  return raw == null ? '' : column.clipboardFormatter?.(raw, item) ?? column.valueFormatter?.(raw, item) ?? String(raw);
 }
 
 /**
@@ -99,7 +96,7 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
       if (isCoveredCell?.(row, norm.startCol + offset)) return '';
       const flatCol = flatColumns?.findIndex((col) => col.columnId === column.columnId) ?? -1;
       const formula = flatCol >= 0 && formulaOptions?.hasFormula?.(flatCol, row) ? formulaOptions.getFormula?.(flatCol, row) : undefined;
-      return formula ?? movedValue(item, column, visibleCols[targetCol + offset]);
+      return formula ?? shownText(item, column);
     }));
   }
   if (parsed.length === 0) return [];
@@ -124,22 +121,14 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
       }),
       source: formulaSource,
       formulaRow: formulaOptions.formulaRow,
+      names: formulaOptions.names,
     },
     isCoveredCell,
+    copyCells(items, visibleCols.map((column) => ({ ...column, clipboardFormatter: undefined })), norm, undefined, isCoveredCell),
   );
 
   const cellCount = parsed.reduce((count, row) => count + row.length, 0);
   if (pasteEvents.length + formulaWrites.length !== cellCount) return [];
-  // The built-in date parser reads typed text, and would cut the time off a stored Date.
-  for (const event of pasteEvents) {
-    const offset = visibleCols.findIndex((col) => col.columnId === event.columnId) - targetCol;
-    const from = visibleCols[norm.startCol + offset];
-    const to = visibleCols[targetCol + offset];
-    const item = items[norm.startRow + event.rowIndex - targetRow];
-    if (!from || !to || item === undefined || to.valueParser || from.type !== to.type) continue;
-    const raw = getCellValue(item, from);
-    if (raw instanceof Date) event.newValue = raw;
-  }
   for (const write of formulaWrites) {
     formulaOptions?.setFormula?.(write.col, write.row, write.formula);
   }

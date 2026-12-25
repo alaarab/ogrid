@@ -1,3 +1,4 @@
+import { textToDate } from '../formula/textNumbers';
 import type { IColumnDef, IValueParserParams } from '../types/columnTypes';
 
 /**
@@ -16,7 +17,9 @@ export function parseValue<T>(
   newValue: unknown,
   oldValue: unknown,
   item: T,
-  col: IColumnDef<T>
+  col: IColumnDef<T>,
+  /** The value itself when `newValue` stands for one from a cell of the grid. */
+  sourceValue?: unknown,
 ): ParseValueResult {
   // 1. Custom valueParser takes priority
   if (col.valueParser) {
@@ -25,6 +28,7 @@ export function parseValue<T>(
       oldValue,
       data: item,
       column: col,
+      ...(sourceValue === undefined ? {} : { sourceValue }),
     };
     const parsed = col.valueParser(params);
     if (parsed === undefined) {
@@ -80,68 +84,79 @@ export function parseValue<T>(
 // Consumers assign these to columns: { valueParser: numberParser }
 // Return `undefined` to reject; `null` to clear the cell.
 
+/** A number as people type it: `-1,234.5`, `$5`, `5 €`, `(5.00)` for -5, and `15%` where that is wanted. */
+function typedNumber(input: string, takesPercent: boolean): number | undefined {
+  const inBrackets = /^\((.*)\)$/.exec(input)?.[1];
+  const [, sign = '', before, innerSign = '', digits = '', after, percent] = /^([+-]?)\s*([$€£¥]?)\s*([+-]?)(.*?)\s*([$€£¥]?)(%?)$/.exec(inBrackets ?? input) ?? [];
+  if ((sign && innerSign) || (before && after) || (percent && !takesPercent) || (inBrackets !== undefined && (sign || innerSign))) return undefined;
+  const plain = digits.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return undefined;
+  const number = Number(plain.replace(/,/g, '')) / (percent ? 100 : 1);
+  if (!Number.isFinite(number)) return undefined;
+  return sign === '-' || innerSign === '-' || inBrackets !== undefined ? -number : number;
+}
+
+/** No number takes more characters than this. */
+const MAX_NUMBER_TEXT = 400;
+
+function parseNumber(value: unknown, takesPercent: boolean): unknown {
+  if (value == null) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  const text = String(value).trim();
+  if (!text) return null;
+  return text.length > MAX_NUMBER_TEXT ? undefined : typedNumber(text, takesPercent);
+}
+
 /**
- * Parses decimal numbers with optional grouped thousands, exponent, and surrounding whitespace.
- * Returns `undefined` (reject) for malformed or non-finite input.
+ * Parses numbers as people type them: grouped thousands, an exponent, a
+ * currency sign, `(5.00)` for -5 and `15%` for 0.15. Returns `undefined`
+ * (reject) for malformed or non-finite input.
  */
 export function numberParser<T>(params: IValueParserParams<T>): unknown {
-  const { newValue } = params;
-  if (newValue === '' || newValue == null) return null;
-  const str = String(newValue).trim();
-  if (!str) return null;
-  if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(str)) return undefined;
-  const num = Number(str.replace(/,/g, ''));
-  return Number.isFinite(num) ? num : undefined;
+  return parseNumber(params.newValue, true);
 }
 
 /**
- * Parses a currency string. Strips currency symbols ($, €, £, ¥), whitespace, commas.
- * Returns `undefined` (reject) if result is NaN.
+ * Parses a currency string, with or without its sign ($, €, £, ¥).
+ * Returns `undefined` (reject) if it isn't a number.
  */
 export function currencyParser<T>(params: IValueParserParams<T>): unknown {
-  const { newValue } = params;
-  if (newValue === '' || newValue == null) return null;
-  const str = String(newValue)
-    .replace(/[$\u20AC\u00A3\u00A5]/g, '') // $, €, £, ¥
-    .replace(/[\s,]/g, '');
-  const num = Number(str);
-  return Number.isNaN(num) ? undefined : num;
+  return parseNumber(params.newValue, false);
+}
+
+/** ISO 8601 with a time zone, and the text of `toUTCString()`: a moment rather than a calendar day. */
+const INSTANT = /^[+-]?\d{4,6}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$|^[A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2} \d{4} [\d:]+ (?:GMT|UTC)$/;
+/** `Thu Mar 12 2020`, as `toDateString()` has it. */
+const DATE_STRING = /^[A-Z][a-z]{2} ([A-Z][a-z]{2} \d{1,2} \d{4})(?: .*)?$/;
+
+function typedDate(input: string): Date | undefined {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+  if (day || INSTANT.test(input)) {
+    const date = new Date(input);
+    // The 30th of February would be a day in March.
+    return Number.isNaN(date.getTime()) || (day && !date.toISOString().startsWith(input)) ? undefined : date;
+  }
+  const serial = textToDate(DATE_STRING.exec(input)?.[1] ?? input);
+  // The serials of Excel have a 29th of February in 1900.
+  return serial === undefined || serial < 0 ? undefined : new Date(Math.round((serial - (serial > 60 ? 25_569 : 25_568)) * 86_400_000));
 }
 
 /**
- * Parses a date string via `new Date()`. Returns ISO string or `undefined` if invalid.
+ * Parses a date: `2024-03-15`, `3/15/2024`, `15-Mar-2024`, `Mar 15, 2024`,
+ * each with or without a time, or an ISO timestamp. A cell keeps the kind of
+ * value it has: a `Date` stays a `Date`, a timestamp a number, and text is
+ * `YYYY-MM-DD` (a full ISO timestamp where the cell had one). A blank cell
+ * gets `YYYY-MM-DD`. Returns `undefined` (reject) for anything else.
  */
 export function dateParser<T>(params: IValueParserParams<T>): unknown {
-  const { newValue } = params;
+  const { newValue, oldValue } = params;
   if (newValue === '' || newValue == null) return null;
-  if (newValue instanceof Date || typeof newValue === 'number') {
-    const date = newValue instanceof Date ? newValue : new Date(newValue);
-    return Number.isNaN(date.getTime()) ? undefined : date.toISOString().substring(0, 10);
-  }
-  const str = String(newValue).trim();
-  // A bare YYYY-MM-DD is already in the target format; return it verbatim (after
-  // validation) so we never round-trip it through a Date, which would shift the
-  // day in negative-UTC-offset timezones.
-  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
-  if (isoMatch) {
-    const [, y, m, d] = isoMatch;
-    const probe = new Date(Number(y), Number(m) - 1, Number(d));
-    if (probe.getMonth() !== Number(m) - 1 || probe.getDate() !== Number(d)) return undefined;
-    return str;
-  }
-  const date = new Date(str);
-  if (Number.isNaN(date.getTime())) return undefined;
-  // ISO 8601 timestamps (with a `T` time component) represent a UTC-anchored
-  // instant, so take their UTC date part. Non-ISO locale strings (e.g.
-  // "3/15/2020") are parsed as *local* midnight; reading the UTC date there would
-  // shift the day in positive-UTC-offset timezones, so use the local fields.
-  if (str.includes('T')) {
-    return date.toISOString().substring(0, 10);
-  }
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const date = newValue instanceof Date ? newValue : typeof newValue === 'number' ? new Date(newValue) : typedDate(String(newValue).trim());
+  if (!date || Number.isNaN(date.getTime())) return undefined;
+  if (oldValue instanceof Date || (newValue instanceof Date && oldValue == null)) return date;
+  if (typeof oldValue === 'number') return date.getTime();
+  const text = date.toISOString();
+  return typeof oldValue === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(oldValue) ? text : text.slice(0, 10);
 }
 
 /**
@@ -152,7 +167,8 @@ export function emailParser<T>(params: IValueParserParams<T>): unknown {
   const { newValue } = params;
   if (newValue === '' || newValue == null) return null;
   const str = String(newValue).trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str) ? str : undefined;
+  // No address is longer than this, and the pattern takes long over text that isn't one.
+  return str.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str) ? str : undefined;
 }
 
 /**

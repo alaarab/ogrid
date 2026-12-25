@@ -2,7 +2,9 @@ import type { Token, TokenType } from './types';
 import { FormulaError } from './types';
 import { MAX_FORMULA_LENGTH } from './limits';
 import { columnLetterToIndex } from '../utils/cellReference';
+import { parseWholeRef } from './wholeReferences';
 
+const WHOLE_REF_PATTERN = /^(?:\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\w$.:!(])/;
 const CELL_REF_PATTERN = /^\$?[A-Za-z]{1,3}\$?\d+$/;
 
 /** True when c is a digit '0'-'9'. Undefined (out-of-range index) is false. */
@@ -42,6 +44,9 @@ const DELIMITERS: Record<string, TokenType> = {
   ')': 'RPAREN',
   ',': 'COMMA',
   ':': 'COLON',
+  ';': 'SEMICOLON',
+  '{': 'LBRACE',
+  '}': 'RBRACE',
 };
 
 /**
@@ -73,6 +78,16 @@ export function tokenize(input: string): Token[] {
       tokens.push({ type: 'ERROR_LITERAL', value: error[0].toUpperCase(), position: pos });
       pos += error[0].length;
       continue;
+    }
+
+    // Whole columns and rows  -  A:C, $2:$5. Not the end of a range, such as in A1:B:C.
+    if ((ch === '$' || isDigit(ch) || isLetter(ch)) && tokens[tokens.length - 1]?.type !== 'COLON') {
+      const whole = WHOLE_REF_PATTERN.exec(input.slice(pos, pos + 20))?.[0];
+      if (whole && parseWholeRef(whole)) {
+        tokens.push({ type: 'WHOLE_REF', value: whole, position: pos });
+        pos += whole.length;
+        continue;
+      }
     }
 
     // 2. Numbers  -  \d+(\.\d+)?([eE][+-]?\d+)? including leading '.' (like .5)

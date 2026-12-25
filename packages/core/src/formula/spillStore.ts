@@ -28,7 +28,8 @@ export class SpillStore {
     const owner = this.owners.get(key);
     const range = owner && this.ranges.get(owner);
     const cell = fromCellKey(key);
-    return range && this.arrays.get(owner)?.[cell.row - range.anchorRow]?.[cell.col - range.anchorCol];
+    // A blank cell in an array shows as 0, as in Excel.
+    return range && (this.arrays.get(owner)?.[cell.row - range.anchorRow]?.[cell.col - range.anchorCol] ?? 0);
   }
 
   children(key: CellKey): CellKey[] {

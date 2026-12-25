@@ -142,7 +142,7 @@ describe('processClientSideData - Edge Cases', () => {
 
     it('should sort text column with nulls first (ascending)', () => {
       const result = processClientSideData(mixedData, columns, {}, 'name', 'asc');
-      // null < '' < 'Alpha' < 'Beta' < 'Zebra'
+      // blanks (null and '', in the order of the rows) < 'Alpha' < 'Beta' < 'Zebra'
       expect(result[0].id).toBe('2'); // null
       expect(result[1].id).toBe('5'); // empty string
       expect(result[2].name).toBe('Alpha');
@@ -152,12 +152,12 @@ describe('processClientSideData - Edge Cases', () => {
 
     it('should sort text column with nulls last (descending)', () => {
       const result = processClientSideData(mixedData, columns, {}, 'name', 'desc');
-      // 'Zebra' > 'Beta' > 'Alpha' > '' > null
+      // 'Zebra' > 'Beta' > 'Alpha' > blanks (null and '', in the order of the rows)
       expect(result[0].name).toBe('Zebra');
       expect(result[1].name).toBe('Beta');
       expect(result[2].name).toBe('Alpha');
-      expect(result[3].id).toBe('5'); // empty string
-      expect(result[4].id).toBe('2'); // null
+      expect(result[3].id).toBe('2'); // null
+      expect(result[4].id).toBe('5'); // empty string
     });
 
     it('should sort numeric column with negative, zero, and null values (ascending)', () => {

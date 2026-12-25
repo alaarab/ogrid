@@ -2,6 +2,7 @@
  * FormulaEngine  -  orchestrates parser, evaluator, dependency graph, and formula storage.
  */
 
+import { isWhole, SHEET_COLS, SHEET_ROWS } from './wholeReferences';
 import type {
   IFormulaEngineConfig,
   IRecalcResult,
@@ -44,6 +45,8 @@ const VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set(['INDIRECT', 'OFFSET', '
 const MAX_AUDIT_RANGE_CELLS = 10_000;
 
 interface EngineContext extends IFormulaContext {
+  /** Cells found to depend on themselves through INDIRECT or OFFSET. */
+  circular: ReadonlySet<CellKey>;
   getFreshCellValue(address: ICellAddress): unknown;
   getFreshRangeValues(range: ICellRange): unknown[][];
   getFreshArrayRangeValues(range: ICellRange): unknown[][];
@@ -51,10 +54,13 @@ interface EngineContext extends IFormulaContext {
 
 const REF_ERROR_NODE: ASTNode = { kind: 'error', error: new FormulaError('#REF!', 'Reference out of range') };
 
+/** These answer about where cells are and not about what is in them. */
+const POSITION_FUNCTIONS = new Set(['ROW', 'ROWS', 'COLUMN', 'COLUMNS']);
+
 function shiftAddress(a: ICellAddress, dCol: number, dRow: number): ICellAddress | null {
   const col = a.absCol ? a.col : a.col + dCol;
   const row = a.absRow ? a.row : a.row + dRow;
-  if (col < 0 || row < 0) return null;
+  if (col < 0 || row < 0 || col >= SHEET_COLS || row >= SHEET_ROWS) return null;
   return col === a.col && row === a.row ? a : { ...a, col, row };
 }
 
@@ -125,7 +131,16 @@ function extractDependencies(node: ASTNode): FormulaDependencies {
       case 'functionCall':
         if (VOLATILE_FUNCTIONS.has(n.name)) volatile = true;
         if (DYNAMIC_REFERENCE_FUNCTIONS.has(n.name)) dynamicReferences = true;
-        for (const arg of n.args) stack.push(arg);
+        // =ROW(A1) in A1 counts rows, and doesn't read the cell it is in.
+        for (const arg of n.args) if (!POSITION_FUNCTIONS.has(n.name) || (arg.kind !== 'cellRef' && arg.kind !== 'range')) stack.push(arg);
+        if (n.name === 'SUMIF' || n.name === 'AVERAGEIF') {
+          // The third argument is as large as the first, whatever it says.
+          const [range, , target] = n.args;
+          const at = target?.kind === 'range' ? target.start : target?.kind === 'cellRef' ? target.address : undefined;
+          if (at && range?.kind === 'range') {
+            stack.push({ ...range, start: at, end: { ...at, row: at.row + Math.abs(range.end.row - range.start.row), col: at.col + Math.abs(range.end.col - range.start.col) } });
+          }
+        }
         break;
       case 'binaryOp':
         stack.push(n.left, n.right);
@@ -140,6 +155,9 @@ function extractDependencies(node: ASTNode): FormulaDependencies {
   return { cells, ranges, volatile, dynamicReferences };
 }
 
+/** Cells of ranges kept while formulas are calculated. */
+const MAX_SHARED_CELLS = 5_000_000;
+
 export class FormulaEngine {
   private readonly spills = new SpillStore();
   private readonly pendingSpillUpdates: IRecalcResult['updatedCells'] = [];
@@ -152,6 +170,8 @@ export class FormulaEngine {
   private readonly maxRangeCells: number;
   private readonly namedRanges = new Map<string, string>();
   private readonly sheetAccessors = new Map<string, IGridDataAccessor>();
+  /** Sheet names in lower case, with how the engine calls each: `data!A1` is on the sheet "Data". */
+  private readonly sheetIds = new Map<string, string>();
   /** Formula cells using INDIRECT/OFFSET; recalculated on every change. */
   private readonly dynamicReferenceCells = new Set<CellKey>();
   private readonly volatileCells = new Set<CellKey>();
@@ -269,7 +289,7 @@ export class FormulaEngine {
     sheet?: string
   ): IRecalcResult {
     this.lastAccessor = accessor;
-    const key = toCellKey(col, row, sheet);
+    const key = toCellKey(col, row, sheet && this.sheetId(sheet));
     const plan = this.depGraph.getRecalcPlanBatch([key, ...this.pendingSpillChanges], new Set([...this.volatileCells, ...this.spills.affected([key]), ...this.spills.affected(this.pendingSpillChanges, true)]));
     if (plan.order.length === 0) return { updatedCells: [] };
 
@@ -287,7 +307,7 @@ export class FormulaEngine {
     accessor: IGridDataAccessor
   ): IRecalcResult {
     this.lastAccessor = accessor;
-    const keys = cells.map(c => toCellKey(c.col, c.row, c.sheet));
+    const keys = cells.map(c => toCellKey(c.col, c.row, c.sheet && this.sheetId(c.sheet)));
     const plan = this.depGraph.getRecalcPlanBatch(keys, new Set([...this.volatileCells, ...this.spills.affected(keys)]));
     if (plan.order.length === 0) return { updatedCells: [] };
 
@@ -380,7 +400,8 @@ export class FormulaEngine {
       ...change, ast: typeof change.value === 'string' && change.value.startsWith('=') ? this.parseFormula(change.value) : undefined,
     }] as const));
     const aliased = options?.sheet ? undefined : proposed?.alias ? proposed : options?.changes?.find(change => change.alias);
-    const sheet = options?.sheet ?? (aliased?.alias && { name: aliased.alias.sheet, rowOffset: aliased.alias.row - aliased.row });
+    const own = options?.sheet ?? (aliased?.alias && { name: aliased.alias.sheet, rowOffset: aliased.alias.row - aliased.row });
+    const sheet = own && { ...own, name: this.sheetId(own.name) };
     const rowOffset = sheet?.rowOffset ?? 0;
     const localAddress = (addr: ICellAddress): ICellAddress => sheet && addr.sheet === sheet.name && addr.row >= rowOffset
       ? { ...addr, sheet: undefined, row: addr.row - rowOffset } : addr;
@@ -441,8 +462,8 @@ export class FormulaEngine {
       if (!source) return [[new FormulaError('#REF!')]];
       const minRow = Math.min(range.start.row, range.end.row), minCol = Math.min(range.start.col, range.end.col);
       let maxRow = Math.max(range.start.row, range.end.row), maxCol = Math.max(range.start.col, range.end.col);
-      if (!preserveShape) {
-        const extent = this.spillExtent();
+      if (!preserveShape || isWhole(range)) {
+        const extent = preserveShape ? this.usedExtent(accessor) : this.spillExtent();
         for (const spill of localSpills.ranges.values()) { extent.row = Math.max(extent.row, spill.endRow); extent.col = Math.max(extent.col, spill.endCol); }
         maxRow = Math.min(maxRow, Math.max(source.getRowCount() - 1, extent.row));
         maxCol = Math.min(maxCol, Math.max(source.getColumnCount() - 1, extent.col));
@@ -599,14 +620,14 @@ export class FormulaEngine {
    * Register a data accessor for a named sheet (for cross-sheet references).
    */
   registerSheet(name: string, accessor: IGridDataAccessor): void {
-    this.sheetAccessors.set(name, accessor);
+    this.sheetAccessors.set(this.sheetId(name), accessor);
   }
 
   /**
    * Unregister a sheet accessor.
    */
   unregisterSheet(name: string): void {
-    this.sheetAccessors.delete(name);
+    this.sheetAccessors.delete(this.sheetId(name));
   }
 
   /**
@@ -617,9 +638,10 @@ export class FormulaEngine {
    */
   onSheetChanged(name: string, accessor: IGridDataAccessor): IRecalcResult {
     this.lastAccessor = accessor;
+    const sheet = this.sheetId(name);
     const readers: CellKey[] = [];
     for (const key of this.parsedFormulas.keys()) {
-      if (this.volatileCells.has(key) || this.readsSheet(key, name)) readers.push(key);
+      if (this.volatileCells.has(key) || this.readsSheet(key, sheet)) readers.push(key);
     }
     if (readers.length === 0) return { updatedCells: [] };
     const plan = this.depGraph.getRecalcPlanBatch([], readers);
@@ -675,7 +697,7 @@ export class FormulaEngine {
         col: parsed.col,
         row: parsed.row,
         formula: this.formulas.get(current),
-        value: this.values.has(current) ? this.values.get(current) : undefined,
+        value: this.auditedValue(current),
       });
       enqueuePrecedents(current);
     }
@@ -712,7 +734,7 @@ export class FormulaEngine {
         col: parsed.col,
         row: parsed.row,
         formula: this.formulas.get(current),
-        value: this.values.has(current) ? this.values.get(current) : undefined,
+        value: this.auditedValue(current),
       });
 
       const deps = this.depGraph.getDependents(current);
@@ -737,7 +759,7 @@ export class FormulaEngine {
       col,
       row,
       formula: this.formulas.get(key),
-      value: this.values.has(key) ? this.values.get(key) : undefined,
+      value: this.auditedValue(key),
     };
 
     return {
@@ -749,16 +771,32 @@ export class FormulaEngine {
 
   // --- Private methods ---
 
+  private auditedValue(key: CellKey): unknown {
+    if (this.spills.owners.has(key)) return this.spills.getValue(key);
+    if (this.values.has(key)) return this.values.get(key);
+    const { col, row, sheet } = fromCellKey(key);
+    return (sheet ? this.sheetAccessors.get(sheet) : this.lastAccessor)?.getCellValue(col, row);
+  }
+
   private createContext(accessor: IGridDataAccessor, cyclic: ReadonlySet<CellKey> = EMPTY_CYCLIC): IFormulaContext {
     // Capture a single Date for all NOW()/TODAY() calls in this recalc cycle
     const contextNow = new Date();
     const evaluated = new Set<CellKey>();
     const active = new Set<CellKey>();
+    const circular = new Set<CellKey>();
+    const read = new Set<string>();
+    const shared = new Map<string, unknown[][]>();
+    let keptCells = 0;
     const readCell = (addr: ICellAddress, fresh = false): unknown => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const ast = this.parsedFormulas.get(key);
         if (ast && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !evaluated.has(key)) {
-          if (active.has(key)) return new FormulaError('#CIRC!', 'Dynamic circular reference');
+          if (active.has(key)) {
+            // Everything since is part of the cycle, also a cell that would make a value of the error.
+            let isInCycle = false;
+            for (const each of active) { isInCycle ||= each === key; if (isInCycle) circular.add(each); }
+            return new FormulaError('#CIRC!', 'Dynamic circular reference');
+          }
           active.add(key);
           const value = this.safeEvaluate(ast, { ...context, getCellValue: context.getFreshCellValue, getRangeValues: context.getFreshRangeValues, getArrayRangeValues: context.getFreshArrayRangeValues }, key);
           active.delete(key);
@@ -790,6 +828,10 @@ export class FormulaEngine {
         let maxRow = Math.max(range.start.row, range.end.row);
         let maxCol = Math.max(range.start.col, range.end.col);
         // Only materialise data/formula cells; logical dimensions stay in the AST.
+        if (preserveShape && isWhole(range)) {
+          const extent = this.usedExtent(accessor);
+          maxRow = Math.min(maxRow, extent.row); maxCol = Math.min(maxCol, extent.col);
+        }
         if (!preserveShape) {
         maxRow = Math.min(maxRow, Math.max(rangeAccessor?.getRowCount() ?? 0, sheet ? 0 : this.spillExtent().row + 1) - 1);
         maxCol = Math.min(maxCol, Math.max(rangeAccessor?.getColumnCount() ?? 0, sheet ? 0 : this.spillExtent().col + 1) - 1);
@@ -800,6 +842,11 @@ export class FormulaEngine {
         const formulaRows = Array.from({ length: maxCol - minCol + 1 }, (_, offset) => sheet ? undefined : this.formulaRowsByCol.get(minCol + offset));
         // Without spills or OFFSET/INDIRECT, a computed value can be read as it is.
         const direct = !fresh && this.spills.owners.size === 0 && this.dynamicReferenceCells.size === 0;
+        // Formulas are calculated after what they read, so all that read a range find the same values in it.
+        // The ranges of a running total are read once each and aren't kept.
+        const key = direct ? `${minCol},${minRow},${maxCol},${maxRow},${sheet ?? ''}` : '';
+        const kept = direct ? shared.get(key) : undefined;
+        if (kept) return kept;
         for (let r = minRow; r <= maxRow; r++) {
           const row: unknown[] = new Array(maxCol - minCol + 1);
           for (let c = minCol; c <= maxCol; c++) {
@@ -813,9 +860,14 @@ export class FormulaEngine {
           }
           result.push(row);
         }
+        if (direct && size >= 100) {
+          if (!read.has(key)) read.add(key);
+          else if (keptCells + size <= MAX_SHARED_CELLS) { shared.set(key, result); keptCells += size; }
+        }
         return result;
     };
     const context: EngineContext = {
+      circular,
       getCellValue: addr => readCell(addr),
       getRangeValues: range => readRange(range),
       getArrayRangeValues: range => readRange(range, false, true),
@@ -894,6 +946,24 @@ export class FormulaEngine {
     return { updatedCells: [...cells.values()], spillRanges: [...this.spills.ranges.values()] };
   }
 
+  private sheetId(name: string): string {
+    const key = name.toLowerCase();
+    const known = this.sheetIds.get(key);
+    if (known !== undefined) return known;
+    this.sheetIds.set(key, name);
+    return name;
+  }
+
+  /** Last row and column any sheet uses. The whole columns of `(A:A=1)*(Data!B:B)` have to be as long as each other. */
+  private usedExtent(accessor: IGridDataAccessor): { col: number; row: number } {
+    const extent = this.spillExtent();
+    for (const each of [accessor, ...this.sheetAccessors.values()]) {
+      extent.row = Math.max(extent.row, each.getRowCount() - 1);
+      extent.col = Math.max(extent.col, each.getColumnCount() - 1);
+    }
+    return extent;
+  }
+
   private spillExtent(): { col: number; row: number } {
     let col = this.maxFormulaCol, row = this.maxFormulaRow;
     for (const range of this.spills.ranges.values()) {
@@ -906,7 +976,12 @@ export class FormulaEngine {
     const old = new Map(this.spills.children(key).map(child => [child, this.spills.getValue(child)]));
     this.spills.remove(key);
     for (const child of old.keys()) if (!this.formulas.has(child)) this.depGraph.removeDependencies(child);
-    const value = this.spills.put(key, result, accessor, child => this.formulas.has(child));
+    let value = this.spills.put(key, result, accessor, child => this.formulas.has(child));
+    const range = this.spills.ranges.get(key);
+    if (range && this.readsCells(key, range)) {
+      this.spills.remove(key);
+      value = new FormulaError('#CIRC!', 'A spilled range covers cells its formula reads');
+    }
     this.values.set(key, value);
     const cell = fromCellKey(key);
     if (!cell.sheet) {
@@ -929,7 +1004,7 @@ export class FormulaEngine {
     // Strip leading '=' if present
     const expression = formula.startsWith('=') ? formula.slice(1) : formula;
     try {
-      return parse(tokenize(expression), this.namedRanges);
+      return parse(tokenize(expression), this.namedRanges, (name) => this.sheetId(name));
     } catch (err) {
       const error = err instanceof FormulaError
         ? err
@@ -950,6 +1025,7 @@ export class FormulaEngine {
         context = { ...context, getCellValue: freshContext.getFreshCellValue, getRangeValues: freshContext.getFreshRangeValues, getArrayRangeValues: freshContext.getFreshArrayRangeValues };
       }
       const result = this.evaluator.evaluate(ast, address ? { ...context, currentCell: { ...address, absCol: false, absRow: false } } : context);
+      if (key && (context as Partial<EngineContext>).circular?.has(key)) return new FormulaError('#CIRC!', 'Dynamic circular reference');
       if (Array.isArray(result)) {
         const cells = result.reduce((sum, row) => sum + (Array.isArray(row) ? row.length : this.maxRangeCells + 1), 0);
         if (cells > this.maxRangeCells) return new FormulaError('#VALUE!', 'Array too large');
@@ -997,6 +1073,15 @@ export class FormulaEngine {
       rows.delete(row);
       if (rows.size === 0) this.formulaRowsByCol.delete(col);
     }
+  }
+
+  /** Whether the formula at `key` references one of these cells of the grid. */
+  private readsCells(key: CellKey, { anchorCol, anchorRow, endCol, endRow }: ISpillRange): boolean {
+    for (const dep of this.depGraph.getDependencies(key)) {
+      const { col, row, sheet } = fromCellKey(dep);
+      if (!sheet && col >= anchorCol && col <= endCol && row >= anchorRow && row <= endRow) return true;
+    }
+    return this.depGraph.getRangeDependencies(key).some((range) => !range.sheet && range.minCol <= endCol && range.maxCol >= anchorCol && range.minRow <= endRow && range.maxRow >= anchorRow);
   }
 
   /** Whether the formula at `key` references a cell or range on sheet `name`. */

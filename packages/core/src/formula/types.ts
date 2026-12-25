@@ -62,6 +62,11 @@ export type TokenType =
   | 'RPAREN'
   | 'COMMA'
   | 'COLON'
+  | 'SEMICOLON'
+  | 'LBRACE'
+  | 'RBRACE'
+  /** Whole columns or rows: `A:C`, `$2:$5`. */
+  | 'WHOLE_REF'
   | 'PLUS'
   | 'MINUS'
   | 'MULTIPLY'
@@ -205,6 +210,8 @@ export interface IFormulaContext {
   getSpillRange?(address: ICellAddress): ICellRange | FormulaError;
   /** Parse reference text (`A1`, `Sheet2!A1:B9`, a named range), or undefined when it isn't a reference. */
   parseReference?(text: string): ASTNode | undefined;
+  /** The reference a function answers with, or the node itself. Supplied by the evaluator. */
+  resolve?(node: ASTNode, context: IFormulaContext): ASTNode;
   /** Address of the formula being evaluated, when supplied by the engine. */
   currentCell?: ICellAddress;
   /** Optional shared work budget for built-in functions. */
@@ -223,6 +230,8 @@ export interface IFormulaFunction {
   maxArgs: number;
   /** Functions receive raw AST nodes so they can handle ranges specially. */
   evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown;
+  /** For a function that answers with cells (OFFSET, INDEX): a `cellRef` or `range` node, or a node that gives the value. */
+  reference?(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): ASTNode;
   /** One-line description shown by formula autocomplete (custom functions). */
   description?: string;
   /**

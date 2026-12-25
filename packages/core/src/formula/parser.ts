@@ -11,14 +11,15 @@
  *   unary           to  ('-' | '+') unary | postfix
  *   postfix         to  primary '%'?
  *   primary         to  NUMBER | STRING | BOOLEAN | cellRefOrRange | functionCall
- *                   | '(' expression ')'
+ *                   | '(' expression ')' | WHOLE_REF | '{' constants '}'
  *   cellRefOrRange  to  CELL_REF (':' CELL_REF)?
  *   functionCall    to  FUNCTION '(' (expression (',' expression)*)? ')'
  */
 
+import { parseWholeRef, wholeRange } from './wholeReferences';
 import type { Token, ASTNode, BinaryOp, FormulaErrorType } from './types';
 import { FormulaError } from './types';
-import { MAX_FORMULA_DEPTH } from './limits';
+import { MAX_FORMULA_DEPTH, MAX_FORMULA_TERMS } from './limits';
 import { parseCellRef } from './cellAddressUtils';
 import { tokenize } from './tokenizer';
 
@@ -27,9 +28,10 @@ import { tokenize } from './tokenizer';
  * Never throws  -  returns an ErrorNode on parse errors.
  *
  * @param tokens - The token array from the tokenizer.
+ * @param sheetId - What to call a sheet in the tree. Names that differ only in case are the same sheet.
  * @param namedRanges - Optional map of named ranges (name  to  ref string like "A1:B10").
  */
-export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNode {
+export function parse(tokens: Token[], namedRanges?: Map<string, string>, sheetId: (name: string) => string = (name) => name): ASTNode {
   let pos = 0;
   let depth = 0;
   /** Names bound by enclosing LET calls; they shadow named ranges. */
@@ -171,11 +173,12 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
 
     if (peek()?.type === 'HASH') {
       advance();
+      if (node.kind === 'error') return node;
       if (node.kind !== 'cellRef') return errorNode('Spill operator requires a cell reference');
       node = { kind: 'spillRef', address: node.address };
     }
 
-    if (peek()?.type === 'PERCENT') {
+    while (peek()?.type === 'PERCENT') {
       advance();
       node = { kind: 'binaryOp', op: '%', left: node, right: { kind: 'number', value: 100 } };
     }
@@ -192,6 +195,11 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
 
     if (t.type === 'ERROR_LITERAL') {
       advance();
+      // A range that has lost an end, or a spilled range that has lost its first cell.
+      if (t.value === '#REF!') {
+        if (peek()?.type === 'COLON' && ['CELL_REF', 'ERROR_LITERAL'].includes(tokens[pos + 1]?.type ?? '')) { advance(); advance(); }
+        if (peek()?.type === 'HASH') advance();
+      }
       return { kind: 'error', error: new FormulaError(t.value as FormulaErrorType) };
     }
 
@@ -219,6 +227,11 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
       return cellRefOrRange(t);
     }
 
+    if (t.type === 'WHOLE_REF') {
+      advance();
+      return wholeRef(t.value);
+    }
+
     // Function call
     if (t.type === 'FUNCTION') {
       return functionCall(t);
@@ -239,6 +252,8 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
       return sheetRef(t);
     }
 
+    if (t.type === 'LBRACE') return arrayConstant();
+
     // Parenthesized expression
     if (t.type === 'LPAREN') {
       advance();
@@ -254,6 +269,31 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
     return errorNode(`Unexpected token: ${t.value}`);
   }
 
+  /** `{1,2;"a",TRUE}`: values only, rows apart by `;` and all as long. */
+  function arrayConstant(): ASTNode {
+    const rows: unknown[][] = [[]];
+    do {
+      if (advance()?.type === 'SEMICOLON') rows.push([]);
+      const sign = peek()?.type === 'MINUS' ? -1 : peek()?.type === 'PLUS' ? 1 : 0;
+      if (sign) advance();
+      const item = advance();
+      const value = item?.type === 'NUMBER' ? Number(item.value) * (sign || 1)
+        : item?.type === 'STRING' ? item.value
+          : item?.type === 'BOOLEAN' ? item.value === 'TRUE'
+            : item?.type === 'ERROR_LITERAL' ? new FormulaError(item.value as FormulaErrorType) : undefined;
+      if (value === undefined || (sign && item?.type !== 'NUMBER')) return errorNode('Expected a value in an array constant');
+      rows[rows.length - 1]?.push(value);
+    } while (peek()?.type === 'COMMA' || peek()?.type === 'SEMICOLON');
+    if (!expect('RBRACE') || rows.some((row) => row.length !== rows[0]?.length)) return errorNode('Invalid array constant');
+    return { kind: 'value', value: rows };
+  }
+
+  function wholeRef(text: string, sheet?: string): ASTNode {
+    const whole = parseWholeRef(text);
+    if (!whole) return errorNode(`Invalid reference: ${text}`);
+    return { kind: 'range', ...wholeRange(whole, sheet), raw: sheet === undefined ? text : `${sheet}!${text}` };
+  }
+
   function cellRefOrRange(refToken: Token): ASTNode {
     advance(); // consume the CELL_REF token
     const address = parseCellRef(refToken.value);
@@ -265,6 +305,7 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
     // Check if followed by COLON for a range
     if (peek()?.type === 'COLON') {
       advance(); // consume ':'
+      if (peek()?.value === '#REF!') return primary();
       const endToken = expect('CELL_REF');
 
       if (!endToken) {
@@ -362,7 +403,7 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
 
     // Use the ordinary reference parser so workbook names retain sheet qualifiers.
     try {
-      const node = parse(tokenize(ref));
+      const node = parse(tokenize(ref), undefined, sheetId);
       if (node.kind === 'range' || node.kind === 'cellRef') return node;
     } catch { /* Invalid workbook references become #REF!, as below. */ }
 
@@ -371,7 +412,14 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
 
   function sheetRef(sheetToken: Token): ASTNode {
     advance(); // consume SHEET_REF
-    const sheetName = sheetToken.value;
+    const sheetName = sheetId(sheetToken.value);
+    const whole = peek();
+    if (whole?.type === 'WHOLE_REF') {
+      advance();
+      return wholeRef(whole.value, sheetName);
+    }
+
+    if (whole?.type === 'ERROR_LITERAL') return primary();
 
     // Expect a CELL_REF next
     const cellToken = expect('CELL_REF');
@@ -390,6 +438,7 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
     // Check if followed by COLON for a range
     if (peek()?.type === 'COLON') {
       advance(); // consume ':'
+      if (peek()?.value === '#REF!') return primary();
       const endToken = expect('CELL_REF');
       if (!endToken) {
         return errorNode('Expected cell reference after ":"');
@@ -427,15 +476,14 @@ export function parse(tokens: Token[], namedRanges?: Map<string, string>): ASTNo
     return errorNode(`Unexpected token after expression: ${trailing.value}`);
   }
 
-  const stack: Array<{ node: ASTNode; depth: number }> = [{ node: result, depth: 1 }];
-  while (stack.length) {
-    const entry = stack.pop();
-    if (!entry) break;
-    if (entry.depth > MAX_FORMULA_DEPTH) return errorNode('Formula too deep');
-    const { node, depth } = entry;
-    if (node.kind === 'binaryOp') stack.push({ node: node.left, depth: depth + 1 }, { node: node.right, depth: depth + 1 });
-    else if (node.kind === 'unaryOp') stack.push({ node: node.operand, depth: depth + 1 });
-    else if (node.kind === 'functionCall') for (const arg of node.args) stack.push({ node: arg, depth: depth + 1 });
+  // A long sum is deep only on its left, which is read in a loop.
+  const stack = [{ node: result, depth: 1, terms: 1 }];
+  for (let entry = stack.pop(); entry; entry = stack.pop()) {
+    const { node, depth, terms } = entry;
+    if (depth > MAX_FORMULA_DEPTH || terms > MAX_FORMULA_TERMS) return errorNode('Formula too deep');
+    if (node.kind === 'binaryOp') stack.push({ node: node.left, depth, terms: terms + 1 }, { node: node.right, depth: depth + 1, terms: 1 });
+    else if (node.kind === 'unaryOp') stack.push({ node: node.operand, depth: depth + 1, terms: 1 });
+    else if (node.kind === 'functionCall') for (const arg of node.args) stack.push({ node: arg, depth: depth + 1, terms: 1 });
   }
   return result;
 }

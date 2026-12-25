@@ -149,8 +149,9 @@ describe('LOOKUP', () => {
     expect(evalFormula('=LOOKUP(2.5,A1:C2)', wide)).toBe('y');
   });
 
-  it('rejects a non-reference lookup_vector', () => {
-    expect(errorType(evalFormula('=LOOKUP(1,5)', data))).toBe('#VALUE!');
+  it('takes a single value for a vector of one', () => {
+    expect(errorType(evalFormula('=LOOKUP(1,5)', data))).toBe('#N/A');
+    expect(evalFormula('=LOOKUP(6,5)', data)).toBe(5);
   });
 });
 

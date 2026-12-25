@@ -59,11 +59,19 @@ export {
   formatAddress,
   toCellKey,
   fromCellKey,
+  quoteSheetName,
+} from './cellAddressUtils';
+
+// References inside formulas
+export {
+  findReferences,
+  replaceReferences,
   adjustFormulaReferences,
   shiftFormulaReferences,
   shiftFormulaCells,
-} from './cellAddressUtils';
-export type { StructureAxis } from './cellAddressUtils';
+  moveFormulaReferences,
+} from './referenceRewriter';
+export type { StructureAxis, IFormulaReference, ILocatedReference, IReferenceOptions } from './referenceRewriter';
 
 // Tokenizer
 export { tokenize } from './tokenizer';

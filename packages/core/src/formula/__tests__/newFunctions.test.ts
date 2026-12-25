@@ -469,7 +469,7 @@ describe('Logical functions (new)', () => {
     it('does NOT catch #VALUE! error', () => {
       // IFERROR would catch this, IFNA should not
       const ctx = createMockContext({});
-      const badLookup: ASTNode = fn('VLOOKUP', num(1), num(2), num(1)); // arg 1 is not a range  to  #VALUE!
+      const badLookup: ASTNode = fn('VLOOKUP', num(1), num(2), num(0)); // there is no column 0  to  #VALUE!
       const result = evaluator.evaluate(fn('IFNA', badLookup, str('caught')), ctx);
       expect(result).toBeInstanceOf(FormulaError);
     });

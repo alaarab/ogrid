@@ -1,12 +1,5 @@
-import {
-  columnLetterToIndex,
-  parseCellRef,
-  parseRange,
-  formatAddress,
-  toCellKey,
-  fromCellKey,
-  adjustFormulaReferences,
-} from '../cellAddressUtils';
+import { columnLetterToIndex, parseCellRef, parseRange, formatAddress, toCellKey, fromCellKey } from '../cellAddressUtils';
+import { adjustFormulaReferences } from '../referenceRewriter';
 
 describe('cellAddressUtils', () => {
   // ---------------------------------------------------------------------------
@@ -244,7 +237,7 @@ describe('cellAddressUtils', () => {
     });
 
     it('rejects an unsupported translation when the caller requires strict expansion', () => {
-      expect(() => adjustFormulaReferences('=SUM(Table1[Amount])+A1', 0, 1, true)).toThrow();
+      expect(() => adjustFormulaReferences('=SUM(Table1[Amount])+A1', 0, 1, { strict: true })).toThrow();
     });
 
     // The previous implementation regex-replaced the raw string, so anything

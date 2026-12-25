@@ -6,7 +6,8 @@ import { parse } from '../parser';
 import { FormulaEngine } from '../formulaEngine';
 import { FormulaError } from '../types';
 import type { IGridDataAccessor, } from '../types';
-import { toCellKey, fromCellKey, formatAddress, adjustFormulaReferences } from '../cellAddressUtils';
+import { toCellKey, fromCellKey, formatAddress } from '../cellAddressUtils';
+import { adjustFormulaReferences } from '../referenceRewriter';
 
 // Helper: create a simple accessor from a 2D array
 function createAccessor(data: unknown[][]): IGridDataAccessor {

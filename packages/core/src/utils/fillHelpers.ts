@@ -8,7 +8,7 @@ import { getCellValue, isColumnEditable } from './cellValue';
 import { parseValue } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
 import { rangesEqual } from './selectionHelpers';
-import { adjustFormulaReferences } from '../formula/cellAddressUtils';
+import { adjustFormulaReferences, type IReferenceOptions } from '../formula/referenceRewriter';
 import { detectFillSeries } from './fillSeries';
 import type { IFillSeries } from './fillSeries';
 
@@ -105,6 +105,8 @@ export interface IFillFormulaOptions<T> {
    * distance once rows are sorted or filtered. Defaults to the display row.
    */
   formulaRow?: (rowIndex: number) => number;
+  /** Defined names, in capitals, so that one such as `TAX2024` isn't taken for a cell. */
+  names?: IReferenceOptions['names'];
 }
 
 /**
@@ -197,7 +199,7 @@ export function applyFillValues<T>(
             const toSheetRow = formulaOptions.formulaRow;
             const rowDelta = toSheetRow ? toSheetRow(row) - toSheetRow(srcRow) : row - srcRow;
             const colDelta = targetFlatColIdx - srcFlatColIndex;
-            const adjusted = adjustFormulaReferences(srcFormula, colDelta, rowDelta);
+            const adjusted = adjustFormulaReferences(srcFormula, colDelta, rowDelta, { names: formulaOptions.names });
             if (targetFlatColIdx >= 0) {
               formulaOptions.setFormula(targetFlatColIdx, row, adjusted);
               // Skip normal value fill  -  formula evaluation will provide the value
@@ -212,7 +214,8 @@ export function applyFillValues<T>(
       if (line && src) {
         const k = series?.vertical ? row - src.startRow : col - src.startCol;
         const oldValue = getCellValue(item, colDef);
-        const result = parseValue(line.valueAt(k), oldValue, item, colDef);
+        const next = line.valueAt(k);
+        const result = parseValue(next, oldValue, item, colDef, next);
         if (!result.valid) continue;
         events.push({ item, columnId: colDef.columnId, oldValue, newValue: result.value, rowIndex: row });
         continue;
@@ -221,7 +224,7 @@ export function applyFillValues<T>(
       // Normal value fill path
       const startValue = getCellValue(startItem, startColDef);
       const oldValue = getCellValue(item, colDef);
-      const result = parseValue(startValue, oldValue, item, colDef);
+      const result = parseValue(startValue, oldValue, item, colDef, startValue ?? null);
       if (!result.valid) continue;
       events.push({
         item,

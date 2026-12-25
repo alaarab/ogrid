@@ -29,6 +29,15 @@ export function isCellWrapped<T>(col: IColumnDef<T>, item: T): boolean {
   return col.wrapText === true || (typeof col.wrapText === 'function' && col.wrapText(item));
 }
 
+const ISO_DATE_TEXT = /^\d{4}-\d{2}-\d{2}(?:T.*)?$/;
+
+/** A date column's value for formulas: a Date, whether the rows have ISO text, timestamps or dates. */
+function dateForFormulas(value: unknown): unknown {
+  if (typeof value !== 'number' && !(typeof value === 'string' && ISO_DATE_TEXT.test(value))) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date;
+}
+
 /**
  * Create an IGridDataAccessor from items and flat columns.
  * Shared factory used by the formula engine integration.
@@ -44,7 +53,8 @@ export function createGridDataAccessor<T>(
       const item = items[row];
       const colDef = flatColumns[col];
       if (item === undefined || colDef === undefined) return null;
-      return getCellValue(item, colDef);
+      const value = getCellValue(item, colDef);
+      return colDef.type === 'date' ? dateForFormulas(value) : value;
     },
     getRowCount: () => items.length,
     getColumnCount: () => flatColumns.length,

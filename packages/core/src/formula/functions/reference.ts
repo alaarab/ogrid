@@ -1,431 +1,116 @@
-import { resolveReference } from '../references';
-import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
-import { asArray, checkArraySize } from '../arrays';
-import { FormulaError } from '../types';
-import { evalArg, toNumber } from '../evaluator';
+import { areaNode, define, defineReference, orThrow, type Args } from '../arguments';
+import { checkArraySize } from '../arrays';
+import { parseCellRef, parseRange, quoteSheetName } from '../cellAddressUtils';
+import { toNumber } from '../evaluator';
 import { MAX_MATRIX_SIZE } from '../limits';
-import { parseCellRef, parseRange } from '../cellAddressUtils';
+import { resolveReference } from '../references';
+import { FormulaError, type ASTNode, type ICellAddress, type IFormulaFunction } from '../types';
+import { isWhole, SHEET_COLS, SHEET_ROWS } from '../wholeReferences';
 import { indexToColumnLetter } from '../../utils/cellReference';
 
 export function registerReferenceFunctions(registry: Map<string, IFormulaFunction>): void {
-  // ---------------------------------------------------------------------------
-  // INDIRECT(ref_text, [a1=true])
-  // ---------------------------------------------------------------------------
-  registry.set('INDIRECT', {
-    minArgs: 1,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const refArg = resolveReference(args[0], context);
-      if (refArg === undefined) {
-        return new FormulaError('#REF!', 'INDIRECT: missing reference');
-      }
-      const rawRef = evaluator.evaluate(refArg, context);
-      if (rawRef instanceof FormulaError) return rawRef;
-      const refText = String(rawRef ?? '');
+  // INDIRECT(text, [a1=true])
+  registry.set('INDIRECT', defineReference(1, 2, (args) => {
+    const text = args.text(0).trim();
+    const node = args.flag(1, true) ? args.context.parseReference?.(text) ?? parsePlain(text) : parseR1C1(text, args.context.currentCell);
+    if (!node) throw new FormulaError('#REF!', `INDIRECT: invalid reference "${text}"`);
+    return resolveReference(node, args.context);
+  }));
 
-      // a1 style is the default (true); R1C1 not supported here
-      // (arg 1 is ignored  -  we always parse A1 style)
+  // OFFSET(reference, rows, cols, [height], [width]). A negative size goes up or left.
+  registry.set('OFFSET', defineReference(3, 5, (args) => {
+    const area = args.range(0);
+    const height = args.whole(3, area.rows), width = args.whole(4, area.cols);
+    if (height === 0 || width === 0) throw new FormulaError('#REF!', 'OFFSET without rows or columns');
+    const row = area.start.row + args.whole(1) + Math.min(height + 1, 0), col = area.start.col + args.whole(2) + Math.min(width + 1, 0);
+    const start = { ...area.start, row, col };
+    const end = { ...start, row: row + Math.abs(height) - 1, col: col + Math.abs(width) - 1 };
+    if (row < 0 || col < 0 || end.row >= SHEET_ROWS || end.col >= SHEET_COLS) throw new FormulaError('#REF!', 'OFFSET out of bounds');
+    return areaNode({ start, end });
+  }));
 
-      // Try as a range first
-      const range = parseRange(refText);
-      if (range) {
-        // Return the top-left cell value for single-cell range, or the range data
-        const start = range.start;
-        const end = range.end;
-        if (start.row === end.row && start.col === end.col) {
-          return context.getCellValue(start);
-        }
-        return context.getRangeValues(range);
-      }
+  // ADDRESS(row, column, [abs=1], [a1=true], [sheet]). abs is 1 for $A$1, 2 for A$1, 3 for $A1, 4 for A1.
+  registry.set('ADDRESS', define(2, 5, (args) => {
+    const row = args.whole(0), col = args.whole(1), abs = args.whole(2, 1);
+    if (row < 1 || col < 1 || row > SHEET_ROWS || col > SHEET_COLS || abs < 1 || abs > 4) return new FormulaError('#VALUE!', 'ADDRESS: no such cell');
+    const isRowAbsolute = abs < 3, isColAbsolute = abs % 2 === 1;
+    const address = args.flag(3, true)
+      ? `${isColAbsolute ? '$' : ''}${indexToColumnLetter(col - 1)}${isRowAbsolute ? '$' : ''}${row}`
+      : `R${isRowAbsolute ? row : `[${row}]`}C${isColAbsolute ? col : `[${col}]`}`;
+    if (!args.given(4)) return address;
+    const sheet = args.text(4);
+    return `${sheet && quoteSheetName(sheet)}!${address}`;
+  }));
 
-      // Try as a cell reference
-      const addr = parseCellRef(refText);
-      if (addr) return context.getCellValue(addr);
-      // Another sheet's cells, or a named range
-      const node = context.parseReference?.(refText);
-      return node ? evaluator.evaluate(node, context) : new FormulaError('#REF!', `INDIRECT: invalid reference "${refText}"`);
-    },
+  registry.set('ROW', define(0, 1, (args) => numbersOf(args, 'row')));
+  registry.set('COLUMN', define(0, 1, (args) => numbersOf(args, 'col')));
+  registry.set('ROWS', define(1, 1, (args) => (args.area(0) ?? args.table(0)).rows));
+  registry.set('COLUMNS', define(1, 1, (args) => (args.area(0) ?? args.table(0)).cols));
+
+  registry.set('MMULT', define(2, 2, (args) => {
+    const a = args.matrix(0), b = args.matrix(1);
+    const width = a[0]?.length ?? 0, cols = b[0]?.length ?? 0;
+    if (!width || width !== b.length) return new FormulaError('#VALUE!', 'MMULT dimensions do not match');
+    checkArraySize(a.length, cols, args.context);
+    args.context.consumeWork?.(a.length * cols * width);
+    const left = a.map(numberRow), right = b.map(numberRow);
+    return left.map((row) => Array.from({ length: cols }, (_, c) => {
+      const total = row.reduce((sum, n, k) => sum + n * (right[k]?.[c] ?? 0), 0);
+      return Number.isFinite(total) ? total : new FormulaError('#NUM!');
+    }));
+  }));
+
+  registry.set('MDETERM', define(1, 1, (args) => determinant(squareMatrix(args))));
+  registry.set('MINVERSE', define(1, 1, (args) => {
+    const matrix = squareMatrix(args);
+    return matrixInverse(matrix, matrix.length);
+  }));
+}
+
+/** Without an engine there are no sheets or names. */
+function parsePlain(text: string): ASTNode | undefined {
+  const range = parseRange(text);
+  if (range) return areaNode(range);
+  const address = parseCellRef(text);
+  return address ? { kind: 'cellRef', address, raw: '' } : undefined;
+}
+
+/** `R2C3`, or `R[-1]C` from the cell of the formula. */
+function parseR1C1(text: string, from: ICellAddress | undefined): ASTNode | undefined {
+  const ends = text.split(':').map((part): ICellAddress | undefined => {
+    const match = /^R(\d+|\[-?\d+\])?C(\d+|\[-?\d+\])?$/i.exec(part);
+    if (!match) return undefined;
+    const at = (index: string | undefined, own = 0) => index?.startsWith('[') ? own + Number(index.slice(1, -1)) : index === undefined ? own : Number(index) - 1;
+    const row = at(match[1], from?.row), col = at(match[2], from?.col);
+    return row >= 0 && col >= 0 && row < SHEET_ROWS && col < SHEET_COLS ? { row, col, absRow: true, absCol: true } : undefined;
   });
+  const [start, end = start] = ends;
+  return start && end && ends.length < 3 && !ends.includes(undefined) ? areaNode({ start, end }) : undefined;
+}
 
-  // ---------------------------------------------------------------------------
-  // OFFSET(reference, rows, cols, [height=1], [width=1])
-  // ---------------------------------------------------------------------------
-  registry.set('OFFSET', {
-    minArgs: 3,
-    maxArgs: 5,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // reference must be a cell ref or range
-      let baseCol: number;
-      let baseRow: number;
-      // Without a height or width, the result is as large as the reference.
-      let height = 1;
-      let width = 1;
+/** ROW and COLUMN: one number, or an array of them for a larger range. */
+function numbersOf(args: Args, axis: 'row' | 'col'): unknown {
+  if (!args.count) return (args.context.currentCell?.[axis] ?? 0) + 1;
+  const { start, end, rows, cols } = args.range(0);
+  let count = axis === 'row' ? rows : cols;
+  if (count === 1) return start[axis] + 1;
+  if (isWhole({ start, end })) {
+    // As long as the other arrays made of whole columns, which end with the data.
+    const line = { start, end: axis === 'row' ? { ...end, col: start.col } : { ...end, row: start.row } };
+    const values = (args.context.getArrayRangeValues ?? args.context.getRangeValues)(line);
+    count = Math.min(count, axis === 'row' ? values.length : values[0]?.length ?? 0);
+  }
+  checkArraySize(count, 1, args.context);
+  const numbers = Array.from({ length: count }, (_, i) => start[axis] + i + 1);
+  return axis === 'row' ? numbers.map((n) => [n]) : [numbers];
+}
 
-      const refArg = resolveReference(args[0], context);
-      if (refArg !== undefined && refArg.kind === 'cellRef') {
-        baseCol = refArg.address.col;
-        baseRow = refArg.address.row;
-      } else if (refArg !== undefined && refArg.kind === 'range') {
-        baseCol = Math.min(refArg.start.col, refArg.end.col);
-        baseRow = Math.min(refArg.start.row, refArg.end.row);
-        height = Math.abs(refArg.end.row - refArg.start.row) + 1;
-        width = Math.abs(refArg.end.col - refArg.start.col) + 1;
-      } else {
-        return new FormulaError('#VALUE!', 'OFFSET: first argument must be a cell reference');
-      }
+const numberRow = (row: unknown[]) => row.map((value) => orThrow(toNumber(value)));
 
-      const rowsArg = args[1];
-      const colsArg = args[2];
-      if (rowsArg === undefined || colsArg === undefined) {
-        return new FormulaError('#VALUE!', 'OFFSET: requires reference, rows, and cols');
-      }
-
-      const rawRows = evaluator.evaluate(rowsArg, context);
-      if (rawRows instanceof FormulaError) return rawRows;
-      const rowOffset = toNumber(rawRows);
-      if (rowOffset instanceof FormulaError) return rowOffset;
-
-      const rawCols = evaluator.evaluate(colsArg, context);
-      if (rawCols instanceof FormulaError) return rawCols;
-      const colOffset = toNumber(rawCols);
-      if (colOffset instanceof FormulaError) return colOffset;
-
-      const targetRow = baseRow + Math.trunc(rowOffset);
-      const targetCol = baseCol + Math.trunc(colOffset);
-
-      if (targetRow < 0 || targetCol < 0) {
-        return new FormulaError('#REF!', 'OFFSET: reference out of bounds');
-      }
-
-      const heightArg = args[3];
-      if (heightArg !== undefined) {
-        const rawH = evaluator.evaluate(heightArg, context);
-        if (rawH instanceof FormulaError) return rawH;
-        const h = toNumber(rawH);
-        if (h instanceof FormulaError) return h;
-        height = Math.trunc(h);
-      }
-
-      const widthArg = args[4];
-      if (widthArg !== undefined) {
-        const rawW = evaluator.evaluate(widthArg, context);
-        if (rawW instanceof FormulaError) return rawW;
-        const w = toNumber(rawW);
-        if (w instanceof FormulaError) return w;
-        width = Math.trunc(w);
-      }
-
-      if (!Number.isFinite(height) || !Number.isFinite(width) || height <= 0 || width <= 0) {
-        return new FormulaError('#VALUE!', 'OFFSET: height and width must be >= 1');
-      }
-
-      const sheetName = refArg?.kind === 'cellRef' ? refArg.address.sheet : refArg?.kind === 'range' ? refArg.start.sheet : undefined;
-      if (!Number.isSafeInteger(targetRow) || !Number.isSafeInteger(targetCol) || targetRow + height > 1048576 || targetCol + width > 16384) return new FormulaError('#REF!', 'OFFSET out of bounds');
-      // Single-cell result
-      if (height === 1 && width === 1) {
-        return context.getCellValue({ col: targetCol, row: targetRow, absCol: false, absRow: false, sheet: sheetName });
-      }
-
-      const sheet = refArg?.kind === 'cellRef' ? refArg.address.sheet : refArg?.kind === 'range' ? refArg.start.sheet : undefined;
-      if (!Number.isSafeInteger(targetRow) || !Number.isSafeInteger(targetCol) || targetRow + height > 1048576 || targetCol + width > 16384) return new FormulaError('#REF!', 'OFFSET out of bounds');
-      return context.getRangeValues({
-        start: { col: targetCol, row: targetRow, absCol: false, absRow: false, sheet },
-        end: { col: targetCol + width - 1, row: targetRow + height - 1, absCol: false, absRow: false, sheet },
-      });
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // ADDRESS(row_num, col_num, [abs_num=1], [a1=true], [sheet_text])
-  // abs_num: 1=$A$1, 2=A$1, 3=$A1, 4=A1
-  // ---------------------------------------------------------------------------
-  registry.set('ADDRESS', {
-    minArgs: 2,
-    maxArgs: 5,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rowNumArg = args[0];
-      const colNumArg = args[1];
-      if (rowNumArg === undefined || colNumArg === undefined) {
-        return new FormulaError('#VALUE!', 'ADDRESS: requires row_num and col_num');
-      }
-
-      const rawRow = evaluator.evaluate(rowNumArg, context);
-      if (rawRow instanceof FormulaError) return rawRow;
-      const rowNum = toNumber(rawRow);
-      if (rowNum instanceof FormulaError) return rowNum;
-
-      const rawCol = evaluator.evaluate(colNumArg, context);
-      if (rawCol instanceof FormulaError) return rawCol;
-      const colNum = toNumber(rawCol);
-      if (colNum instanceof FormulaError) return colNum;
-
-      const row = Math.trunc(rowNum);
-      const col = Math.trunc(colNum);
-
-      if (!Number.isSafeInteger(row) || !Number.isSafeInteger(col) || row < 1 || col < 1 || row > 1048576 || col > 16384) {
-        return new FormulaError('#VALUE!', 'ADDRESS: row and column must be >= 1');
-      }
-
-      let absNum = 1;
-      const absArg = args[2];
-      if (absArg !== undefined) {
-        const rawAbs = evaluator.evaluate(absArg, context);
-        if (rawAbs instanceof FormulaError) return rawAbs;
-        const a = toNumber(rawAbs);
-        if (a instanceof FormulaError) return a;
-        absNum = Math.trunc(a);
-      }
-
-      // a1 param (arg 3)  -  only A1 style supported, R1C1 returns same result
-      // sheet_text (arg 4)
-      let sheetText = '';
-      const sheetArg = args[4];
-      if (sheetArg !== undefined) {
-        const rawSheet = evaluator.evaluate(sheetArg, context);
-        if (rawSheet instanceof FormulaError) return rawSheet;
-        if (rawSheet !== null && rawSheet !== undefined && rawSheet !== false) {
-          sheetText = String(rawSheet);
-        }
-      }
-
-      const colLetter = indexToColumnLetter(col - 1);
-      let address: string;
-      switch (absNum) {
-        case 1: address = `$${colLetter}$${row}`; break;       // $A$1
-        case 2: address = `${colLetter}$${row}`; break;        // A$1
-        case 3: address = `$${colLetter}${row}`; break;        // $A1
-        case 4: address = `${colLetter}${row}`; break;         // A1
-        default: address = `$${colLetter}$${row}`;
-      }
-
-      if (sheetText) {
-        const quoted = /^[A-Za-z_][A-Za-z0-9_]*$/.test(sheetText) ? sheetText : `'${sheetText.replace(/'/g, "''")}'`;
-        return `${quoted}!${address}`;
-      }
-      return address;
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // ROW([reference])  -  1-based row number
-  // ---------------------------------------------------------------------------
-  registry.set('ROW', {
-    minArgs: 0,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const arg = resolveReference(args[0], context);
-      if (arg === undefined) {
-        return (context.currentCell?.row ?? 0) + 1;
-      }
-
-      if (arg.kind === 'cellRef') {
-        return arg.address.row + 1;
-      }
-      if (arg.kind === 'range') {
-        return arg.start.row + 1;
-      }
-
-      // Evaluate as a string reference via INDIRECT-style
-      const rawRef = evaluator.evaluate(arg, context);
-      if (rawRef instanceof FormulaError) return rawRef;
-      const refText = String(rawRef ?? '');
-      const addr = parseCellRef(refText);
-      if (!addr) {
-        const rng = parseRange(refText);
-        if (rng) return rng.start.row + 1;
-        return new FormulaError('#VALUE!', 'ROW: invalid reference');
-      }
-      return addr.row + 1;
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // COLUMN([reference])  -  1-based column number
-  // ---------------------------------------------------------------------------
-  registry.set('COLUMN', {
-    minArgs: 0,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const arg = resolveReference(args[0], context);
-      if (arg === undefined) {
-        return (context.currentCell?.col ?? 0) + 1;
-      }
-
-      if (arg.kind === 'cellRef') {
-        return arg.address.col + 1;
-      }
-      if (arg.kind === 'range') {
-        return arg.start.col + 1;
-      }
-
-      const rawRef = evaluator.evaluate(arg, context);
-      if (rawRef instanceof FormulaError) return rawRef;
-      const refText = String(rawRef ?? '');
-      const addr = parseCellRef(refText);
-      if (!addr) {
-        const rng = parseRange(refText);
-        if (rng) return rng.start.col + 1;
-        return new FormulaError('#VALUE!', 'COLUMN: invalid reference');
-      }
-      return addr.col + 1;
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // ROWS(array)  -  count rows in a range
-  // ---------------------------------------------------------------------------
-  registry.set('ROWS', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const arg = resolveReference(args[0], context);
-      if (arg !== undefined && arg.kind === 'range') {
-        return Math.abs(arg.end.row - arg.start.row) + 1;
-      }
-      if (arg !== undefined && arg.kind === 'cellRef') {
-        return 1;
-      }
-      const value = evalArg(evaluator, arg, context);
-      if (value instanceof FormulaError) return value;
-      if (Array.isArray(value)) return value.length;
-      return new FormulaError('#VALUE!', 'ROWS: argument must be a range reference');
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // COLUMNS(array)  -  count columns in a range
-  // ---------------------------------------------------------------------------
-  registry.set('COLUMNS', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const arg = resolveReference(args[0], context);
-      if (arg !== undefined && arg.kind === 'range') {
-        return Math.abs(arg.end.col - arg.start.col) + 1;
-      }
-      if (arg !== undefined && arg.kind === 'cellRef') {
-        return 1;
-      }
-      const value = evalArg(evaluator, arg, context);
-      if (value instanceof FormulaError) return value;
-      if (Array.isArray(value)) return value[0]?.length ?? 0;
-      return new FormulaError('#VALUE!', 'COLUMNS: argument must be a range reference');
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // MMULT(array1, array2)  -  matrix multiplication
-  // ---------------------------------------------------------------------------
-  registry.set('MMULT', {
-    minArgs: 2,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      const array1Arg = resolveReference(args[0], context);
-      if (array1Arg === undefined || array1Arg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'MMULT: array1 must be a range');
-      }
-      const array2Arg = resolveReference(args[1], context);
-      if (array2Arg === undefined || array2Arg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'MMULT: array2 must be a range');
-      }
-
-      const a = asArray(_evaluator.evaluate(array1Arg, context)), b = asArray(_evaluator.evaluate(array2Arg, context));
-      const width = a[0]?.length ?? 0, cols = b[0]?.length ?? 0;
-      if (!width || width !== b.length) return new FormulaError('#VALUE!', 'MMULT dimensions do not match');
-      checkArraySize(a.length, cols, context);
-      context.consumeWork?.(a.length * cols * width);
-      const result: unknown[][] = [];
-      for (const row of a) {
-        const out: unknown[] = [];
-        for (let c = 0; c < cols; c++) {
-          let sum = 0;
-          for (let k = 0; k < width; k++) {
-            const left = toNumber(row[k]), right = toNumber(b[k]?.[c]);
-            if (left instanceof FormulaError) return left;
-            if (right instanceof FormulaError) return right;
-            sum += left * right;
-          }
-          out.push(Number.isFinite(sum) ? sum : new FormulaError('#NUM!'));
-        }
-        result.push(out);
-      }
-      return result;
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // MDETERM(array)  -  matrix determinant
-  // ---------------------------------------------------------------------------
-  registry.set('MDETERM', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      const arrayArg = resolveReference(args[0], context);
-      if (arrayArg === undefined || arrayArg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'MDETERM: argument must be a range');
-      }
-
-      const size = Math.abs(arrayArg.end.row - arrayArg.start.row) + 1;
-      if (size > MAX_MATRIX_SIZE || Math.abs(arrayArg.end.col - arrayArg.start.col) + 1 > MAX_MATRIX_SIZE) return new FormulaError('#VALUE!', 'Matrix too large');
-      const data = context.getRangeValues({ start: arrayArg.start, end: arrayArg.end });
-
-      const n = size;
-      if (Math.abs(arrayArg.end.col - arrayArg.start.col) + 1 !== n) {
-        return new FormulaError('#VALUE!', 'MDETERM: array must be square');
-      }
-
-      // Convert to number matrix
-      const matrix: number[][] = [];
-      for (let r = 0; r < n; r++) {
-        const row: number[] = [];
-        for (let c = 0; c < n; c++) {
-          const v = toNumber(data[r]?.[c]);
-          if (v instanceof FormulaError) return v;
-          row.push(v);
-        }
-        matrix.push(row);
-      }
-
-      return determinant(matrix);
-    },
-  });
-
-  // ---------------------------------------------------------------------------
-  // MINVERSE(array)  -  matrix inverse (Gauss-Jordan elimination)
-  // ---------------------------------------------------------------------------
-  registry.set('MINVERSE', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      const arrayArg = resolveReference(args[0], context);
-      if (arrayArg === undefined || arrayArg.kind !== 'range') {
-        return new FormulaError('#VALUE!', 'MINVERSE: argument must be a range');
-      }
-
-      const size = Math.abs(arrayArg.end.row - arrayArg.start.row) + 1;
-      if (size > MAX_MATRIX_SIZE || Math.abs(arrayArg.end.col - arrayArg.start.col) + 1 > MAX_MATRIX_SIZE) return new FormulaError('#VALUE!', 'Matrix too large');
-      const data = context.getRangeValues({ start: arrayArg.start, end: arrayArg.end });
-
-      const n = size;
-      if (Math.abs(arrayArg.end.col - arrayArg.start.col) + 1 !== n) {
-        return new FormulaError('#VALUE!', 'MINVERSE: array must be square');
-      }
-
-      // Convert to number matrix
-      const matrix: number[][] = [];
-      for (let r = 0; r < n; r++) {
-        const row: number[] = [];
-        for (let c = 0; c < n; c++) {
-          const v = toNumber(data[r]?.[c]);
-          if (v instanceof FormulaError) return v;
-          row.push(v);
-        }
-        matrix.push(row);
-      }
-
-      return matrixInverse(matrix, n);
-    },
-  });
+function squareMatrix(args: Args): number[][] {
+  const matrix = args.matrix(0);
+  if (matrix.length > MAX_MATRIX_SIZE || matrix.some((row) => row.length !== matrix.length)) throw new FormulaError('#VALUE!', 'The array must be square and not too large');
+  return matrix.map(numberRow);
 }
 
 // ---------------------------------------------------------------------------

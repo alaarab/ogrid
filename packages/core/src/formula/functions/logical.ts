@@ -1,78 +1,92 @@
-import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
+import { define, defineReference, orThrow, type Args } from '../arguments';
 import { mapArrays } from '../arrays';
-import { FormulaError } from '../types';
-import { evalArg, logicalValue, toNumber, compareValues, flattenArgs as expandArgs } from '../evaluator';
+import { compareValues, evalArg, logicalValue, toNumber } from '../evaluator';
+import { valueNode } from '../references';
+import { FormulaError, type ASTNode, type IEvaluator, type IFormulaContext, type IFormulaFunction } from '../types';
 
-function logicalArgs(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): boolean[] | FormulaError {
+/** AND, OR and XOR leave out blank cells and text in cells. */
+function logicalValues(args: Args): boolean[] {
   const result: boolean[] = [];
-  for (const arg of args) {
-    const values = expandArgs([arg], context, evaluator);
-    const reference = arg.kind === 'range' || arg.kind === 'spillRef' || arg.kind === 'cellRef' || arg.kind === 'functionCall' && ['INDIRECT', 'OFFSET'].includes(arg.name);
-    for (const value of values) {
-      if (value instanceof FormulaError) return value;
-      if (reference && (value === null || value === undefined || typeof value === 'string')) continue;
-      const logical = logicalValue(value);
-      if (logical instanceof FormulaError) return logical;
-      result.push(logical);
-    }
-  }
-  return result.length ? result : new FormulaError('#VALUE!', 'No logical values');
+  args.each(0, args.count, (value, isTyped) => {
+    if (value instanceof FormulaError) throw value;
+    if (!isTyped && (value === null || value === undefined || typeof value === 'string')) return;
+    result.push(orThrow(logicalValue(value)));
+  });
+  if (!result.length) throw new FormulaError('#VALUE!', 'No logical values');
+  return result;
 }
 
+/** The argument that was chosen. One that was left out is 0. */
+function chosen(args: Args, index: number): ASTNode {
+  return args.given(index) ? args.node(index) : valueNode(0);
+}
+
+/** Chooses for each value of an array, so every argument is needed. */
+function chooseEach(args: Args, choose: (cells: unknown[]) => unknown): ASTNode {
+  const values = Array.from({ length: args.count }, (_, i) => args.given(i) ? args.raw(i) : 0);
+  return valueNode(mapArrays(values, args.context, (cells) => {
+    try { return choose(cells); } catch (error) {
+      if (error instanceof FormulaError) return error;
+      throw error;
+    }
+  }));
+}
+
+const NO_CHOICE = new FormulaError('#N/A', 'Nothing matches');
+
 export function registerLogicalFunctions(registry: Map<string, IFormulaFunction>): void {
-  registry.set('IF', {
-    minArgs: 2,
-    maxArgs: 3,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const test = evalArg(evaluator, args[0], context);
+  registry.set('IF', defineReference(2, 3, (args) => {
+    const test = args.raw(0);
+    if (Array.isArray(test)) return chooseEach(args, ([condition, yes, no = false]) => orThrow(logicalValue(condition)) ? yes : no);
+    if (orThrow(logicalValue(test))) return chosen(args, 1);
+    return args.count > 2 ? chosen(args, 2) : valueNode(false);
+  }));
+
+  // IFS(condition1, value1, condition2, value2, ...)
+  registry.set('IFS', defineReference(2, -1, (args) => {
+    if (args.count % 2 !== 0) throw new FormulaError('#VALUE!', 'IFS requires pairs of condition, value');
+    for (let i = 0; i < args.count; i += 2) {
+      const test = args.raw(i);
       if (Array.isArray(test)) {
-        const yes = evalArg(evaluator, args[1], context);
-        const no = args[2] ? evalArg(evaluator, args[2], context) : false;
-        return mapArrays([test, yes, no], context, ([t, y, n]) => {
-          const logical = logicalValue(t);
-          return logical instanceof FormulaError ? logical : logical ? y : n;
+        return chooseEach(args, (cells) => {
+          for (let j = i; j < cells.length; j += 2) if (orThrow(logicalValue(cells[j]))) return cells[j + 1];
+          return NO_CHOICE;
         });
       }
-      const condition = logicalValue(test);
-      if (condition instanceof FormulaError) return condition;
+      if (orThrow(logicalValue(test))) return chosen(args, i + 1);
+    }
+    throw NO_CHOICE;
+  }));
 
-      // Short-circuit: only evaluate the needed branch
-      if (condition) {
-        return evalArg(evaluator, args[1], context);
-      } else {
-        if (args.length >= 3) {
-          return evalArg(evaluator, args[2], context);
-        }
-        return false;
-      }
-    },
-  });
+  // SWITCH(value, case1, result1, case2, result2, ..., [default])
+  registry.set('SWITCH', defineReference(3, -1, (args) => {
+    const value = args.raw(0);
+    if (Array.isArray(value)) {
+      return chooseEach(args, ([wanted, ...rest]) => {
+        for (let i = 0; i + 1 < rest.length; i += 2) if (compareValues(orThrow(wanted), orThrow(rest[i])) === 0) return rest[i + 1];
+        return rest.length % 2 ? rest[rest.length - 1] : NO_CHOICE;
+      });
+    }
+    orThrow(value);
+    for (let i = 1; i + 1 < args.count; i += 2) if (compareValues(value, args.value(i)) === 0) return chosen(args, i + 1);
+    if (args.count % 2 === 0) return chosen(args, args.count - 1);
+    throw NO_CHOICE;
+  }));
 
-  registry.set('AND', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = logicalArgs(args, context, evaluator);
-      if (values instanceof FormulaError) return values;
-      for (const val of values) {
-        if (!val) return false;
-      }
-      return true;
-    },
-  });
+  registry.set('CHOOSE', defineReference(2, -1, (args) => {
+    const place = (value: unknown) => {
+      const index = Math.trunc(orThrow(toNumber(value)));
+      if (index < 1 || index >= args.count) throw new FormulaError('#VALUE!', 'CHOOSE index out of range');
+      return index;
+    };
+    const value = args.raw(0);
+    // CHOOSE({1,2},B:B,A:A) puts two columns next to each other.
+    return Array.isArray(value) ? chooseEach(args, (cells) => cells[place(cells[0])]) : chosen(args, place(value));
+  }));
 
-  registry.set('OR', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = logicalArgs(args, context, evaluator);
-      if (values instanceof FormulaError) return values;
-      for (const val of values) {
-        if (val) return true;
-      }
-      return false;
-    },
-  });
+  registry.set('AND', define(1, -1, (args) => logicalValues(args).every(Boolean)));
+  registry.set('OR', define(1, -1, (args) => logicalValues(args).some(Boolean)));
+  registry.set('XOR', define(1, -1, (args) => logicalValues(args).filter(Boolean).length % 2 === 1));
 
   registry.set('NOT', {
     minArgs: 1,
@@ -110,75 +124,4 @@ export function registerLogicalFunctions(registry: Map<string, IFormulaFunction>
     },
   });
 
-  registry.set('IFS', {
-    minArgs: 2,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // IFS(cond1, val1, cond2, val2, ...)
-      if (args.length % 2 !== 0) {
-        return new FormulaError('#VALUE!', 'IFS requires pairs of condition, value');
-      }
-      for (let i = 0; i < args.length; i += 2) {
-        const condition = logicalValue(evalArg(evaluator, args[i], context));
-        if (condition instanceof FormulaError) return condition;
-        if (condition) {
-          return evalArg(evaluator, args[i + 1], context);
-        }
-      }
-      return new FormulaError('#N/A', 'IFS no condition was TRUE');
-    },
-  });
-
-  registry.set('SWITCH', {
-    minArgs: 3,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // SWITCH(expr, val1, result1, val2, result2, ..., [default])
-      const expr = evalArg(evaluator, args[0], context);
-      if (expr instanceof FormulaError) return expr;
-      const hasDefault = (args.length - 1) % 2 !== 0;
-      const pairCount = hasDefault ? (args.length - 2) / 2 : (args.length - 1) / 2;
-      for (let i = 0; i < pairCount; i++) {
-        const caseVal = evalArg(evaluator, args[1 + i * 2], context);
-        if (caseVal instanceof FormulaError) return caseVal;
-        if (compareValues(expr, caseVal) === 0) {
-          return evalArg(evaluator, args[2 + i * 2], context);
-        }
-      }
-      if (hasDefault) {
-        return evalArg(evaluator, args[args.length - 1], context);
-      }
-      return new FormulaError('#N/A', 'SWITCH no match found');
-    },
-  });
-
-  registry.set('CHOOSE', {
-    minArgs: 2,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawIdx = evalArg(evaluator, args[0], context);
-      if (rawIdx instanceof FormulaError) return rawIdx;
-      const number = toNumber(rawIdx);
-      if (number instanceof FormulaError) return number;
-      const idx = Math.trunc(number);
-      if (idx < 1 || idx >= args.length) {
-        return new FormulaError('#VALUE!', 'CHOOSE index out of range');
-      }
-      return evalArg(evaluator, args[idx], context);
-    },
-  });
-
-  registry.set('XOR', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = logicalArgs(args, context, evaluator);
-      if (values instanceof FormulaError) return values;
-      let trueCount = 0;
-      for (const val of values) {
-        if (val) trueCount++;
-      }
-      return trueCount % 2 === 1;
-    },
-  });
 }

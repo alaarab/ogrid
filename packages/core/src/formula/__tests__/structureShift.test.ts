@@ -1,4 +1,4 @@
-import { shiftFormulaReferences, shiftFormulaCells } from '../cellAddressUtils';
+import { shiftFormulaReferences, shiftFormulaCells } from '../referenceRewriter';
 
 describe('shiftFormulaReferences', () => {
   describe('row inserts', () => {

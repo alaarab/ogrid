@@ -178,8 +178,11 @@ export {
   formatTsvAsHtmlTable,
   parseHtmlClipboard,
   htmlClipboardToTsv,
+  isSameClipboardText,
+  copyCells,
+  parseCopiedCell,
 } from './clipboardHelpers';
-export type { ICutSource, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
+export type { ICutSource, ICopiedCell, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
 export { applyFillValues, areFillCompatible, computeFillRange, computeFillDragEdits, computeAutoFillEndRow } from './fillHelpers';
 export { detectFillSeries } from './fillSeries';
 export type { IFillSeries, IDetectFillSeriesOptions } from './fillSeries';

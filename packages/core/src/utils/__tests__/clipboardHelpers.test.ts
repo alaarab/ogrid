@@ -114,9 +114,10 @@ describe('parseTsvClipboard', () => {
     expect(parseTsvClipboard('x\ty\nz\tw')).toEqual([['x', 'y'], ['z', 'w']]);
   });
 
-  it('returns empty array for blank text', () => {
+  it('returns no rows without text, and blank cells for a line break or a tab', () => {
     expect(parseTsvClipboard('')).toEqual([]);
-    expect(parseTsvClipboard('   ')).toEqual([]);
+    expect(parseTsvClipboard('\r\n')).toEqual([['']]);
+    expect(parseTsvClipboard('\t')).toEqual([['', '']]);
   });
 });
 
@@ -293,7 +294,7 @@ describe('clipboard formatting edge cases', () => {
 
   it('treats a clipboardFormatter returning "" as final (U15)', () => {
     const cols = [{ columnId: 'secret', name: 'S', clipboardFormatter: () => '' }] as import('../../types/columnTypes').IColumnDef<R>[];
-    expect(formatSelectionAsTsv(items, cols, { startRow: 0, startCol: 0, endRow: 0, endCol: 0 })).toBe('');
+    expect(formatSelectionAsTsv(items, cols, { startRow: 0, startCol: 0, endRow: 0, endCol: 0 }).trim()).toBe('');
   });
 
   it('round-trips values that start and end with quotes (U14)', () => {

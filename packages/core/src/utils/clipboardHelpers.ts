@@ -5,9 +5,10 @@
 import type { IColumnDef, ICellValueChangedEvent } from '../types/columnTypes';
 import type { ISelectionRange } from '../types/dataGridTypes';
 import { getCellValue, isColumnEditable } from './cellValue';
-import { parseValue } from './valueParsers';
+import { dateToEditText } from './dateFormatter';
+import { parseValue, type ParseValueResult } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
-import { adjustFormulaReferences } from '../formula/cellAddressUtils';
+import { adjustFormulaReferences, type IReferenceOptions } from '../formula/referenceRewriter';
 
 /**
  * Format a single cell value for inclusion in a TSV clipboard string.
@@ -110,7 +111,67 @@ export function formatSelectionAsTsv<T>(
     }
     rows.push(cells.join('\t'));
   }
-  return rows.join('\r\n');
+  return joinRows(rows);
+}
+
+/** The line break at the end is what tells a blank last row from no row. */
+function joinRows(rows: string[]): string {
+  return rows.join('\r\n') + (rows[rows.length - 1] === '' ? '\r\n' : '');
+}
+
+/** Whether two texts are the same copy: the clipboard may change line breaks and drop those at the end. */
+export function isSameClipboardText(a: string, b: string): boolean {
+  const normalize = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  return normalize(a) === normalize(b);
+}
+
+/** A cell as it was copied in the grid, next to the text of it on the clipboard. */
+export interface ICopiedCell {
+  value: unknown;
+  /** The column it is from. */
+  columnId: string;
+  type?: IColumnDef['type'];
+}
+
+/**
+ * The cells of a range as they are stored, for pasting them in the grid without
+ * loss: `$79,000` on the clipboard is 79000 here. Undefined for cells that
+ * only have text: those with a `clipboardFormatter`, and formulas.
+ */
+export function copyCells<T>(
+  items: T[],
+  visibleCols: IColumnDef<T>[],
+  range: ISelectionRange,
+  /** The result of a formula cell, or undefined where there is none. */
+  getFormulaValue?: (row: number, column: IColumnDef<T>) => unknown,
+  isCoveredCell?: (row: number, col: number) => boolean,
+): (ICopiedCell | undefined)[][] {
+  const norm = normalizeSelectionRange(range);
+  return items.slice(norm.startRow, norm.endRow + 1).map((item, r) => visibleCols.slice(norm.startCol, norm.endCol + 1).map((column, c) => {
+    if (isCoveredCell?.(norm.startRow + r, norm.startCol + c)) return undefined;
+    const result = getFormulaValue?.(norm.startRow + r, column);
+    const value = result === undefined ? getCellValue(item, column) : result;
+    if (result === undefined && column.clipboardFormatter?.(value, item) != null) return undefined;
+    return { value: value ?? null, columnId: column.columnId, type: column.type };
+  }));
+}
+
+/** Parse what is put in a cell: the text on the clipboard, or the copied cell itself where the column can hold it. */
+export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefined, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
+  if (!copied) return parseValue(text, oldValue, item, column);
+  const { value, type = 'text' } = copied;
+  const isDate = value instanceof Date;
+  if (value === null || (typeof value === 'object' && !isDate && copied.columnId !== column.columnId)) {
+    return parseValue(value === null ? '' : text, oldValue, item, column, value);
+  }
+  if (column.valueParser) {
+    const typed = isDate ? dateToEditText(value) : typeof value === 'number' ? String(value) : value;
+    return parseValue(typed, oldValue, item, column, value);
+  }
+  if (column.cellEditor === 'select') return parseValue(value, oldValue, item, column);
+  const to = column.type ?? 'text';
+  const fits = to === 'numeric' ? typeof value === 'number' : to === 'date' ? isDate : to === 'boolean' ? typeof value === 'boolean' : to === type;
+  return fits ? { valid: true, value } : parseValue(to === type ? value : text, oldValue, item, column);
 }
 
 /**
@@ -121,10 +182,10 @@ export function formatSelectionAsTsv<T>(
  * break that spreadsheets append is dropped.
  *
  * @param text  Raw clipboard text (TSV format).
- * @returns 2D array: rows of cells. Empty if text is blank.
+ * @returns 2D array: rows of cells. Empty if there is no text; a line break alone is one blank cell.
  */
 export function parseTsvClipboard(text: string): string[][] {
-  if (!text.trim()) return [];
+  if (!text) return [];
   const rows: string[][] = [];
   let row: string[] = [];
   const len = text.length;
@@ -200,6 +261,8 @@ export function parseTsvClipboard(text: string): string[][] {
  * @param formulaOptions  Optional formula-aware options.
  * @param isCoveredCell  Optional: target cells covered by a merged cell (not
  *                       its anchor) are skipped; only the anchor takes a value.
+ * @param copiedCells  The same block from `copyCells`, when it was copied in the
+ *                     grid. A cell repeats with `parsedRows` over a larger selection.
  * @returns Array of cell value changed events to apply.
  */
 export function applyPastedValues<T>(
@@ -216,8 +279,11 @@ export function applyPastedValues<T>(
     source?: IPasteFormulaSource;
     /** Sheet row of a displayed row (sorting/filtering). Defaults to the display row. */
     formulaRow?: (rowIndex: number) => number;
+    /** Defined names, in capitals, so that one such as `TAX2024` isn't taken for a cell. */
+    names?: IReferenceOptions['names'];
   },
-  isCoveredCell?: (row: number, col: number) => boolean
+  isCoveredCell?: (row: number, col: number) => boolean,
+  copiedCells?: (ICopiedCell | undefined)[][],
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
   // Precompute columnId -> flat index once instead of findIndex per pasted cell.
@@ -247,14 +313,15 @@ export function applyPastedValues<T>(
           let formula = cellText;
           if (srcRow !== undefined && srcCol !== undefined && srcCol >= 0) {
             const sheetRow = formulaOptions.formulaRow ? formulaOptions.formulaRow(targetRow) : targetRow;
-            formula = adjustFormulaReferences(cellText, flatColIndex - srcCol, sheetRow - srcRow);
+            formula = adjustFormulaReferences(cellText, flatColIndex - srcCol, sheetRow - srcRow, { names: formulaOptions.names });
           }
           formulaOptions.setFormula(flatColIndex, targetRow, formula);
           continue;
         }
       }
       const oldValue = getCellValue(item, col);
-      const result = parseValue(cellText, oldValue, item, col);
+      const copiedRow = copiedCells?.[r % copiedCells.length];
+      const result = parseCopiedCell(cellText, copiedRow?.[c % copiedRow.length], oldValue, item, col);
       if (!result.valid) continue;
       events.push({
         item,
@@ -346,8 +413,6 @@ export function captureCutSource<T>(
   return { rowKeys, columnIds, text };
 }
 
-const normalizeClipboardText = (s: string): string => s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-
 /** Inputs for `resolveCutClear`. */
 export interface ResolveCutClearParams<T> {
   /** The pending cut. */
@@ -379,7 +444,7 @@ export interface ResolveCutClearParams<T> {
  */
 export function resolveCutClear<T>(params: ResolveCutClearParams<T>): ICellValueChangedEvent<T>[] {
   const { cut, text, pasteEvents, pastedFormulaCells, anchorRow, anchorCol, items, visibleCols, rowKeyOf } = params;
-  if (normalizeClipboardText(text) !== normalizeClipboardText(cut.text)) return [];
+  if (!isSameClipboardText(text, cut.text)) return [];
   const pasted = new Set(pasteEvents.map((e) => `${e.rowIndex}|${e.columnId}`));
   for (const key of pastedFormulaCells ?? []) pasted.add(key);
   const rowIndexByKey = new Map<unknown, number>();
@@ -471,49 +536,116 @@ function decodeEntities(s: string): string {
   });
 }
 
-/** The text of an HTML fragment: whitespace collapsed, `<br>` kept as a line break, tags dropped. */
-function htmlText(fragment: string): string {
-  const text = fragment
-    .replace(/\s+/g, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div)>/gi, '\n')
-    .replace(/<[^>]*>/g, '');
-  return decodeEntities(text).replace(/ *\n */g, '\n').trim();
+const endOfTag = (html: string, from: number): number => {
+  for (let i = from, quote = ''; i < html.length; i++) {
+    const char = html.charAt(i);
+    if (quote) quote = char === quote ? '' : quote;
+    else if (char === '>') return i;
+    else if ((char === '"' || char === "'") && html.charAt(i - 1) === '=') quote = char;
+  }
+  return html.length;
+};
+
+/** Calls back for each tag and each piece of text, in one pass over the HTML. */
+function scanHtml(html: string, onText: (text: string) => void, onTag: (name: string, attributes: string, isEnd: boolean) => void): void {
+  let i = 0;
+  while (i < html.length) {
+    const open = html.indexOf('<', i);
+    if (open > i || open < 0) onText(html.slice(i, open < 0 ? undefined : open));
+    if (open < 0) return;
+    if (html.startsWith('<!--', open)) {
+      const end = html.indexOf('-->', open + 4);
+      if (end < 0) return;
+      i = end + 3;
+      continue;
+    }
+    const [tag = '', slash = '', name = ''] = /^<(\/?)([a-z][a-z0-9]*)/i.exec(html.slice(open, open + 20)) ?? [];
+    if (!name) {
+      const end = /^<[!?/]/.test(html.slice(open, open + 2)) ? endOfTag(html, open) + 1 : open + 1;
+      if (end === open + 1) onText('<');
+      i = end;
+      continue;
+    }
+    const end = endOfTag(html, open);
+    const lower = name.toLowerCase();
+    i = end + 1;
+    if (!slash && (lower === 'style' || lower === 'script' || lower === 'head' || lower === 'title')) {
+      const close = new RegExp(`</${lower}\\s*>`, 'gi');
+      close.lastIndex = i;
+      const found = close.exec(html);
+      if (!found) return;
+      i = close.lastIndex;
+      continue;
+    }
+    onTag(lower, html.slice(open + tag.length, end), slash !== '');
+  }
+}
+
+interface HtmlCell { text: string[]; cols: number; rows: number }
+
+function htmlText(parts: string[]): string {
+  const text = decodeEntities(parts.join('').replace(/ {2,}/g, ' '));
+  return text.split('\n').map((line) => line.trim()).join('\n').trim();
+}
+
+/** `colspan` or `rowspan`, at most 1000 as in browsers. */
+function spanOf(attributes: string, name: string): number {
+  const span = Number(new RegExp(`${name}\\s*=\\s*["']?(\\d+)`, 'i').exec(attributes)?.[1] ?? 1);
+  return Math.max(1, Math.min(1000, span));
 }
 
 /**
  * Parse an HTML clipboard payload (what Excel, Google Sheets and browsers put
  * on the clipboard as `text/html`) into rows of cell text. Reads the first
- * `<table>`; `colspan` adds empty cells so columns stay aligned. Without a
- * table the whole fragment's text is a single cell. Pure string parsing: no
- * DOM needed.
+ * `<table>`; the other cells of a `colspan` or `rowspan` are empty, so the rest
+ * stays aligned. Without a table the whole fragment's text is a single cell.
+ * Pure string parsing: no DOM needed.
  */
 export function parseHtmlClipboard(html: string): string[][] {
-  const stripped = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '');
-  const table = /<table\b[\s\S]*?<\/table>/i.exec(stripped)?.[0];
-  if (!table) {
-    const text = htmlText(stripped);
+  const table: HtmlCell[][] = [];
+  const outside: string[] = [];
+  let cell: HtmlCell | undefined;
+  let depth = 0;
+  let isDone = false;
+  const add = (text: string) => { (table.length || depth ? cell?.text : outside)?.push(text); };
+
+  scanHtml(html, (text) => { if (!isDone) add(text.replace(/\s+/g, ' ')); }, (name, attributes, isEnd) => {
+    if (isDone) return;
+    if (name === 'br' || (isEnd && (name === 'p' || name === 'div'))) add('\n');
+    else if (name === 'table') {
+      depth += isEnd ? -1 : 1;
+      isDone = isEnd && depth <= 0;
+    } else if (name === 'tr' || name === 'td' || name === 'th') {
+      // A table inside a cell is text of that cell.
+      if (depth > 1) { add(name === 'tr' && isEnd ? '\n' : ' '); return; }
+      cell = undefined;
+      if (isEnd || depth === 0) return;
+      if (name === 'tr') { table.push([]); return; }
+      cell = { text: [], cols: spanOf(attributes, 'colspan'), rows: spanOf(attributes, 'rowspan') };
+      if (!table.length) table.push([]);
+      table[table.length - 1]?.push(cell);
+    }
+  });
+  if (!table.length) {
+    const text = htmlText(outside);
     return text ? [[text]] : [];
   }
-  const rows: string[][] = [];
-  for (const tr of table.match(/<tr\b[\s\S]*?<\/tr>/gi) ?? []) {
+
+  /** By column, how many more rows a cell further up goes on for. */
+  const taken: number[] = [];
+  return table.map((cells) => {
     const row: string[] = [];
-    const cellRe = /<t([dh])\b([^>]*)>([\s\S]*?)<\/t\1>/gi;
-    for (let m = cellRe.exec(tr); m !== null; m = cellRe.exec(tr)) {
-      row.push(htmlText(m[3] ?? ''));
-      const span = Number(/colspan\s*=\s*["']?(\d+)/i.exec(m[2] ?? '')?.[1] ?? 1);
-      for (let i = 1; i < Math.min(span, 1000); i++) row.push('');
+    const skipTaken = () => { for (let left = taken[row.length] ?? 0; left > 0; left = taken[row.length] ?? 0) { taken[row.length] = left - 1; row.push(''); } };
+    for (const { text, cols, rows } of cells) {
+      skipTaken();
+      for (let i = 0; i < cols && row.length < 16_384; i++) { taken[row.length] = rows - 1; row.push(i ? '' : htmlText(text)); }
     }
-    rows.push(row);
-  }
-  return rows;
+    skipTaken();
+    return row;
+  });
 }
 
 /** An HTML clipboard payload as clipboard TSV (see `parseHtmlClipboard`); '' when it holds no text. */
 export function htmlClipboardToTsv(html: string): string {
-  return parseHtmlClipboard(html)
-    .map((row) => row.map((cell) => formatCellValueForTsv(cell, cell)).join('\t'))
-    .join('\r\n');
+  return joinRows(parseHtmlClipboard(html).map((row) => row.map((cell) => formatCellValueForTsv(cell, cell)).join('\t')));
 }

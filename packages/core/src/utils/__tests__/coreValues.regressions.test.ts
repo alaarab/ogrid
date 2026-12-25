@@ -142,6 +142,7 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
       import { formatDateForDisplay, parseUserInputDate } from ${JSON.stringify(utils + 'dateFormatter.ts')};
       import { processClientSideData, toDateTimestamp } from ${JSON.stringify(utils + 'clientSideData.ts')};
       import { dateParser } from ${JSON.stringify(utils + 'valueParsers.ts')};
+      import { createConditionalFormatter } from ${JSON.stringify(utils + 'conditionalFormatting.ts')};
       import { buildWorkerSource, extractValueMatrix } from ${JSON.stringify(utils + 'workerSortFilter.ts')};
       assert.notEqual(new Date(2024, 0, 15).getTimezoneOffset(), 0);
       const column = { columnId: 'value', name: 'Date', type: 'date' };
@@ -159,6 +160,17 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
         new Function('self', buildWorkerSource())(self);
         self.onmessage({ data: { type: 'sort-filter', requestId: 1, values: extractValueMatrix(rows, [column]), columnMeta: [{ type: 'date', index: 0 }], filters: { 0: { type: 'date', value: { from: day, to: day } } } } });
         assert.deepEqual(response.indices, [0]);
+      }
+      for (const text of ['Thu Mar 12 2020', 'Mar 12, 2020', '3/12/2020', 'Tue, 12 Mar 2020 23:30:00 GMT', 'Thu, 12 Mar 2020 00:30:00 GMT']) {
+        assert.equal(dateParser({ newValue: text, oldValue: '', data: {}, column }), '2020-03-12');
+      }
+      const now = new Date(2024, 4, 15, 21);
+      for (const [period, days] of [['today', ['2024-05-15']], ['yesterday', ['2024-05-14']], ['thisMonth', ['2024-05-01', '2024-05-14', '2024-05-15', '2024-05-31']], ['lastWeek', []]]) {
+        for (const toCell of [day => day, day => new Date(day)]) {
+          const items = ['2024-04-30', '2024-05-01', '2024-05-14', '2024-05-15', '2024-05-31', '2024-06-01'].map(day => ({ day, value: toCell(day) }));
+          const formatter = createConditionalFormatter([{ type: 'dateOccurring', period, columnIds: ['value'], style: { color: 'red' } }], { items, columns: [column], now });
+          assert.deepEqual(items.filter(item => formatter.getCellFormat(item, 'value')).map(item => item.day), days);
+        }
       }
       assert.equal(toDateTimestamp('2024-01-15'), Date.UTC(2024, 0, 15));
       const rows = [{ value: '2024-01-15T03:00:00Z' }, { value: '2024-01-15' }];

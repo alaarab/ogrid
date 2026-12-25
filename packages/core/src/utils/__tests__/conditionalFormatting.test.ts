@@ -53,15 +53,15 @@ describe('createConditionalFormatter: highlight rules', () => {
     expect(matches(['Banana', 'banana'], { type: 'text', operator: 'beginsWith', text: 'B', caseSensitive: true, style: HIT })).toEqual([0]);
   });
 
-  it('dateOccurring periods are relative to now (local days, Sunday weeks)', () => {
+  it('dateOccurring periods are relative to now (the days cells show, Sunday weeks)', () => {
     const now = new Date(2024, 4, 15, 13, 0); // Wed 15 May 2024
     const dates = [
-      new Date(2024, 4, 15, 8), // today
-      new Date(2024, 4, 14), // yesterday
-      new Date(2024, 4, 9), // last 7 days (6 days ago)
-      new Date(2024, 4, 8), // 7 days ago: not last 7 days
+      new Date(Date.UTC(2024, 4, 15, 8)), // today
+      new Date(Date.UTC(2024, 4, 14)), // yesterday
+      new Date(Date.UTC(2024, 4, 9)), // last 7 days (6 days ago)
+      new Date(Date.UTC(2024, 4, 8)), // 7 days ago: not last 7 days
       '2024-05-12', // Sunday this week (ISO date string)
-      new Date(2024, 3, 30), // last month
+      new Date(Date.UTC(2024, 3, 30)), // last month
     ];
     const run = (period: string) => matches(dates, { type: 'dateOccurring', period, style: HIT } as never, { now });
     expect(run('today')).toEqual([0]);

@@ -197,12 +197,11 @@ function buildLevelComparator<T>(
     return (a, b) => compareTimestamps(timestampCache.get(a) ?? NaN, timestampCache.get(b) ?? NaN) * dir;
   }
 
-  // Numbers keep their raw form; text is lowercased once. null/undefined map
-  // to `undefined` so they stay distinct from empty strings.
+  // Numbers keep their raw form; text is lowercased once.
   const keyCache = new Map<T, string | number | undefined>();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    if (row !== undefined) keyCache.set(row, toSortKey(read(row)));
+    if (row !== undefined) keyCache.set(row, toSortKey(read(row), sortCol?.type === 'numeric'));
   }
   return (a, b) => compareSortKeys(keyCache.get(a), keyCache.get(b), sortCollator) * dir;
 }

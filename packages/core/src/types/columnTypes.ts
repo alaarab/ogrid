@@ -129,6 +129,12 @@ export interface IColumnMeta {
 export interface IValueParserParams<T = unknown> {
   /** The new value to parse (typically a string from paste or editor). */
   newValue: unknown;
+  /**
+   * The value itself when it comes from a cell of the grid (copy and paste,
+   * moving, filling), where `newValue` is the text one would type for it.
+   * Undefined for what was typed or came from outside; null for a blank cell.
+   */
+  sourceValue?: unknown;
   /** The current value of the cell before the edit. */
   oldValue: unknown;
   /** The row data item. */

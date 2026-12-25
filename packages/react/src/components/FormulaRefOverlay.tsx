@@ -27,6 +27,8 @@ export interface FormulaRefOverlayProps {
 }
 
 /** Shared SVG rect style  -  avoids recreating on every render. */
+const LAST_SHEET_ROW = 1_048_575;
+const LAST_SHEET_COL = 16_383;
 const CRISP_EDGES: React.CSSProperties = { shapeRendering: 'crispEdges' };
 
 function measureRef(
@@ -38,12 +40,22 @@ function measureRef(
   const endCol = (ref.endCol ?? ref.col) + colOffset;
   const endRow = ref.endRow ?? ref.row;
 
-  const tl = container.querySelector(
-    `[data-row-index="${ref.row}"][data-col-index="${startCol}"]`
-  ) as HTMLElement | null;
-  const br = container.querySelector(
-    `[data-row-index="${endRow}"][data-col-index="${endCol}"]`
-  ) as HTMLElement | null;
+  const cells = (row: number, col: number | undefined): NodeListOf<HTMLElement> => container.querySelectorAll(
+    `[data-row-index="${row}"]${col === undefined ? '[data-col-index]' : `[data-col-index="${col}"]`}`,
+  );
+  let tl = cells(ref.row, startCol)[0];
+  let br = cells(endRow, endCol)[0];
+  // Whole columns and rows reach further than the grid does. Those go around the cells that are there.
+  if (endRow >= LAST_SHEET_ROW) {
+    const rowsOf = (col: number) => container.querySelectorAll<HTMLElement>(`[data-row-index][data-col-index="${col}"]`);
+    const last = rowsOf(endCol);
+    tl = rowsOf(startCol)[0];
+    br = last[last.length - 1];
+  } else if (endCol - colOffset >= LAST_SHEET_COL) {
+    const last = cells(endRow, undefined);
+    tl = cells(ref.row, undefined)[0];
+    br = last[last.length - 1];
+  }
 
   if (!tl || !br) return null;
 

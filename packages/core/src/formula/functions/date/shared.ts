@@ -1,3 +1,5 @@
+import { orThrow, type Args } from '../../arguments';
+import { textToNumber } from '../../textNumbers';
 import { FormulaError } from '../../types';
 
 const DAY_MS = 86_400_000;
@@ -22,36 +24,47 @@ export function utcDate(year: number, month: number, day: number): Date {
   return date;
 }
 
+/** ISO text, which may have a time and a zone. */
+const ISO_DATE = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+
 export function toDate(val: unknown): Date | FormulaError {
   if (val instanceof FormulaError) return val;
-  let date: Date;
-  if (typeof val === 'number') {
-    if (!Number.isFinite(val) || val < 0 || val >= MAX_DATE_SERIAL) return new FormulaError('#NUM!', 'Invalid serial date');
-    const days = val >= 60 ? val - 1 : val;
-    date = new Date(EPOCH + Math.round(days * DAY_MS));
-    if (Math.floor(val) === 60) leapDayDates.set(date, val);
-  } else if (val instanceof Date) {
-    date = new Date(val);
+  if (val === null || val === undefined) return toDate(0);
+  if (val instanceof Date) {
+    const date = new Date(val);
     const leapDay = leapDayDates.get(val);
     if (leapDay !== undefined) leapDayDates.set(date, leapDay);
-  } else if (typeof val === 'string' && val.length <= 32767) {
-    // ISO dates/times without a zone represent the same calendar value everywhere.
-    const leapDay = /^1900-02-29(?:$|T)/.test(val);
-    const input = leapDay ? val.replace('1900-02-29', '1900-02-28') : val;
-    const text = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(input) ? `${input}Z` : input;
-    date = new Date(text);
-    if (!/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(input) && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(input) && !Number.isNaN(date.getTime())) {
-      const local = date;
-      date = utcDate(local.getFullYear(), local.getMonth(), local.getDate());
-      date.setUTCHours(local.getHours(), local.getMinutes(), local.getSeconds(), local.getMilliseconds());
+    return checked(date);
+  }
+  if (typeof val === 'string') {
+    const text = val.trim();
+    if (!ISO_DATE.test(text)) {
+      const serial = textToNumber(text);
+      return serial === undefined ? new FormulaError('#VALUE!', 'Text is not a date') : toDate(serial);
     }
+    const leapDay = text.startsWith('1900-02-29');
+    const input = leapDay ? text.replace('1900-02-29', '1900-02-28') : text;
+    // Without a zone it is the same calendar value everywhere.
+    const date = new Date(/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(input) || input.length === 10 ? input : `${input}Z`);
     if (leapDay && !Number.isNaN(date.getTime())) leapDayDates.set(date, 60 + (date.getTime() - utcDate(1900, 1, 28).getTime()) / DAY_MS);
-  } else return new FormulaError('#VALUE!', 'Cannot convert value to date');
+    return checked(date);
+  }
+  if (typeof val !== 'number') return new FormulaError('#VALUE!', 'Cannot convert value to date');
+  if (!Number.isFinite(val) || val < 0 || val >= MAX_DATE_SERIAL) return new FormulaError('#NUM!', 'Invalid serial date');
+  const date = new Date(EPOCH + Math.round((val >= 60 ? val - 1 : val) * DAY_MS));
+  if (Math.floor(val) === 60) leapDayDates.set(date, val);
+  return checked(date);
+}
+
+function checked(date: Date): Date | FormulaError {
   if (Number.isNaN(date.getTime())) return new FormulaError('#VALUE!', 'Invalid date');
   const serial = dateToSerial(date);
-  if (serial instanceof FormulaError) return serial;
-  return date;
+  return serial instanceof FormulaError ? serial : date;
 }
+
+/** A date argument, and the number of its day. */
+export function dateArg(args: Args, index: number): Date { return orThrow(toDate(args.value(index))); }
+export function dayArg(args: Args, index: number): number { return orThrow(serialDay(args.value(index))); }
 
 /**
  * Date-producing functions return a Date at UTC midnight (the calendar day in

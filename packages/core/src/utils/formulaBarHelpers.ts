@@ -5,8 +5,7 @@
  * Uses the formula tokenizer to parse CELL_REF and range tokens.
  */
 
-import { tokenize } from '../formula/tokenizer';
-import { columnLetterToIndex } from './cellReference';
+import { findReferences } from '../formula/referenceRewriter';
 
 /** A parsed reference from a formula  -  either a single cell or a range. */
 export interface FormulaReference {
@@ -19,25 +18,6 @@ export interface FormulaReference {
   colorIndex: number;
 }
 
-/** Regex matching $?LETTERS$?DIGITS  -  same as the tokenizer's CELL_REF pattern. */
-const CELL_REF_RE = /^\$?([A-Za-z]+)\$?(\d+)$/;
-
-function parseCellRefCoords(ref: string): { col: number; row: number } | null {
-  const m = ref.match(CELL_REF_RE);
-  if (!m) return null;
-  const letters = m[1];
-  const digits = m[2];
-  if (letters === undefined || digits === undefined) return null;
-  return { col: columnLetterToIndex(letters), row: parseInt(digits, 10) - 1 };
-}
-
-/**
- * Extract all cell and range references from a formula string.
- * Each reference gets a cycling colorIndex for UI highlighting.
- *
- * @param formula - The formula string including the leading '='.
- * @returns Array of references found in the formula.
- */
 /**
  * Handle Enter/Escape key events in the formula bar input.
  * Shared by the React UI packages.
@@ -136,55 +116,22 @@ export function insertReferenceAtCursor(
   return { text: newText, cursorPos: replaceStart + reference.length };
 }
 
-export function extractFormulaReferences(formula: string): FormulaReference[] {
+/**
+ * The cells to outline while a formula is typed. References to another sheet
+ * are left out, and those to `sheet`, the name of the one on screen, are in.
+ */
+export function extractFormulaReferences(formula: string, sheet?: string): FormulaReference[] {
   if (formula?.[0] !== '=') return [];
-  const refs: FormulaReference[] = [];
-  let colorIdx = 0;
-  try {
-    const tokens = tokenize(formula.substring(1));
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i];
-      if (tok === undefined) continue;
-      if (tok.type === 'CELL_REF') {
-        // Check if next tokens form a range: CELL_REF COLON CELL_REF
-        const colonTok = tokens[i + 1];
-        const endTok = tokens[i + 2];
-        if (
-          i + 2 < tokens.length &&
-          colonTok !== undefined &&
-          endTok !== undefined &&
-          colonTok.type === 'COLON' &&
-          endTok.type === 'CELL_REF'
-        ) {
-          const start = parseCellRefCoords(tok.value);
-          const end = parseCellRefCoords(endTok.value);
-          if (start && end) {
-            refs.push({
-              type: 'range',
-              col: start.col,
-              row: start.row,
-              endCol: end.col,
-              endRow: end.row,
-              colorIndex: colorIdx++ % 6,
-            });
-            i += 2; // skip COLON + end CELL_REF
-            continue;
-          }
-        }
-        // Single cell ref
-        const coords = parseCellRefCoords(tok.value);
-        if (coords) {
-          refs.push({
-            type: 'cell',
-            col: coords.col,
-            row: coords.row,
-            colorIndex: colorIdx++ % 6,
-          });
-        }
-      }
-    }
-  } catch {
-    // Tokenizer may fail on partial formulas  -  return what we have
+  // Text or the name of a sheet may not be finished yet.
+  for (const rest of ['', '"', "'!"]) {
+    try {
+      return findReferences(formula + rest)
+        .filter((reference) => reference.sheet === undefined || reference.sheet.toLowerCase() === sheet?.toLowerCase())
+        .map(({ kind, start, end }, i) => ({
+          type: kind === 'cell' ? 'cell' : 'range', col: start.col, row: start.row, colorIndex: i % 6,
+          ...(kind === 'cell' ? {} : { endCol: end.col, endRow: end.row }),
+        }));
+    } catch { /* Not finished in this way. */ }
   }
-  return refs;
+  return [];
 }

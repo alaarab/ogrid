@@ -24,11 +24,16 @@ export function toDateTimestamp(value: unknown): number {
 
 /**
  * Default (no custom `compare`, non-date) sort key: numbers as-is, everything
- * else lowercased text, null/undefined/NaN as `undefined`.
+ * else lowercased text, blanks (null, '', NaN) as `undefined`. In a numeric
+ * column text such as "12.50" is a number too.
  */
-export function toSortKey(value: unknown): string | number | undefined {
-  if (value == null) return undefined;
+export function toSortKey(value: unknown, isNumeric?: boolean): string | number | undefined {
+  if (value == null || value === '') return undefined;
   if (typeof value === 'number') return Number.isNaN(value) ? undefined : value;
+  if (isNumeric || typeof value === 'bigint') {
+    const n = toFilterNumber(value);
+    if (!Number.isNaN(n)) return n;
+  }
   return String(value).toLowerCase();
 }
 
@@ -82,12 +87,13 @@ export interface PreparedConditionFilter {
   conditions: PreparedCondition[];
 }
 
-/** Blank for condition filters: null/undefined, whitespace-only text, or NaN. */
+/** Blank for condition filters: null/undefined, whitespace-only text, NaN, an invalid Date or an empty array. */
 export function isBlankCellValue(value: unknown): boolean {
   if (value == null) return true;
   if (typeof value === 'string') return value.trim() === '';
   if (typeof value === 'number') return Number.isNaN(value);
-  return false;
+  if (value instanceof Date) return Number.isNaN(value.getTime());
+  return Array.isArray(value) && value.length === 0;
 }
 
 /**
@@ -96,6 +102,7 @@ export function isBlankCellValue(value: unknown): boolean {
  */
 export function toFilterNumber(value: unknown): number {
   if (typeof value === 'number') return value;
+  if (typeof value === 'bigint') return Number(value);
   if (typeof value !== 'string') return NaN;
   const text = value.trim().replace(/,/g, '');
   return text === '' ? NaN : Number(text);
