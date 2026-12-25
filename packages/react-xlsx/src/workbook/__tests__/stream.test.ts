@@ -81,6 +81,38 @@ describe('reading a file bit by bit', () => {
 });
 
 describe('writing a file bit by bit', () => {
+  test('aborting from a callback stops the current flush and prevents completion', async () => {
+    const reason = new Error('cancelled');
+    let calls = 0;
+    const writer: XlsxStreamWriter = new XlsxStreamWriter(() => {
+      calls++;
+      return writer.abort(reason);
+    });
+    const sheet = writer.addWorksheet();
+    sheet.addRow(['partial']);
+    await expect(writer.flush(sheet)).rejects.toBe(reason);
+    await writer.abort();
+    await expect(writer.finish()).rejects.toBe(reason);
+    expect(calls).toBe(1);
+  });
+
+  test('an interrupted row source aborts the stream and preserves the source error', async () => {
+    const reason = new Error('source disconnected');
+    const aborted: unknown[] = [];
+    const target = new WritableStream<Uint8Array>({
+      abort(error) { aborted.push(error); throw new Error('cleanup failed'); },
+    });
+    const writer = new XlsxStreamWriter(target as globalThis.WritableStream<Uint8Array>);
+    async function* interrupted() {
+      yield [1];
+      throw reason;
+    }
+    await expect(writer.addRows(writer.addWorksheet(), interrupted(), 1)).rejects.toBe(reason);
+    await expect(writer.finish()).rejects.toBe(reason);
+    expect(target.locked).toBe(false);
+    expect(aborted).toEqual([reason]);
+  });
+
   test('finishes and releases a stream with zero high water mark', async () => {
     const chunks: Uint8Array[] = [];
     const target = new WritableStream<Uint8Array>({ write(chunk) { chunks.push(chunk); } }, { highWaterMark: 0 });
