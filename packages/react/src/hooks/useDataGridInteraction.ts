@@ -610,7 +610,7 @@ export function useDataGridInteraction<T>(
           const cells = resolveCutMoves({
             cut: captureCutSource(source, items, visibleCols, getRowId, ''), text: '',
             pasteEvents: events.filter((event) => !isClear(event)), pastedFormulaCells: movedFormulas,
-            anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId,
+            anchorRow: targetRow, anchorCol: targetCol, items, visibleCols, rowKeyOf: getRowId, copy,
           });
           if (copy) onCellsCopied(cells.map(({ fromRow, fromCol, toRow, toCol }) => ({ from: placeInSheet(fromRow, fromCol), toRow, toCol })));
           else onCellsMoved(cells);

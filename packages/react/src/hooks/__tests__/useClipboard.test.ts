@@ -768,6 +768,7 @@ describe('useClipboard', () => {
       rerender();
       await act(async () => { await result.current.handlePaste(); });
       expect(formulas.get('0,0')).toBe('=C1');
+      expect(formulas.get('0,1')).toBe('=B2');
       expect(events).toEqual([]);
     });
 

@@ -6,6 +6,7 @@ import {
   applyCutClear,
   captureCutSource,
   resolveCutClear,
+  resolveCutMoves,
 } from '../clipboardHelpers';
 import type { IColumnDef } from '../../types/columnTypes';
 import type { ISelectionRange } from '../../types/dataGridTypes';
@@ -329,6 +330,17 @@ describe('captureCutSource / resolveCutClear', () => {
     const events = resolveCutClear({ cut, text: 'x\ty\n', pasteEvents, anchorRow: 0, anchorCol: 0, items: now, visibleCols: cols, rowKeyOf });
     // Only column a's destination accepted the paste, so only a is cleared.
     expect(events.map((e) => [e.rowIndex, e.columnId, e.newValue])).toEqual([[2, 'a', '']]);
+  });
+
+  it('only relocates references for sources that can actually be cleared', () => {
+    const rows = items();
+    const visibleCols = [{ ...cols[0]!, editable: (item: Item) => item.id !== 1 }, cols[1]!];
+    const cut = captureCutSource(makeRange(0, 0, 0, 1), rows, visibleCols, rowKeyOf, 'x\ty');
+    const pasteEvents = applyPastedValues([['x', 'y']], 1, 0, rows, visibleCols);
+    const params = { cut, text: cut.text, pasteEvents, anchorRow: 1, anchorCol: 0, items: rows, visibleCols, rowKeyOf };
+    expect(pasteEvents).toHaveLength(2);
+    expect(resolveCutClear(params).map(event => event.columnId)).toEqual(['b']);
+    expect(resolveCutMoves(params)).toEqual([{ fromRow: 0, fromCol: 1, toRow: 1, toCol: 1 }]);
   });
 
   it('counts pasted formula cells as written, and clears nothing for other text', () => {

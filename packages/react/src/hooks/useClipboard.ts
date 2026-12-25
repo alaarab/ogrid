@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
+import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, resolveCutSources, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
 import type { ICutSource, IMovedCell } from '@alaarab/ogrid-core';
 import { formatSelectionAsTsv, parseTsvClipboard, applyPastedValues } from '../utils';
 import { normalizeSelectionRange } from '../types';
@@ -386,6 +386,14 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     const plannedFormulaKeys: { row: number; columnId: string }[] = [];
     const flatColumns = flatColumnsRef.current;
     const setFormula = setFormulaRef.current;
+    const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
+    const getFormula = (row: number, id: string) => {
+      if (isOnPage(row)) return cutFormula(row, id);
+      const col = flatColumns?.findIndex(column => column.columnId === id) ?? -1;
+      return col >= 0 ? offScreenRef.current.getSheetFormula?.(col, sheetRowOf(row)) : undefined;
+    };
+    const sources = cut ? resolveCutSources({ cut, text, anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current }) : undefined;
+    const moving = sources && formulasRef.current ? new Set(sources.map(cell => `${cell.toRow}|${cell.toCol}`)) : undefined;
     const formulaOptions = formulasRef.current && flatColumns && !valuesOnly
       ? {
           colOffset,
@@ -398,8 +406,8 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
             if (afterBatch) write(accepted);
             else if (write() !== false) accepted();
           }),
-          // A cut moves formulas unchanged (Excel); a copy shifts them.
-          source: cut ? undefined : copy?.source,
+          source: copy?.source,
+          isMove: moving && ((row: number, col: number) => moving.has(`${row}|${col}`)),
           formulaRow: sheetRowOf,
           names: formulaNamesRef.current,
         }
@@ -412,25 +420,20 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
         if (afterBatch) onCellValueChanged(toReport(evt), () => { acceptedPasteEvents.push(evt); });
         else if (onCellValueChanged(toReport(evt)) !== false) acceptedPasteEvents.push(evt);
       }
-      const sheet = cut ? withCutCells(cut, items, visibleCols) : { items, visibleCols };
-      const getFormula = (row: number, id: string) => {
-        if (isOnPage(row)) return cutFormula(row, id);
-        const col = flatColumns?.findIndex(column => column.columnId === id) ?? -1;
-        return col >= 0 ? offScreenRef.current.getSheetFormula?.(col, sheetRowOf(row)) : undefined;
-      };
       if (cut) previewCutClears?.(accepted => resolveCutClear({ cut, text,
         pasteEvents: pasteEvents.filter(event => accepted(sheetRowOf(event.rowIndex), event.columnId)),
         pastedFormulaCells: plannedFormulaKeys.filter(cell => accepted(sheetRowOf(cell.row), cell.columnId)).map(cell => `${cell.row}|${cell.columnId}`),
-        anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current,
+        anchorRow, anchorCol, ...sheet, rowKeyOf, sources,
       }).map(toReport));
       const clearSource = () => { if (cut) {
-        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, getFormula, isCoveredCell: isCoveredCellRef.current };
-        const moves = resolveCutMoves(moved);
-        for (const evt of resolveCutClear(moved)) {
+        const moved = { cut, text, pasteEvents: acceptedPasteEvents, pastedFormulaCells: pastedFormulaKeys, anchorRow, anchorCol, ...sheet, rowKeyOf, sources };
+        const clears: ICellValueChangedEvent<T>[] = [];
+        const moves = resolveCutMoves({ ...moved, onClear: event => clears.push(event) });
+        for (const evt of clears) {
           if (onCutClear) onCutClear(toReport(evt), isOnPage(evt.rowIndex) ? undefined : sheetRowOf(evt.rowIndex));
           else onCellValueChanged(toReport(evt));
         }
-        onCellsMoved?.(moves.map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
+        if (moves.length) onCellsMoved?.(moves.map((cell) => ({ ...cell, fromRow: placeOf(cell.fromRow), toRow: placeOf(cell.toRow) })));
       } };
       const { owner, sheetName, onCellsCopied } = originRef.current;
       const source = !cut && !valuesOnly && copy?.owner === owner ? copy.source : undefined;

@@ -363,6 +363,7 @@ export {
   captureCutSource,
   resolveCutClear,
   resolveCutMoves,
+  resolveCutSources,
   copyCells,
   isSameClipboardText,
   tilePastedRows,
