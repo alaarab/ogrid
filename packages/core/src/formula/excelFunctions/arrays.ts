@@ -17,7 +17,7 @@ function build(rows: number, cols: number, args: Args, value: (row: number, col:
 }
 
 /** What fills the places without a value: an argument, or #N/A. */
-const NOTHING = new FormulaError('#N/A', 'There is no value here');
+const NOTHING = /* @__PURE__ */ new FormulaError('#N/A', 'There is no value here');
 const padding = (args: Args, index: number) => args.given(index) ? tableOf(args, index)[0]?.[0] : NOTHING;
 
 /** Rows and columns of the first argument: as cells when it is a range. */

@@ -22,7 +22,7 @@ import { ERROR_CODES, type Workbook } from './workbook';
 import type { DateOrder, TypedValue } from './workbook/typedText';
 import { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
 
-const MediaLayer = lazy(() => import('./XlsxMediaLayer').then((m) => ({ default: m.XlsxMediaLayer })));
+const MediaLayer = /* @__PURE__ */ lazy(() => import('./XlsxMediaLayer').then((m) => ({ default: m.XlsxMediaLayer })));
 
 export interface XlsxGridProps {
   workbook: Workbook;

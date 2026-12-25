@@ -30,7 +30,7 @@ export function compactModules(transform) {
     const prefix = entries[0]?.[1].slice(0, 2);
     if (entries.length && entries.every(([, value], index) => value === prefix + index.toString(36))) {
       const names = JSON.stringify(entries.map(([name]) => name).join(' '));
-      result.pluginData.exports = `Object.fromEntries(${names}.split(' ').map((name,index)=>[name,${JSON.stringify(prefix)}+index.toString(36)]))`;
+      result.pluginData.exports = `/* @__PURE__ */ Object.fromEntries(/* @__PURE__ */ ${names}.split(' ').map((name,index)=>[name,${JSON.stringify(prefix)}+index.toString(36)]))`;
     }
     return result;
   };

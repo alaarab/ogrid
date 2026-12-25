@@ -32,7 +32,7 @@ function chooseEach(args: Args, choose: (cells: unknown[]) => unknown): ASTNode 
   }));
 }
 
-const NO_CHOICE = new FormulaError('#N/A', 'Nothing matches');
+const NO_CHOICE = /* @__PURE__ */ new FormulaError('#N/A', 'Nothing matches');
 
 export function registerLogicalFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('IF', defineReference(2, 3, (args) => {

@@ -118,7 +118,7 @@ export function compareForSort(left: unknown, right: unknown, order: number): nu
 }
 
 /** Puts é between e and f. */
-const textOrder = new Intl.Collator('en');
+const textOrder = /* @__PURE__ */ new Intl.Collator('en');
 
 /** Excel looks at 15 digits, so 0.1+0.2 equals 0.3. */
 function isSameNumber(a: number, b: number): boolean {

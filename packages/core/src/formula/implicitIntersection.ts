@@ -16,14 +16,14 @@ const listOf = (entries: ReadonlyArray<readonly [Arguments, string]>): ReadonlyM
   new Map(entries.flatMap(([which, names]) => names.split(' ').map((name) => [name, which] as const)));
 
 /** Arguments that always were arrays, so that `SUMPRODUCT((A1:A9>5)*B1:B9)` needs nothing special. */
-const ARRAYS = listOf([
+const ARRAYS = /* @__PURE__ */ listOf([
   [all, 'SUMPRODUCT MMULT MDETERM MINVERSE TRANSPOSE SUMX2MY2 SUMX2PY2 SUMXMY2 MODE MODE.SNGL MODE.MULT CORREL PEARSON RSQ SLOPE INTERCEPT STEYX COVAR COVARIANCE.P COVARIANCE.S CHITEST CHISQ.TEST FTEST F.TEST'],
   // These came with formulas that spill.
   [all, 'LET LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY FILTER SORT SORTBY UNIQUE SEQUENCE RANDARRAY XLOOKUP XMATCH TEXTSPLIT TEXTBEFORE TEXTAFTER VSTACK HSTACK TOCOL TOROW TAKE DROP EXPAND CHOOSEROWS CHOOSECOLS WRAPROWS WRAPCOLS ARRAYTOTEXT VALUETOTEXT'],
   [first, 'INDEX'], [firstTwo, 'TTEST T.TEST PROB'], [afterFirst, 'LOOKUP FORECAST FORECAST.LINEAR'], [(i) => i > 1, 'AGGREGATE'],
 ]);
 /** Arguments that are one value, besides those the functions say so about. */
-const VALUES = listOf([
+const VALUES = /* @__PURE__ */ listOf([
   [all, 'IFERROR IFNA IFS SWITCH CONCATENATE RANDBETWEEN RATE NETWORKDAYS.INTL WORKDAY.INTL INDIRECT HYPERLINK'],
   [first, 'IF CHOOSE NPV SUBTOTAL AGGREGATE'], [afterFirst, 'OFFSET IRR MIRR'],
 ]);

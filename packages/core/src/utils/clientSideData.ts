@@ -8,7 +8,7 @@ import { createQuickFilterPredicate } from './quickFilter';
 import { createMultiSelectMatcher } from './multiSelectFilter';
 import { compareSortKeys, compareTimestamps, toDateTimestamp, toSortKey, createSortCollator } from '../workers/sortFilterPrimitives';
 
-const sortCollator = createSortCollator();
+const sortCollator = /* @__PURE__ */ createSortCollator();
 
 // Shared with the Web Worker path so both sort and filter identically.
 export { toDateTimestamp };

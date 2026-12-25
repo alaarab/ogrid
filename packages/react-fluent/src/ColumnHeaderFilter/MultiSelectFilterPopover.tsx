@@ -27,7 +27,7 @@ export interface MultiSelectFilterPopoverProps {
   onInputKeyDown: (e: React.KeyboardEvent) => void;
 }
 
-export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> = ({
+export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> = /* @__PURE__ */ Object.assign<React.FC<MultiSelectFilterPopoverProps>, { displayName: string }>(({
   inputLabel,
   searchText,
   onSearchChange,
@@ -145,6 +145,4 @@ export const MultiSelectFilterPopover: React.FC<MultiSelectFilterPopoverProps> =
       </div>
     </>
   );
-};
-
-MultiSelectFilterPopover.displayName = 'MultiSelectFilterPopover';
+}, { displayName: 'MultiSelectFilterPopover' });

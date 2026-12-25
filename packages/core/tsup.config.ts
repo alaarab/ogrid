@@ -9,6 +9,11 @@ export default defineConfig({
   clean: false, // rimraf dist handles cleanup
   dts: false,   // tsc --emitDeclarationOnly handles types
   target: 'es2020',
-  minify: true,
+  // Everything `minify` does except whitespace, which would also strip the PURE
+  // marks that let apps drop what they don't import.
+  esbuildOptions(options) {
+    options.minifySyntax = true;
+    options.minifyIdentifiers = true;
+  },
   outExtension: () => ({ js: '.js' }),
 });

@@ -139,4 +139,4 @@ function FormulaRefOverlayInner({
   );
 }
 
-export const FormulaRefOverlay = memo(FormulaRefOverlayInner);
+export const FormulaRefOverlay = /* @__PURE__ */ memo(FormulaRefOverlayInner);

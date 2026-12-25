@@ -76,7 +76,7 @@ export interface PaginationControlsBaseProps extends IPaginationControlsProps {
   classNames?: PaginationControlsBaseClassNames;
 }
 
-export const PaginationControlsBase: React.FC<PaginationControlsBaseProps> = React.memo((props) => {
+export const PaginationControlsBase: React.FC<PaginationControlsBaseProps> = /* @__PURE__ */ Object.assign<React.FC<PaginationControlsBaseProps>, { displayName: string }>(/* @__PURE__ */ React.memo((props) => {
   const {
     currentPage, pageSize, totalCount, onPageChange, onPageSizeChange,
     pageSizeOptions, entityLabelPlural, className, slots, classNames: cn = {},
@@ -190,6 +190,4 @@ export const PaginationControlsBase: React.FC<PaginationControlsBaseProps> = Rea
       {pageSizeNode}
     </nav>
   );
-});
-
-PaginationControlsBase.displayName = 'PaginationControlsBase';
+}), { displayName: 'PaginationControlsBase' });

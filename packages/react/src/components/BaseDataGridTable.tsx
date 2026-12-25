@@ -79,7 +79,7 @@ export type BaseDataGridTableProps<T> = IOGridDataGridProps<T> & {
   primitives: DataGridPrimitives;
 };
 
-const LazyDragDataGridTable = React.lazy(() => import('./DragDataGridTable.js'));
+const LazyDragDataGridTable = /* @__PURE__ */ React.lazy(() => import('./DragDataGridTable.js'));
 
 function makeDragFallbackInert(element: HTMLDivElement | null): void {
   // Set the DOM attribute directly: React 17/18 do not support the inert prop.

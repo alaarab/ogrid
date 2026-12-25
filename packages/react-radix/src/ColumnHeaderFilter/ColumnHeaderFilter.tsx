@@ -21,7 +21,7 @@ function FilterIcon(): React.ReactElement {
   return <span aria-hidden>{'\u25BE'}</span>;
 }
 
-const radixRenderers: FilterContentRenderers = createBaseFilterRenderers(
+const radixRenderers: FilterContentRenderers = /* @__PURE__ */ createBaseFilterRenderers(
   { MultiSelectFilterPopover, TextFilterPopover, PeopleFilterPopover },
   { popoverActions: styles.popoverActions, clearButton: styles.clearButton, applyButton: styles.applyButton },
   {
@@ -33,7 +33,7 @@ const radixRenderers: FilterContentRenderers = createBaseFilterRenderers(
   }
 );
 
-export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ React.memo((props) => {
+export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ Object.assign<React.FC<IColumnHeaderFilterProps>, { displayName: string }>(/* @__PURE__ */ React.memo((props) => {
   const {
     columnName,
     filterType,
@@ -118,6 +118,4 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
       </div>
     </div>
   );
-});
-
-ColumnHeaderFilter.displayName = 'ColumnHeaderFilter';
+}), { displayName: 'ColumnHeaderFilter' });

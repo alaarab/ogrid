@@ -69,7 +69,7 @@ const primitives: DataGridPrimitives = {
   DropIndicator,
   StatusBar,
   FindReplacePanel,
-  ValidationDialog: React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
+  ValidationDialog: /* @__PURE__ */ React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
   renderRowCheckbox: ({ checked, onCheckedChange, ariaLabel }) => (
     <Checkbox
       checked={checked}

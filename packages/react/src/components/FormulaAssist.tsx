@@ -50,7 +50,7 @@ export interface IFormulaAssistConfig {
  * Turns formula editing help on for formula bars and inline editors below it.
  * OGrid provides it when `formulas` is on; `null` (the default) turns it off.
  */
-export const FormulaAssistContext = React.createContext<IFormulaAssistConfig | null>(null);
+export const FormulaAssistContext = /* @__PURE__ */ React.createContext<IFormulaAssistConfig | null>(null);
 
 const ROOT_PROPS: Record<string, unknown> = {
   [CELL_EDITOR_ATTR]: '',

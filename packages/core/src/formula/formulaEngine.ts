@@ -65,7 +65,7 @@ interface EngineContext extends IFormulaContext {
   getFreshArrayRangeValues(range: ICellRange): unknown[][];
 }
 
-const REF_ERROR_NODE: ASTNode = { kind: 'error', error: new FormulaError('#REF!', 'Reference out of range') };
+const REF_ERROR_NODE: ASTNode = { kind: 'error', error: /* @__PURE__ */ new FormulaError('#REF!', 'Reference out of range') };
 
 /** These answer about where cells are and not about what is in them. */
 const POSITION_FUNCTIONS = new Set(['ROW', 'ROWS', 'COLUMN', 'COLUMNS']);

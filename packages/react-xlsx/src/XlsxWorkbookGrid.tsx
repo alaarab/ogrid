@@ -52,7 +52,7 @@ export type XlsxWorkbookGridProps = Source & {
   onDocument?: (document: XlsxWorkbookDocument) => void;
 };
 
-const StreamingWorkbookGrid = lazy(() => import('./StreamingWorkbookGrid'));
+const StreamingWorkbookGrid = /* @__PURE__ */ lazy(() => import('./StreamingWorkbookGrid'));
 
 export function XlsxWorkbookGrid(props: XlsxWorkbookGridProps) {
   if ('blob' in props && props.blob && (props.streaming ?? (!props.onDocument && props.blob.size >= 1024 ** 2))) {

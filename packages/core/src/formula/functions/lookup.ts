@@ -97,7 +97,7 @@ function search(list: List, wanted: unknown, mode: number, order: number, contex
   return best;
 }
 
-const NOT_FOUND = new FormulaError('#N/A', 'No match found');
+const NOT_FOUND = /* @__PURE__ */ new FormulaError('#N/A', 'No match found');
 
 /** VLOOKUP, and HLOOKUP with rows and columns exchanged. */
 function tableLookup(isAcross: boolean): IFormulaFunction {

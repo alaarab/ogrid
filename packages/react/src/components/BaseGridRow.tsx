@@ -362,4 +362,4 @@ function GridRowInner(props: BaseGridRowProps) {
   );
 }
 
-export const GridRow = React.memo(GridRowInner, areGridRowPropsEqual);
+export const GridRow = /* @__PURE__ */ React.memo(GridRowInner, areGridRowPropsEqual);

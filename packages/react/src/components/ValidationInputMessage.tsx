@@ -7,7 +7,7 @@ export interface ValidationInputMessageProps {
   primitives: DataGridPrimitives;
 }
 
-const Message = React.lazy(() => import('./CellNotePopoverContent').then(m => ({ default: m.ValidationInputMessage })));
+const Message = /* @__PURE__ */ React.lazy(() => import('./CellNotePopoverContent').then(m => ({ default: m.ValidationInputMessage })));
 
 /** Keep prompt positioning and portal UI off grids without input messages. */
 export function ValidationInputMessage(props: ValidationInputMessageProps): React.ReactElement {

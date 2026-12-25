@@ -18,7 +18,7 @@ import styles from './ColumnHeaderFilter.module.scss';
 
 export type { IColumnHeaderFilterProps };
 
-export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ React.memo((props) => {
+export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ Object.assign<React.FC<IColumnHeaderFilterProps>, { displayName: string }>(/* @__PURE__ */ React.memo((props) => {
   const {
     columnName,
     filterType,
@@ -206,6 +206,4 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
       </div>
     </div>
   );
-});
-
-ColumnHeaderFilter.displayName = 'ColumnHeaderFilter';
+}), { displayName: 'ColumnHeaderFilter' });

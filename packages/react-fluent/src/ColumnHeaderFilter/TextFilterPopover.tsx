@@ -17,7 +17,7 @@ export interface TextFilterPopoverProps {
   onInputKeyDown: (e: React.KeyboardEvent) => void;
 }
 
-export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
+export const TextFilterPopover: React.FC<TextFilterPopoverProps> = /* @__PURE__ */ Object.assign<React.FC<TextFilterPopoverProps>, { displayName: string }>(({
   inputLabel,
   value,
   onValueChange,
@@ -69,6 +69,4 @@ export const TextFilterPopover: React.FC<TextFilterPopoverProps> = ({
       </button>
     </div>
   </>
-);
-
-TextFilterPopover.displayName = 'TextFilterPopover';
+), { displayName: 'TextFilterPopover' });

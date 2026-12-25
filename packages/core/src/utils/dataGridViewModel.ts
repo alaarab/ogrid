@@ -279,6 +279,20 @@ export interface CellRenderDescriptor {
 // ---------------------------------------------------------------------------
 
 /**
+ * Stride of a flat cache key: rowIndex * MAX_COL_STRIDE + colIdx. 2^21 columns x
+ * 2^32 rows stays within Number.MAX_SAFE_INTEGER, so keys are exact for every
+ * array-addressable row. Wider column indexes skip the cache.
+ */
+const MAX_COL_STRIDE = 2 ** 21;
+
+/**
+ * Safety limit: if the cache grows past this many entries (e.g. after heavy
+ * data swaps without a clear()), wipe it to prevent unbounded memory growth.
+ * The cache rebuilds organically during the next render pass.
+ */
+const MAX_ENTRIES = 100_000;
+
+/**
  * Per-grid cache for cell render descriptors.
  *
  * Problem: A 50-column × 100-row grid calls getCellRenderDescriptor 5,000 times per render.
@@ -303,20 +317,6 @@ export interface CellRenderDescriptor {
  *   getCellRenderDescriptor(item, col, rowIndex, colIdx, input, descriptorCache.current);
  */
 export class CellDescriptorCache {
-  /**
-   * Stride used to compute a flat cache key: rowIndex * MAX_COL_STRIDE + colIdx.
-   * 2^21 columns x 2^32 rows stays within Number.MAX_SAFE_INTEGER, so keys are
-   * exact for every array-addressable row. Wider column indexes skip the cache.
-   */
-  private static readonly MAX_COL_STRIDE = 2 ** 21;
-
-  /**
-   * Safety limit: if the cache grows past this many entries (e.g. after heavy
-   * data swaps without a clear()), wipe it to prevent unbounded memory growth.
-   * The cache rebuilds organically during the next render pass.
-   */
-  private static readonly MAX_ENTRIES = 100_000;
-
   private readonly cache = new Map<number, { version: string; item: unknown; value: unknown; descriptor: CellRenderDescriptor }>();
 
   /** Last seen volatile version string. Used to detect when to skip per-cell version checks. */
@@ -389,8 +389,8 @@ export class CellDescriptorCache {
    * same row object and raw cell value, else undefined.
    */
   lookup(rowIndex: number, colIdx: number, version: string, item?: unknown, value?: unknown): CellRenderDescriptor | undefined {
-    if (colIdx >= CellDescriptorCache.MAX_COL_STRIDE) return undefined;
-    const entry = this.cache.get(rowIndex * CellDescriptorCache.MAX_COL_STRIDE + colIdx);
+    if (colIdx >= MAX_COL_STRIDE) return undefined;
+    const entry = this.cache.get(rowIndex * MAX_COL_STRIDE + colIdx);
     // Cache hit only when the volatile state, the row object and the raw value are unchanged for this cell.
     return entry !== undefined && entry.version === version && entry.item === item && Object.is(entry.value, value)
       ? entry.descriptor
@@ -399,10 +399,10 @@ export class CellDescriptorCache {
 
   /** Store a descriptor computed under `version` for `item`/`value`. */
   store(rowIndex: number, colIdx: number, version: string, descriptor: CellRenderDescriptor, item?: unknown, value?: unknown): void {
-    if (colIdx >= CellDescriptorCache.MAX_COL_STRIDE) return;
+    if (colIdx >= MAX_COL_STRIDE) return;
     // Safety valve: prevent unbounded growth after heavy data swaps.
-    if (this.cache.size >= CellDescriptorCache.MAX_ENTRIES) this.cache.clear();
-    this.cache.set(rowIndex * CellDescriptorCache.MAX_COL_STRIDE + colIdx, { version, item, value, descriptor });
+    if (this.cache.size >= MAX_ENTRIES) this.cache.clear();
+    this.cache.set(rowIndex * MAX_COL_STRIDE + colIdx, { version, item, value, descriptor });
   }
 
   /**

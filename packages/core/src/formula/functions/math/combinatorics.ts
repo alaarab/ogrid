@@ -9,7 +9,7 @@ function choice(args: Args): [n: number, k: number] {
   return [n, k];
 }
 
-const TOO_LARGE = new FormulaError('#NUM!', 'Result too large');
+const TOO_LARGE = /* @__PURE__ */ new FormulaError('#NUM!', 'Result too large');
 
 function wholeNumbers(args: Args): number[] {
   const numbers: number[] = [];
