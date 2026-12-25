@@ -2,7 +2,7 @@
 // loses nothing (a plain number, string or boolean, or one of the small
 // classes below) and its look as a number into the workbook's style table.
 
-import { dateToSerial, formatWithNumFmt, serialToDate } from '../numFmt';
+import { dateToSerial, formatWithNumFmt, serialToDate } from '@alaarab/ogrid-core/number-format';
 import { toFileFormula } from '../formulaReferences';
 import { columnLetter, columnNumber, decodeAddress, encodeAddress, MAX_COLUMN, type Range } from './address';
 import { translateFormula } from './references';

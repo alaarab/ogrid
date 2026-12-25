@@ -15,7 +15,7 @@ import type { IDataValidationRule } from '@alaarab/ogrid-core';
 import { conditionalFormatsOf } from './conditionalFormats';
 import { FormatToolbar } from './FormatToolbar';
 import { gridLayoutProps, readSelection } from './gridAdapter';
-import { formatWithNumFmt, isDateFormat } from './numFmt';
+import { formatWithNumFmt, isDateFormat } from '@alaarab/ogrid-core/number-format';
 import type { WorkbookLoadOptions } from './loadWorkbook';
 import { cellKey, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
 import type { Workbook } from './workbook';

@@ -85,7 +85,7 @@ describe('undo and redo', () => {
     }
     while (at > 0) { document.undo('One'); expect(stateOf(document)).toBe(states[--at] as string); }
     expect(document.canUndo('One')).toBe(false);
-    while (at < states.length - 1) document.redo('One'), at++;
+    while (at < states.length - 1) { document.redo('One'); at++; }
     expect(stateOf(document)).toBe(states[at] as string);
   });
 

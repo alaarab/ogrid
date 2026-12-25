@@ -1,12 +1,12 @@
 // Excel number-format (numFmt) display formatter. Pure module.
 //
 // Covers what real workbooks use day to day: General, fixed decimals,
-// thousands separators, scaling commas, percent, currency literals and
+// thousands separators, scaling commas, percent, fractions, currency literals and
 // [$€-407] locale currency tags, scientific notation, up to four sections
 // (positive;negative;zero;text) with [Red]-style colors and [>=100]
 // conditions, text placeholders (@), _x spacing, *x fill, and date/time
 // tokens including elapsed [h]:mm:ss and fractional seconds.
-// Not covered: fractions (# ?/?) render as decimals, locale-specific
+// Not covered: locale-specific
 // separators (output is always en-US: "," groups, "." decimals), and the
 // system long-date/long-time formats ([$-F800], [$-F400]).
 
@@ -101,7 +101,10 @@ export function formatWithNumFmt(value: unknown, numFmt: string | undefined): Fo
 export function formatGeneral(num: number): string {
   if (num === 0) return '0';
   const abs = Math.abs(num);
-  if (abs >= 1e11 || abs < 1e-9) {
+  // Without this many decimals a small number loses digits.
+  const small = abs < 1e-4 ? abs.toFixed(12).replace(/0+$/, '') : '';
+  if (small && small.length <= 11) return `${num < 0 ? '-' : ''}${small}`;
+  if (abs >= 1e11 || small) {
     const [mantissa = '', exp = '0'] = num.toExponential(5).split('e');
     const m = mantissa.replace(/\.?0+$/, '');
     const e = Number(exp);
@@ -170,7 +173,10 @@ function testCondition(cond: NonNullable<Section['condition']>, n: number): bool
 }
 
 function pickSection(rawSections: string[], num: number): { section: Section; negativeHandled: boolean } {
-  const numeric = rawSections.slice(0, 3).map(parseSection);
+  const last = rawSections.length - 1;
+  // A last section with @ is the one for text. Numbers have none then, or those before it.
+  const numeric = rawSections.slice(0, last < 3 && rawSections[last]?.replace(/"[^"]*"|\\./g, '').includes('@') ? last : 3).map(parseSection);
+  if (!numeric.length) return { section: { body: 'General' }, negativeHandled: false };
   if (numeric.some((s) => s.condition)) {
     for (let i = 0; i < numeric.length; i++) {
       const s = numeric[i] as Section;
@@ -285,11 +291,69 @@ function roundTo(n: number, decimals: number): number {
   return Number.isFinite(r) ? Math.sign(n) * r : n;
 }
 
+/** The digits of a whole number of 21 or fewer digits, in the places of its placeholders. */
+function inPlaces(digits: string, places: Token[], side: 'left' | 'right'): string {
+  const width = places.length;
+  if (places.some((t) => t.kind === 'digit' && t.ch === '0')) return digits.padStart(places.filter((t) => t.kind === 'digit' && t.ch === '0').length, '0');
+  if (!places.some((t) => t.kind === 'digit' && t.ch === '?')) return digits;
+  return side === 'left' ? digits.padStart(width) : digits.padEnd(width);
+}
+
+/** `# ?/?` and `# ?/16`. Undefined when the format isn't one of those. */
+function formatFraction(num: number, tokens: Token[]): string | undefined {
+  const slash = tokens.findIndex((t, i) => t.kind === 'literal' && t.text === '/' && tokens[i - 1]?.kind === 'digit');
+  if (slash < 0) return undefined;
+  let start = slash;
+  while (tokens[start - 1]?.kind === 'digit') start--;
+  let end = slash + 1;
+  while (tokens[end]?.kind === 'digit' || /^\d$/.test(literalOf(tokens[end] ?? { kind: 'text' }))) end++;
+  const [numerators, denominators] = [tokens.slice(start, slash), tokens.slice(slash + 1, end)];
+  if (!denominators.length || tokens.some((t) => t.kind === 'point' || t.kind === 'exp')) return undefined;
+  const isFixed = denominators[0]?.kind === 'literal';
+  const whole = tokens.slice(0, start).filter((t) => t.kind === 'digit');
+  const size = Math.abs(num);
+  const integer = whole.length ? Math.floor(size) : 0;
+  const rest = size - integer;
+  let bottom = isFixed ? Number(denominators.map((t) => literalOf(t) || '0').join('')) : 1;
+  if (!isFixed) {
+    const most = 10 ** Math.min(4, denominators.length) - 1;
+    let error = Number.POSITIVE_INFINITY;
+    for (let d = 1; d <= most && error > 1e-12; d++) {
+      const off = Math.abs(rest - Math.round(rest * d) / d);
+      if (off < error - 1e-12) { error = off; bottom = d; }
+    }
+  }
+  let top = Math.round(rest * bottom);
+  const carry = whole.length && top === bottom ? 1 : 0;
+  if (carry) top = 0;
+  const parts: string[] = [num < 0 && (top || integer + carry) ? '-' : ''];
+  const isHidden = whole.length > 0 && top === 0;
+  let shown = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i] as Token;
+    if (i === start) {
+      const text = `${inPlaces(String(top), numerators, 'left')}/${isFixed ? bottom : inPlaces(String(bottom), denominators, 'right')}`;
+      parts.push(isHidden ? ' '.repeat(text.length) : text);
+      i = end - 1;
+    } else if (t.kind !== 'digit') parts.push(literalOf(t));
+    else if (!shown) {
+      shown = true;
+      const digits = integer + carry || (isHidden ? 0 : '');
+      parts.push(inPlaces(String(digits), whole, 'left'));
+    }
+  }
+  return parts.join('');
+}
+
 function formatNumberTokens(num: number, tokens: Token[]): string {
-  const firstDigit = tokens.findIndex((t) => t.kind === 'digit');
+  const fraction = formatFraction(num, tokens);
+  if (fraction !== undefined) return fraction;
+  // ".00" has no place for a whole number, and still shows it.
+  const digit = tokens.findIndex((t) => t.kind === 'digit');
+  const firstDigit = tokens[digit - 1]?.kind === 'point' ? digit - 1 : digit;
   let lastDigit = -1;
   for (let i = tokens.length - 1; i >= 0; i--) if (tokens[i]?.kind === 'digit') { lastDigit = i; break; }
-  const pointIdx = tokens.findIndex((t, i) => t.kind === 'point' && i > firstDigit && i <= lastDigit + 1);
+  const pointIdx = tokens.findIndex((t, i) => t.kind === 'point' && i >= firstDigit && i <= lastDigit + 1);
   const expIdx = tokens.findIndex((t) => t.kind === 'exp');
   const intEnd = pointIdx >= 0 ? pointIdx : expIdx >= 0 ? expIdx : lastDigit + 1;
 
@@ -305,7 +369,8 @@ function formatNumberTokens(num: number, tokens: Token[]): string {
     : [];
   const intDigits = tokens.slice(firstDigit, intEnd).filter((t) => t.kind === 'digit') as Array<{ kind: 'digit'; ch: string }>;
 
-  let value = num * 100 ** percents / 1000 ** scale;
+  // Excel has 15 digits.
+  let value = Number((num * 100 ** percents / 1000 ** scale).toPrecision(15));
   const negative = value < 0;
   value = Math.abs(value);
 
@@ -327,7 +392,7 @@ function formatNumberTokens(num: number, tokens: Token[]): string {
   }
 
   const rounded = roundTo(value, fracDigits.length);
-  const fixed = rounded.toFixed(fracDigits.length);
+  const fixed = rounded < 1e21 ? rounded.toFixed(fracDigits.length) : String(BigInt(rounded));
   let [intStr = '0', fracStr = ''] = fixed.split('.');
   // Optional decimals (#, ?) drop trailing zeros; ? keeps their width as spaces.
   let fracOut = '';
@@ -392,7 +457,9 @@ function formatDateTokens(serial: number, tokens: Token[]): string {
   const seconds = Math.floor(timeSeconds % 60);
   const fraction = timeSeconds - Math.floor(timeSeconds);
   const pad = (n: number, w: number) => String(n).padStart(w, '0');
-  const isLeapDay = Math.floor(serial) === 60;
+  // Excel's calendar has 1900-01-00 and 1900-02-29.
+  const day = Math.floor(roundedSerial);
+  const [year, monthOfYear, dayOfMonth] = day === 0 ? [1900, 1, 0] : [date.getUTCFullYear(), day === 60 ? 2 : date.getUTCMonth() + 1, day === 60 ? 29 : date.getUTCDate()];
 
   const out: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -400,13 +467,12 @@ function formatDateTokens(serial: number, tokens: Token[]): string {
     if (t.kind === 'date') {
       const lower = t.text.toLowerCase();
       const c = lower[0];
-      if (c === 'y') out.push(lower.length <= 2 ? pad(date.getUTCFullYear() % 100, 2) : pad(date.getUTCFullYear(), 4));
+      if (c === 'y') out.push(lower.length <= 2 ? pad(year % 100, 2) : pad(year, 4));
       else if (c === 'd') {
-        const day = isLeapDay ? 29 : date.getUTCDate();
-        if (lower.length === 1) out.push(String(day));
-        else if (lower.length === 2) out.push(pad(day, 2));
+        if (lower.length === 1) out.push(String(dayOfMonth));
+        else if (lower.length === 2) out.push(pad(dayOfMonth, 2));
         else {
-          const name = DAYS[date.getUTCDay()] ?? '';
+          const name = DAYS[(day + 6) % 7] ?? '';
           out.push(lower.length === 3 ? name.slice(0, 3) : name);
         }
       } else if (c === 'h') {
@@ -417,10 +483,9 @@ function formatDateTokens(serial: number, tokens: Token[]): string {
       } else if (c === 'm') {
         if (isMinuteToken(tokens, i)) out.push(lower.length >= 2 ? pad(minutes, 2) : String(minutes));
         else {
-          const month = isLeapDay ? 2 : date.getUTCMonth() + 1;
-          const name = MONTHS[month - 1] ?? '';
-          if (lower.length === 1) out.push(String(month));
-          else if (lower.length === 2) out.push(pad(month, 2));
+          const name = MONTHS[monthOfYear - 1] ?? '';
+          if (lower.length === 1) out.push(String(monthOfYear));
+          else if (lower.length === 2) out.push(pad(monthOfYear, 2));
           else if (lower.length === 3) out.push(name.slice(0, 3));
           else if (lower.length === 5) out.push(name.slice(0, 1));
           else out.push(name);

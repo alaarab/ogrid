@@ -1,7 +1,8 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../../types';
 import { FormulaError } from '../../types';
 import { asArray } from '../../arrays';
-import { formatNumber } from './numberFormat';
+import { formatWithNumFmt, isDateFormat } from '../../../numberFormat';
+import { MAX_DATE_SERIAL } from '../date/shared';
 import { toNumber, toText, evalArg } from '../../evaluator';
 
 /**
@@ -44,9 +45,11 @@ export function registerTextFormatFunctions(registry: Map<string, IFormulaFuncti
       const rawFmt = evalArg(evaluator, args[1], context);
       if (rawFmt instanceof FormulaError) return rawFmt;
       const fmt = toText(rawFmt);
-      const num = toNumber(rawVal);
-      if (num instanceof FormulaError) return toText(rawVal);
-      return formatNumber(num, fmt);
+      if (fmt.length > 255) return new FormulaError('#VALUE!', 'TEXT format too long');
+      const num = typeof rawVal === 'boolean' ? rawVal : toNumber(rawVal);
+      const value = num instanceof FormulaError ? toText(rawVal) : num;
+      if (typeof value === 'number' && (value < 0 || value >= MAX_DATE_SERIAL) && isDateFormat(fmt)) return new FormulaError('#VALUE!', 'Not a date');
+      return fmt === '' ? '' : formatWithNumFmt(value, fmt)?.text ?? toText(rawVal);
     },
   });
 

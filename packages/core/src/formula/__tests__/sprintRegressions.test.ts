@@ -196,6 +196,16 @@ describe('T4/T5 cluster regressions', () => {
     expect(calc('=TEXT(7,"000")')).toBe('007');
     expect(calc('=TEXT(7,"""0""0")')).toBe('07');
     expect(calc('=TEXT(-7,"0;;0")')).toBe('');
+    expect(calc('=TEXT(1.5,".00")')).toBe('1.50');
+    expect(calc('=TEXT(1234567,"0.0,,")')).toBe('1.2');
+    expect(calc('=TEXT(1.5,"[h]:mm")')).toBe('36:00');
+    expect(calc('=TEXT(5551234567,"(000) 000-0000")')).toBe('(555) 123-4567');
+    expect(calc('=TEXT(12345,"0.00E+00")')).toBe('1.23E+04');
+    expect(calc('=TEXT(1.5,"General")')).toBe('1.5');
+    expect(calc('=TEXT("ab","@!")')).toBe('ab');
+    expect(calc('=TEXT(TRUE,"0")')).toBe('TRUE');
+    expect(calc('=TEXT(5,"")')).toBe('');
+    expect((calc('=TEXT(-1,"yyyy")') as FormulaError).type).toBe('#VALUE!');
   });
   it('F26: mixed types order number < text < boolean', () => {
     const { calc } = grid([[0], [null]]);

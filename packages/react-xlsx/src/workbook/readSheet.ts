@@ -1,6 +1,6 @@
 // Reads one sheet into the model.
 
-import { dateToSerial } from '../numFmt';
+import { dateToSerial } from '@alaarab/ogrid-core/number-format';
 import { parseAddress, parseRange } from './address';
 import { Cell, DateValue, FormulaValue, Row, type PlainValue, type SharedFormula, type Stored } from './cells';
 import { readConditionalFormats } from './conditionalFormatting';

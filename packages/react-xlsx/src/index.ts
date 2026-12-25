@@ -54,7 +54,7 @@ export {
 export { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
 export { conditionalFormatsOf, type ConditionalFormatLayout } from './conditionalFormats';
 export { FormatToolbar, type FormatToolbarProps } from './FormatToolbar';
-export { formatWithNumFmt, formatGeneral, isDateFormat, type FormattedValue } from './numFmt';
+export { formatWithNumFmt, formatGeneral, isDateFormat, type FormattedValue } from '@alaarab/ogrid-core/number-format';
 export {
   styleToCss,
   colorToCss,

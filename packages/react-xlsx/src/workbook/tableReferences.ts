@@ -27,7 +27,7 @@ const TEXT = String.raw`(?:'.|[^[\]'])*`;
 const BRACKETS = String.raw`\[(?:'.|[^[\]']|\[${TEXT}\])*\]`;
 const TOKENS = new RegExp([
   '"(?:[^"]|"")*"',
-  String.raw`'(?:[^']|'')*'!`,
+  "'(?:[^']|'')*'!",
   // Not the name of a sheet, a function, or something in another workbook.
   String.raw`(?<![\p{L}\p{N}_.\\$!\]])(?:(?<table>${NAME})(?<spec>${BRACKETS})?|(?<own>${BRACKETS}))(?![\p{L}\p{N}_.\\(![]|:${NAME}!)`,
 ].join('|'), 'giu');

@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/formula/index.ts', 'src/formula/assist.ts'],
+  entry: ['src/index.ts', 'src/formula/index.ts', 'src/formula/assist.ts', 'src/numberFormat.ts'],
   format: ['esm'],
   outDir: 'dist/esm',
   splitting: true,

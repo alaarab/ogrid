@@ -1,7 +1,7 @@
 // Cell styles → CSS, plus the style edits the formatting toolbar makes.
 // Pure module (no React import; CSS is returned as a plain object).
 
-import { LEGACY_PALETTE } from './numFmt';
+import { LEGACY_PALETTE } from '@alaarab/ogrid-core/number-format';
 import type { Border, Borders, CellStyle, ColorValue, Workbook } from './workbook';
 
 /** How a cell looks, as the workbook has it. */

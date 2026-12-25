@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { dateToSerial, formatGeneral, formatWithNumFmt, isDateFormat } from '../numFmt';
+import { dateToSerial, formatGeneral, formatWithNumFmt, isDateFormat } from '../numberFormat';
 
 const fmt = (value: unknown, numFmt?: string) => formatWithNumFmt(value, numFmt)?.text;
 
@@ -20,6 +20,25 @@ describe('formatWithNumFmt', () => {
     [7, '000', '007'],
     [1.005, '0.00', '1.01'],
     [3.1, '#.##', '3.1'],
+    [5, '.00', '5.00'],
+    [-0.5, '.0', '-.5'],
+    [5, '#.##', '5.'],
+    [1.75, '# ?/?', '1 3/4'],
+    [-1.75, '# ??/??', '-1  3/4 '],
+    [0.5, '# ?/?', ' 1/2'],
+    [0.999, '# ?/?', '1    '],
+    [3.75, '?/?', '15/4'],
+    [2.3, '# ?/8', '2 2/8'],
+    [0.07, '0 ??/100', '0  7/100'],
+    [5, '@', '5'],
+    [5, '0.0;"none";@', '5.0'],
+    [1e-7, 'General', '0.0000001'],
+    [0.000012345678, 'General', '1.23457E-05'],
+    [1e22, '#,##0', '10,000,000,000,000,000,000,000'],
+    [0, 'yyyy-mm-dd', '1900-01-00'],
+    [60, 'd mmmm yyyy', '29 February 1900'],
+    [1, 'dddd', 'Sunday'],
+    [45000, 'dddd', 'Wednesday'],
   ])('%p with %p → %p', (value, numFmt, expected) => {
     expect(fmt(value, numFmt)).toBe(expected);
   });
