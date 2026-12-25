@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, fireEvent, act } from '@testing-library/react';
 import { useGridFocus } from '../useGridFocus';
 import type { UseGridFocusResult } from '../useGridFocus';
@@ -53,6 +54,28 @@ describe('useGridFocus getCellProps (roving tabindex)', () => {
     expect(api?.activeCell).toEqual({ row: 2, col: 2 });
     expect(stops(container)).toEqual(['c22']);
   });
+
+  it.each([[0, false, 1], [1, true, 0], [1, false, null], [0, true, null]] as const)(
+    'commits a focused editor at column %s with Shift=%s and leaves Tab native at the edge',
+    (col, shiftKey, next) => {
+      function EditorGrid() {
+        const [editing, setEditing] = useState(true);
+        const focus = useGridFocus({ rowCount: 1, colCount: 2, isEditing: editing, onEditorTab: () => setEditing(false) });
+        return <table onKeyDown={focus.getKeyDownHandler()}><tbody><tr>
+          {[0, 1].map(c => <td key={c} data-testid={String(c)} {...focus.getCellProps(0, c)}>
+            {editing && c === col && <input data-ogrid-cell-editor="" />}
+          </td>)}
+        </tr></tbody></table>;
+      }
+      const { getByTestId, getByRole, queryByRole } = render(<EditorGrid />);
+      act(() => getByTestId(String(col)).focus());
+      const input = getByRole('textbox');
+      act(() => input.focus());
+      expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey })).toBe(next === null);
+      expect(queryByRole('textbox')).toBeNull();
+      if (next !== null) expect(getByTestId(String(next))).toHaveFocus();
+    },
+  );
 
   it('does not steal focus when the active cell moves while focus is outside the grid', () => {
     let api: UseGridFocusResult | undefined;
