@@ -1,6 +1,6 @@
 # @alaarab/ogrid-react-radix
 
-OGrid's Radix UI kit. Supports React and ReactDOM 17, 18 and 19, and re-exports the React hooks and core types/utilities.
+OGrid's Radix UI kit. Supports React and ReactDOM 17, 18 and 19, and exports the React hooks and the types and utilities that the grid's props and API use.
 
 ```bash
 npm install @alaarab/ogrid-react-radix react react-dom @radix-ui/react-checkbox @radix-ui/react-popover

@@ -846,6 +846,7 @@ test.describe('Column resize', () => {
     const resizeHandle = getResizeHandle(page, 'Project Name');
     await expect(resizeHandle).toBeVisible({ timeout: 3000 });
     const handleBox = await resizeHandle.boundingBox();
+    if (!handleBox) throw new Error('The resize handle is not rendered');
 
     const startX = handleBox.x + handleBox.width / 2;
     const startY = handleBox.y + handleBox.height / 2;

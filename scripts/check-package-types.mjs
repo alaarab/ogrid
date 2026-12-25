@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Run @arethetypeswrong/cli against every public package (packed, as npm
-// would ship it) for ESM consumers: node16/nodenext and bundler resolution.
+// would ship it) for consumers with node16/nodenext, bundler or node (node10)
+// resolution. The packages are ESM only, so require() finding ESM is expected.
 // CSS subpath exports are excluded: they have no types by design.
 // Run after `npm run build`.
 import { execFileSync } from 'node:child_process';
@@ -19,7 +20,7 @@ const PACKAGES = [
 
 let failed = 0;
 for (const [dir, excluded] of PACKAGES) {
-  const args = ['attw', '--pack', '--profile', 'esm-only', '--format', 'ascii'];
+  const args = ['attw', '--pack', '--profile', 'strict', '--ignore-rules', 'cjs-resolves-to-esm', '--format', 'ascii'];
   if (excluded.length > 0) args.push('--exclude-entrypoints', ...excluded);
   try {
     execFileSync('bunx', args, { cwd: dir, stdio: 'inherit' });

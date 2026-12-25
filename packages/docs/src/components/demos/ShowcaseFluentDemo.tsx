@@ -36,10 +36,7 @@ const people: Person[] = NAMES.map((name, i) => ({
 }));
 
 function FluentGrid() {
-  const {
-    OGrid,
-    useUndoRedo,
-  } = require('@alaarab/ogrid-react-fluent') as typeof import('@alaarab/ogrid-react-fluent');
+  const { OGrid } = require('@alaarab/ogrid-react-fluent') as typeof import('@alaarab/ogrid-react-fluent');
   const {
     FluentProvider,
     webLightTheme,
@@ -77,15 +74,11 @@ function FluentGrid() {
     { columnId: 'email', name: 'Email' },
   ], []);
 
-  const applyChange = useCallback((event: CellChange) => {
+  const handleChange = useCallback((event: CellChange) => {
     setData((prev) =>
       prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row))
     );
   }, []);
-
-  const { onCellValueChanged, undo, redo, canUndo, canRedo } = useUndoRedo<Person>({
-    onCellValueChanged: applyChange,
-  });
 
   return (
     <FluentProvider theme={theme} style={{ height: '100%', background: 'transparent' }}>
@@ -97,11 +90,7 @@ function FluentGrid() {
         cellSelection
         statusBar
         defaultPageSize={10}
-        onCellValueChanged={onCellValueChanged}
-        onUndo={undo}
-        onRedo={redo}
-        canUndo={canUndo}
-        canRedo={canRedo}
+        onCellValueChanged={handleChange}
         aria-label="Fluent UI showcase grid"
       />
     </FluentProvider>

@@ -70,7 +70,67 @@ export type {
   IDateFilterValue,
   IVirtualScrollConfig,
   IColumnReorderConfig,
+  ISheetDef,
+  IHostFormulaEngine,
+  ICellsMovedEvent,
 } from '@alaarab/ogrid-react';
+// Types that the ones above refer to
+export type {
+  PageSize,
+  ISortModelItem,
+  SortModel,
+  ConditionFilterKind,
+  ConditionOperator,
+  IFilterCondition,
+  IConditionFilterValue,
+  DateFormat,
+  IResponsiveColumnsConfig,
+  IDataValidationContext,
+  IDataValidationChange,
+  IConditionalFormatRuleBase,
+  IConditionalFormatCellValueRule,
+  IConditionalFormatTextRule,
+  IConditionalFormatDateRule,
+  IConditionalFormatDuplicateRule,
+  IConditionalFormatTopBottomRule,
+  IConditionalFormatAverageRule,
+  IConditionalFormatBlankRule,
+  IConditionalFormatFormulaRule,
+  IConditionalFormatPredicateRule,
+  IConditionalFormatColorScaleRule,
+  IConditionalFormatDataBarRule,
+  IConditionalFormatIconSetRule,
+} from '@alaarab/ogrid-core';
+// Formulas: custom functions, limits, recalculation results and data accessors
+export type {
+  IFormulaFunction,
+  IFormulaContext,
+  IFormulaLimits,
+  IEvaluator,
+  IGridDataAccessor,
+  IRecalcResult,
+  ISpillRange,
+  ICellAddress,
+  ICellRange,
+  CellKey,
+  FormulaErrorType,
+  ASTNode,
+  BinaryOp,
+} from '@alaarab/ogrid-core';
+export type {
+  FormulaEngine,
+  FormulaError,
+  NumberLiteral,
+  StringLiteral,
+  BooleanLiteral,
+  ErrorNode,
+  NameNode,
+  CellRefNode,
+  RangeNode,
+  FunctionCallNode,
+  BinaryOpNode,
+  UnaryOpNode,
+} from '@alaarab/ogrid-core/formula';
 export { toUserLike, isInSelectionRange, normalizeSelectionRange, isWindowedDataSource } from '@alaarab/ogrid-react';
 
 // Hooks

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire, registerHooks } from 'node:module';
+import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
 import { pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 // No CSS loader hook: Node resolves the kits' "node" export condition to an
@@ -23,7 +24,7 @@ process.on('unhandledRejection', (reason) => {
 });
 // Use the DOM environment's scheduler APIs; Node's MessageChannel leaves React 17 ports open.
 // Event constructors too: Radix DismissableLayer/FocusScope dispatch CustomEvents, and happy-dom rejects Node's own Event classes.
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'NodeFilter', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'FocusEvent', 'MutationObserver', 'ResizeObserver', 'MessageChannel', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'NodeFilter', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'FocusEvent', 'MutationObserver', 'ResizeObserver', 'MessageChannel', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: typeof window[key] === 'function' && ['getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame'].includes(key) ? window[key].bind(window) : window[key] });
 }
 const React = (await import('react')).default;
@@ -109,5 +110,36 @@ for (const name of ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent']
   assert.equal(container.childElementCount, 0, `${name}: unmount removes grid`);
   container.remove();
   console.log(`${name} passed with React ${React.version}: public import, SSR, mount, inline editor, react-inputs popover editor and unmount`);
+}
+
+if (React.version.startsWith('18.')) {
+  // Loading a workbook yields to the page through a MessageChannel, which happy-dom lacks.
+  globalThis.MessageChannel = NodeMessageChannel;
+  const { XlsxWorkbookGrid } = await import('@alaarab/ogrid-react-xlsx');
+  const { Workbook, saveXlsx } = await import('@alaarab/ogrid-react-xlsx/workbook');
+  const workbook = new Workbook();
+  workbook.addWorksheet('Orders').addRow(['Compatibility cell', 2]);
+  const blob = await saveXlsx(workbook);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = (await import('react-dom/client')).createRoot(container);
+  let doc;
+  root.render(React.createElement(XlsxWorkbookGrid, { blob, height: 300, editable: true, headerRow: 'none', onDocument: (loaded) => { doc = loaded; } }));
+  await until(() => doc && /Compatibility cell/.test(container.textContent), 'react-xlsx: the workbook renders');
+  await settle();
+  const cellContent = [...container.querySelectorAll('td [data-row-index][data-col-index]')].find(node => node.textContent === 'Compatibility cell');
+  assert.ok(cellContent, 'react-xlsx: the cell is interactive');
+  cellContent.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
+  cellContent.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  cellContent.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+  const editor = await until(() => container.querySelector('td input'), 'react-xlsx: double click opens the editor');
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(editor, 'Edited cell');
+  editor.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await settle();
+  editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await until(() => doc.toWorkbook().getWorksheet('Orders').getCell('A1').value === 'Edited cell', 'react-xlsx: the edit reaches the workbook');
+  ReactDOM.flushSync(() => root.unmount());
+  container.remove();
+  console.log(`@alaarab/ogrid-react-xlsx passed with React ${React.version}: load, edit and unmount`);
 }
 await window.happyDOM.close();

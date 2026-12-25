@@ -6,7 +6,9 @@
 //    one import.
 // 2. Hook types: every `useX` hook a kit re-exports from @alaarab/ogrid-react
 //    comes with its `UseXParams` / `UseXResult` types when react exports them.
-// 3. Documented API: every name the docs site imports from an @alaarab/ogrid-*
+// 3. Prop types: every OGrid type that a kit's main types mention, directly or
+//    through another type, is exported by the kit too, so users can name it.
+// 4. Documented API: every name the docs site imports from an @alaarab/ogrid-*
 //    package (in MDX code blocks or page imports) is actually exported by it.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,6 +26,15 @@ const PACKAGES = {
   '@alaarab/ogrid-react-xlsx': 'packages/react-xlsx/src/index.ts',
 };
 const KITS = ['@alaarab/ogrid-react-radix', '@alaarab/ogrid-react-fluent'];
+/** The types users write code against; everything they mention has to be exported. */
+const MAIN_TYPES = ['IOGridProps', 'IOGridApi', 'IColumnDef', 'IColumnGroupDef', 'IDataSource', 'ICellEditorProps', 'IColumnHeaderFilterProps', 'IPaginationControlsProps', 'IColumnChooserProps'];
+/** Parts of `IOGridProps`, `IDataValidationRule` and `ASTNode`, which users name as a whole. */
+const PARTS = [
+  'IOGridClientProps', 'IOGridServerProps', 'IDataValidationProps',
+  'IDataValidationRuleBase', 'IListDataValidationRule', 'IComparisonDataValidationRule', 'ICustomDataValidationRule',
+  'SpillRefNode', 'ValueNode',
+];
+const TYPE_SOURCES = ['packages/core/src', 'packages/react/src'];
 const DOCS_DIR = 'packages/docs/docs';
 // Placeholder identifiers used in docs prose examples, not real API.
 const DOCS_PLACEHOLDERS = new Set(['useX']);
@@ -61,12 +72,44 @@ function exportedNames(file, seen = new Set()) {
   return names;
 }
 
-function* walk(dir) {
+function* walk(dir, pattern) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    if (statSync(full).isDirectory()) yield* walk(full);
-    else if (/\.mdx?$/.test(entry)) yield full;
+    if (statSync(full).isDirectory()) yield* walk(full, pattern);
+    else if (pattern.test(entry)) yield full;
   }
+}
+
+/**
+ * Interfaces, types and classes of the library: name -> its declarations. An
+ * exported one is stored under its name, a private one under `file name`.
+ */
+function typeDeclarations() {
+  const found = new Map();
+  for (const dir of TYPE_SOURCES) {
+    for (const file of walk(join(root, dir), /(?<!\.(?:test|stories|d))\.tsx?$/)) {
+      if (/__tests__|[/\\]testing[/\\]/.test(file)) continue;
+      const src = stripComments(readFileSync(file, 'utf8')).replace(/'[^'\n]*'/g, "''");
+      for (const m of src.matchAll(/^(export )?(?:declare )?(interface|type|(?:abstract )?class) (\w+)/gm)) {
+        const key = m[1] ? m[3] : `${file} ${m[3]}`;
+        // A class is one name to export; what its methods use is not followed.
+        const text = m[2].endsWith('class') ? '' : declaration(src, m.index, m[2]);
+        found.set(key, [...(found.get(key) ?? []), { file, text }]);
+      }
+    }
+  }
+  return found;
+}
+/** The text of the declaration at `start`: to the closing brace of an interface, or the `;` that ends a type. */
+function declaration(src, start, kind) {
+  let depth = 0;
+  for (let i = start; i < src.length; i++) {
+    if ('{(['.includes(src[i])) depth++;
+    else if ('})]'.includes(src[i])) depth--;
+    else if (src[i] === ';' && depth === 0) return src.slice(start, i);
+    if (kind === 'interface' && src[i] === '}' && depth === 0) return src.slice(start, i);
+  }
+  return src.slice(start);
 }
 
 const exportsByPackage = Object.fromEntries(
@@ -94,9 +137,29 @@ for (const kit of KITS) {
   }
 }
 
-// 3. Docs import only real exports.
+// 3. Types that the main types mention.
+const declarations = typeDeclarations();
+/** Declaration -> the type that mentions it. */
+const mentioned = new Map(MAIN_TYPES.map((name) => [name, 'MAIN_TYPES']));
+for (const key of mentioned.keys()) {
+  if (!declarations.has(key)) problems.push(`check-public-exports: no declaration of ${key} in ${TYPE_SOURCES.join(' or ')}`);
+  for (const { file, text } of declarations.get(key) ?? []) {
+    for (const [name] of text.matchAll(/\b[A-Z]\w*/g)) {
+      const other = declarations.has(`${file} ${name}`) ? `${file} ${name}` : name;
+      if (declarations.has(other) && !mentioned.has(other)) mentioned.set(other, key.split(' ').pop());
+    }
+  }
+}
+for (const kit of KITS) {
+  for (const [name, by] of mentioned) {
+    if (name.includes(' ') || PARTS.includes(name)) continue;
+    if (!exportsByPackage[kit].has(name)) problems.push(`${kit} is missing the type "${name}" (${by} mentions it)`);
+  }
+}
+
+// 4. Docs import only real exports.
 const importRe = /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"](@alaarab\/ogrid-[a-z-]+)['"]/g;
-for (const file of walk(join(root, DOCS_DIR))) {
+for (const file of walk(join(root, DOCS_DIR), /\.mdx?$/)) {
   const src = readFileSync(file, 'utf8');
   for (const m of src.matchAll(importRe)) {
     const pkg = m[2];

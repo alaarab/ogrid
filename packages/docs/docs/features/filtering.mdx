@@ -89,8 +89,7 @@ A checkbox list — users pick one or more values, the grid shows only matching 
   name: 'Status',
   filterable: {
     type: 'multiSelect',
-    filterField: 'status',       // field to filter on (defaults to columnId)
-    optionsSource: 'static',     // where options come from
+    filterField: 'status', // field to filter on (defaults to columnId)
     options: ['Active', 'Draft', 'Archived'],
   },
 }
@@ -98,12 +97,9 @@ A checkbox list — users pick one or more values, the grid shows only matching 
 
 **Where do the options come from?**
 
-| `optionsSource` | How it works |
-|-----------------|----------|
-| _(omitted)_ | Client-side: unique values extracted from your data. Server-side: calls your API. |
-| `'static'` | Uses the `options` array you provide — great for known enums. |
-| `'api'` | Calls `dataSource.fetchFilterOptions(field)` — for dynamic option lists. |
-| `'years'` | Auto-generates a year list from the current year down. |
+1. `options`, when you set it. Items are strings or `{ value, label }` objects.
+2. `dataSource.fetchFilterOptions(field)`, when the data source has it.
+3. The values in the grid's `data`.
 
 #### Any of, None of, All of
 
@@ -353,7 +349,7 @@ const dataSource: IDataSource<Task> = {
 
   // For people filters:
   searchPeople: async (query) => {
-    const res = await fetch(`/api/users/search?q=${query}`);
+    const res = await fetch(`/api/users/search?q=${encodeURIComponent(query)}`);
     return res.json(); // UserLike[]
   },
 };
@@ -370,9 +366,7 @@ Server-side filtering pairs naturally with [pagination](./pagination). The `tota
 | `filterable` | `IColumnFilterDef` | — | Set on `IColumnDef`. Enables the filter icon and defines the filter UI. |
 | `filterable.type` | `'text' \| 'multiSelect' \| 'people' \| 'date' \| 'number' \| 'condition'` | — | Which filter UI to show. |
 | `filterable.filterField` | `string` | `columnId` | Data field to filter on (useful when column key differs from data key). |
-| `filterable.optionsSource` | `'api' \| 'static' \| 'years'` | auto | Where multi-select options come from. |
-| `filterable.options` | `string[]` | — | Static option list for `'static'` source. |
-| `filterable.yearsCount` | `number` | — | How many years to generate for `'years'` source. |
+| `filterable.options` | `FilterOption[]` | — | Choices of a multi-select filter, as strings or `{ value, label }` objects. |
 | `filters` | `IFilters` | — | Controlled filter state (pass to own state externally). |
 | `onFiltersChange` | `(filters: IFilters) => void` | — | Called whenever filters change. |
 | `quickFilterBox` | `boolean \| { placeholder?, ariaLabel? }` | `false` | Show the toolbar search box. |

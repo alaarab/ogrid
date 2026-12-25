@@ -17,8 +17,10 @@ This guide maps every major AG Grid concept to its OGrid equivalent, so you can 
 npm uninstall ag-grid-react ag-grid-community ag-grid-enterprise
 
 # Install OGrid (pick your UI implementation)
-npm install @alaarab/ogrid-react-radix    # Radix (lightweight, no framework dep)
-npm install @alaarab/ogrid-react-fluent   # Fluent UI v9
+# Radix
+npm install @alaarab/ogrid-react-radix @radix-ui/react-checkbox @radix-ui/react-popover
+# or Fluent UI v9
+npm install @alaarab/ogrid-react-fluent @fluentui/react-components @fluentui/react-icons
 ```
 
 ## Component Mapping
@@ -61,7 +63,7 @@ import { OGrid } from '@alaarab/ogrid-react-radix';
 | `cellEditor: 'agSelectCellEditor'` | `cellEditor: 'select'` | Built-in select editor |
 | `cellEditor: 'agRichSelectCellEditor'` | `cellEditor: 'richSelect'` | Searchable dropdown |
 | `cellEditorParams` | `cellEditorParams` | Same concept -- `{ values: [...] }` |
-| `cellEditorPopup: true` | `cellEditorPopup: true` | Identical |
+| `cellEditorPopup: true` | -- | Custom editors always open in a popover |
 | `pinned: 'left'` | `pinned: 'left'` | Also supports `'right'` |
 | `width` | `defaultWidth` | Initial column width |
 | `minWidth` | `minWidth` | Minimum column width |

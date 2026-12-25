@@ -15,14 +15,16 @@ for (const version of versions) {
 }
 const packed = await mkdtemp(join(tmpdir(), 'ogrid-react-compat-'));
 try {
-  const names = ['core', 'inputs', 'react', 'react-radix', 'react-fluent', 'react-inputs'];
+  const names = ['core', 'inputs', 'react', 'react-radix', 'react-fluent', 'react-inputs', 'react-xlsx'];
   const output = execFileSync('npm', ['pack', '--offline', '--ignore-scripts', '--json', '--pack-destination', packed, ...names.flatMap(name => ['--workspace', join(root, 'packages', name)])], { cwd: root, encoding: 'utf8', timeout: 180_000, killSignal: 'SIGKILL' });
-  const tarballs = JSON.parse(output).map(pkg => join(packed, pkg.filename));
+  const packages = JSON.parse(output);
   for (const version of versions) {
     const fixture = join(packed, version);
     await mkdir(fixture);
     await writeFile(join(fixture, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
     const major = version.split('.')[0];
+    // react-xlsx starts at React 18.
+    const tarballs = packages.filter(pkg => major !== '17' || pkg.name !== '@alaarab/ogrid-react-xlsx').map(pkg => join(packed, pkg.filename));
     execFileSync('npm', ['install', offline ? '--offline' : '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', `react@${version}`, `react-dom@${version}`, `@types/react@${major}`, `@types/react-dom@${major}`, 'happy-dom@20.14.5', '@radix-ui/react-checkbox@1.3.11', '@radix-ui/react-popover@1.1.23', '@fluentui/react-components@9.74.9', '@fluentui/react-icons@2.0.343', ...tarballs], { cwd: fixture, stdio: 'inherit', timeout: 180_000, killSignal: 'SIGKILL' });
     await writeFile(join(fixture, 'generics.tsx'), await readFile(new URL('../packages/examples/src/ogrid-generics.typecheck.tsx', import.meta.url)));
     await writeFile(join(fixture, 'tsconfig.json'), JSON.stringify({

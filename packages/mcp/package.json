@@ -56,5 +56,8 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "license": "MIT",
+  "homepage": "https://alaarab.github.io/ogrid/docs/guides/mcp",
+  "bugs": "https://github.com/alaarab/ogrid/issues"
 }

@@ -7,7 +7,7 @@ Thanks for your interest in contributing! This guide covers everything you need 
 OGrid uses **Bun** as the package manager, script runner, and test runner, with **Turborepo** for the monorepo pipeline.
 
 ```bash
-# Prerequisites: Bun 1.4.2 (https://bun.com/docs/installation), Node >= 22.19 (CI uses 26.10.0)
+# Prerequisites: Bun 1.4.2 (https://bun.com/docs/installation), Node >= 22.19 (CI uses the version in .nvmrc)
 git clone https://github.com/alaarab/ogrid.git
 cd ogrid
 bun install
@@ -20,6 +20,7 @@ Useful commands:
 bun run test                  # all unit tests (bun:test)
 bun run lint                  # Biome
 bun run typecheck             # tsc across all packages
+bun run typecheck:tests       # tsc on the Playwright files and part of the unit tests
 bun run check:docs-samples    # typecheck the code samples in the docs (build first)
 bun run test:e2e:smoke        # quick browser check of both kits (CI runs the full suite)
 bun run docs:dev:full         # build workspace packages + start the docs site

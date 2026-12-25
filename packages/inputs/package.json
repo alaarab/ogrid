@@ -46,6 +46,6 @@
     "url": "git+https://github.com/alaarab/ogrid.git",
     "directory": "packages/inputs"
   },
-  "homepage": "https://ogrid.dev",
+  "homepage": "https://alaarab.github.io/ogrid/",
   "bugs": "https://github.com/alaarab/ogrid/issues"
 }

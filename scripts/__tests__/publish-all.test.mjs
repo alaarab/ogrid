@@ -15,6 +15,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 function publish(registry) {
   const dir = mkdtempSync(join(tmpdir(), 'ogrid-publish-'));
   dirs.push(dir);
+  writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}');
   const log = join(dir, 'published.log');
   writeFileSync(join(dir, 'npm'), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -22,7 +23,14 @@ const registry = ${JSON.stringify(registry)};
 const [command, spec] = process.argv.slice(2);
 if (command === 'view') {
   const name = spec.slice(0, spec.lastIndexOf('@'));
-  if (!(name in registry)) process.exit(1);
+  if (!(name in registry)) {
+    console.error('npm error code E404');
+    process.exit(1);
+  }
+  if (registry[name] === 'offline') {
+    console.error('npm error code ECONNREFUSED');
+    process.exit(1);
+  }
   console.log(JSON.stringify(registry[name] ? { version: ${JSON.stringify(version)}, gitHead: registry[name] } : ${JSON.stringify(version)}));
 } else if (command === 'publish') {
   fs.appendFileSync(${JSON.stringify(log)}, JSON.parse(fs.readFileSync('package.json', 'utf8')).name + '\\n');
@@ -57,3 +65,10 @@ test.each([['another commit', '79984c2d074aefef7bb37999b6955b69e987c219'], ['an 
     expect(output).toContain(`@alaarab/ogrid-core@${version}`);
     expect(output).toContain('Nothing published');
   });
+
+test('publishes nothing when the registry cannot be asked', () => {
+  const { status, output, published } = publish({ '@alaarab/ogrid-react': 'offline' });
+  expect(status).toBe(1);
+  expect(published).toEqual([]);
+  expect(output).toContain('ECONNREFUSED');
+});

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 15
 title: SideBar
+description: Props, panels and markup of the SideBar, with its columns panel and filters panel.
 ---
 
 # SideBar
@@ -16,7 +17,7 @@ import { SideBar } from '@alaarab/ogrid-react';
 ```
 
 :::tip
-The `SideBar` component is framework-agnostic and uses inline styles. All React UI packages (Radix, Fluent) use the same `SideBar` from `@alaarab/ogrid-react`.
+`SideBar` uses inline styles. The Radix and Fluent packages both use this one from `@alaarab/ogrid-react`.
 :::
 
 ## Props (React)
@@ -34,7 +35,7 @@ The `SideBar` component is framework-agnostic and uses inline styles. All React 
 | `filterableColumns` | `SideBarFilterColumn[]` | **Required** | Filterable columns (for the filters panel). |
 | `filters` | `IFilters` | **Required** | Active filter values. |
 | `onFilterChange` | `(key: string, value: FilterValue \| undefined) => void` | **Required** | Callback when a filter value changes. |
-| `filterOptions` | `Record<string, string[]>` | **Required** | Available options for multi-select filters (column ID  to  options array). |
+| `filterOptions` | `Record<string, FilterOption[]>` | **Required** | Options for the multi-select filters, by filter field. An option is a string or `{ value, label }`. |
 
 ## SideBarFilterColumn
 
@@ -54,7 +55,7 @@ interface SideBarFilterColumn {
 | `columnId` | `string` | Unique column identifier. |
 | `name` | `string` | Display name shown in the filters panel. |
 | `filterField` | `string` | Field name used in the `IFilters` object. |
-| `filterType` | `'text' \| 'multiSelect' \| 'people' \| 'date'` | Filter input type. |
+| `filterType` | `'text' \| 'multiSelect' \| 'people' \| 'date'` | Filter input type. The panel leaves out `'people'` columns, because it has no user search. |
 
 ## Panels
 
@@ -69,13 +70,12 @@ This panel provides the same functionality as the `ColumnChooser` dropdown but i
 
 ### Filters Panel (`'filters'`)
 
-Shows filter inputs for all filterable columns. Users can:
-- Enter text queries for text filters
-- Select multiple values for multi-select filters
-- Search and select users for people filters
-- Enter date ranges for date filters
+Shows filter inputs for the text, multi-select and date columns. Users can:
+- Type into text filters. The filter is applied a quarter of a second after the last keystroke.
+- Check values of multi-select filters. The filter is applied at once.
+- Set the "From" and "To" dates of date filters. The filter is applied at once.
 
-All filters are applied immediately as the user types or selects values (no "Apply" button required).
+People, number and condition filters are not in this panel. Users set them from the column header.
 
 ## Enabling in OGrid
 
@@ -121,6 +121,7 @@ interface ISideBarDef {
 ### Basic Example (React)
 
 ```tsx
+import { useState } from 'react';
 import { SideBar } from '@alaarab/ogrid-react';
 import type { SideBarFilterColumn, IFilters, FilterValue } from '@alaarab/ogrid-react';
 
@@ -141,17 +142,16 @@ function MyGrid() {
   ];
 
   const handleVisibilityChange = (columnKey: string, visible: boolean) => {
-    const newSet = new Set(visibleColumns);
-    if (visible) {
-      newSet.add(columnKey);
-    } else {
-      newSet.delete(columnKey);
-    }
-    setVisibleColumns(newSet);
+    setVisibleColumns((prev) => {
+      const next = new Set(prev);
+      if (visible) next.add(columnKey);
+      else next.delete(columnKey);
+      return next;
+    });
   };
 
   const handleFilterChange = (key: string, value: FilterValue | undefined) => {
-    setFilters({ ...filters, [key]: value });
+    setFilters((prev) => ({ ...prev, [key]: value }));
   };
 
   return (
@@ -207,125 +207,69 @@ import { OGrid } from '@alaarab/ogrid-react-radix';
 
 ### Tab Strip
 
-The sidebar has a vertical tab strip with one button per panel:
-- **C**  -  Columns panel button
-- **F**  -  Filters panel button
-
-Clicking a tab toggles the panel:
-- If the panel is closed  to  open it
-- If the panel is open  to  close it
-- If another panel is open  to  close it and open the clicked panel
+The sidebar has a vertical tab strip with one button per panel, "Columns" and "Filters". Clicking a tab toggles its panel:
+- If the panel is closed, it opens, and replaces the open one.
+- If the panel is open, it closes.
 
 ### Panel Content
 
-The panel content area has a fixed width (240px) and scrollable content. The panel is rendered next to the grid with a border (left border when `position: 'right'`, right border when `position: 'left'`).
-
-### Keyboard Navigation
-
-- `Tab` / `Shift+Tab`  -  Move focus between interactive elements
-- `Enter` / `Space`  -  Toggle panel buttons, checkboxes, and other controls
+The panel is 240px wide and scrolls when its content is taller. The panel header has a button that closes it.
 
 ## Accessibility
 
-`SideBar` implements WCAG 2.1 AA standards with full keyboard and screen reader support.
-
 ### ARIA Attributes
 
-```html
-<div>
-  <!-- Tab strip -->
-  <button
-    role="tab"
-    aria-label="Columns panel"
-    aria-expanded="true"
-    aria-controls="panel-columns"
-  >
-    C
-  </button>
-  <button
-    role="tab"
-    aria-label="Filters panel"
-    aria-expanded="false"
-    aria-controls="panel-filters"
-  >
-    F
-  </button>
+This is the markup without styles, with the columns panel open:
 
-  <!-- Panel content -->
-  <div
-    role="region"
-    id="panel-columns"
-    aria-labelledby="tab-columns"
-  >
-    <h3>Columns</h3>
-    <!-- Column checkboxes -->
+```html
+<aside aria-label="Side bar">
+  <div role="tabpanel" id="ogrid-sidebar-1-panel-columns" aria-labelledby="ogrid-sidebar-1-tab-columns">
+    <span>Columns</span>
+    <button type="button" aria-label="Close panel">×</button>
+    <button type="button">Select All</button>
+    <button type="button">Clear All</button>
+    <label><input type="checkbox" disabled checked><span>ID</span></label>
+    <label><input type="checkbox"><span>Price</span></label>
   </div>
-</div>
+  <div role="tablist" aria-orientation="vertical" aria-label="Side bar tabs">
+    <button type="button" role="tab" id="ogrid-sidebar-1-tab-columns" aria-label="Columns"
+      aria-selected="true" aria-controls="ogrid-sidebar-1-panel-columns" tabindex="0">≡</button>
+    <button type="button" role="tab" id="ogrid-sidebar-1-tab-filters" aria-label="Filters"
+      aria-selected="false" tabindex="-1">⩥</button>
+  </div>
+</aside>
 ```
 
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
-| `role="tab"` | Tab buttons | Identifies buttons as tabs in a tab interface |
-| `aria-label` | Tab buttons | Descriptive label: "Columns panel", "Filters panel" |
-| `aria-expanded` | Tab buttons | Indicates whether panel is open (`"true"`) or closed (`"false"`) |
-| `aria-controls` | Tab buttons | References the controlled panel's `id` |
-| `role="region"` | Panel content | Identifies the panel as a landmark region |
-| `id` | Panel content | Unique identifier referenced by tab button's `aria-controls` |
-| `aria-labelledby` | Panel content | References the tab button's `id` for accessible name |
+| `<aside aria-label="Side bar">` | Sidebar | Names the landmark |
+| `role="tablist"`, `aria-orientation="vertical"` | Tab strip | Groups the tabs |
+| `role="tab"`, `aria-selected` | Tab buttons | Says which panel is open. No tab is selected while the sidebar is closed |
+| `aria-controls` | Open tab | Points to its panel |
+| `role="tabpanel"`, `aria-labelledby` | Panel | Names the panel after its tab |
+| `role="group"`, `aria-label` | Multi-select options | Names the options after their column: "Category options" |
 
 ### Keyboard Navigation
 
-**Tab Strip:**
-- `Tab` / `Shift+Tab`  -  Navigate between tab buttons
-- `Enter` / `Space`  -  Toggle focused panel (open/close)
-- `←` ` to `  -  Navigate between tab buttons (alternative to Tab)
+The tab strip is one tab stop:
+- `↑` `↓` `←` `→` moves between the tabs. `Home` and `End` go to the first and last tab.
+- `Enter` / `Space` opens or closes the panel of the focused tab.
 
-**Columns Panel:**
-- `Tab` / `Shift+Tab`  -  Navigate between checkboxes and action buttons
-- `Space`  -  Toggle focused checkbox
-- `Enter` (on action buttons)  -  Execute "Select All" or "Clear All"
+In a panel, `Tab` / `Shift+Tab` moves between the controls, and `Space` toggles a checkbox.
 
-**Filters Panel:**
-- `Tab` / `Shift+Tab`  -  Navigate between filter inputs
-- Type to enter filter values
-- `Enter`  -  Apply filter (for text filters)
-- `Space`  -  Toggle checkboxes (for multi-select filters)
-
-### Focus Management
-
-- **Focus visible:** `:focus-visible` styles show 2px solid outline (`--ogrid-accent`) on keyboard navigation
-- **Focus order:** Tab buttons  to  panel content (top to bottom)
-- **Panel closure:** Closing a panel does not move focus; it remains on the tab button
-
-### Screen Reader Support
-
-Screen readers announce:
-- **Tab button:** "Columns panel button, expanded/collapsed"
-- **Panel open:** "Columns panel region, contains 5 column checkboxes"
-- **Checkbox state:** "Product Name checkbox, checked/unchecked"
-- **Filter input:** "Filter by Product Name, edit text"
-- **Action buttons:** "Select All button", "Clear All button"
-
-Tested with NVDA, JAWS, VoiceOver, and Narrator.
-
-### High Contrast Mode
-
-- Tab buttons and panel content remain visible in high contrast mode
-- Focus indicators use system `Highlight` color
-- Borders use system `ButtonText` color
-- Panel background uses system `Window` color
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete documentation.
+See the [Accessibility Guide](../guides/accessibility) for the whole grid.
 
 ## Styling
 
-The `SideBar` component uses **inline styles** (no external CSS) to remain framework-agnostic. All styles use CSS custom properties for theming:
+The `SideBar` component uses inline styles. These CSS custom properties change its colors:
 
 **CSS custom properties:**
 - `--ogrid-header-bg`  -  Tab strip and panel header background color
 - `--ogrid-bg`  -  Panel content background color
 - `--ogrid-border`  -  Border color
 - `--ogrid-fg`  -  Foreground text color
+- `--ogrid-bg-subtle`  -  Background of the "Select All" and "Clear All" buttons
+- `--ogrid-muted`  -  Color of the "No filterable columns" text
 
 ## Layout Integration
 

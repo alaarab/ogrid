@@ -39,12 +39,12 @@ export function useLiveBridge(apiRef: RefObject<IOGridApi<Row> | null>) {
   useEffect(() => {
     const api = apiRef.current;
     if (!api) return;
-    const connection = connectGridToBridge({ gridId: 'employees', api });
+    const connection = connectGridToBridge({ gridId: 'employees', api, getRowId: (row) => row.id });
     return () => connection.disconnect();
   }, [apiRef]);
 }
 ```
 
-Call the hook in the component that renders the grid. The API supplies displayed rows, visible column IDs, sort/filter state and selection, with sort/filter commands. Pass `onCellUpdate` for edits and a `goToPage` method on the bridge API for pagination; the client defaults to polling `http://localhost:7890` every 500 ms. State payloads contain at most 200 displayed rows.
+Call the hook in the component that renders the grid. The API supplies the displayed rows, visible column IDs, sort and filter state and selection, and runs the sort and filter commands. With `getRowId` (the function the grid gets), `update_cell` writes through the grid's own `setCellValue`; pass `onCellUpdate` to handle edits yourself. Pass a `goToPage` method on the bridge API for pagination. The client polls `http://localhost:7890` every 500 ms by default. State payloads contain at most 200 displayed rows.
 
 See the [MCP guide](https://alaarab.github.io/ogrid/docs/guides/mcp) and [live testing guide](https://alaarab.github.io/ogrid/docs/guides/mcp-live-testing).

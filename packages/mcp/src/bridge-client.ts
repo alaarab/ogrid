@@ -11,13 +11,9 @@
  *   useEffect(() => {
  *     const bridge = connectGridToBridge({
  *       gridId: 'my-grid',
- *       api: gridApiRef.current,           // IOGridApi: rows, columns, sort, filters, selection
+ *       api: gridApiRef.current,           // IOGridApi: rows, columns, sort, filters, selection, edits
+ *       getRowId: (row) => row.id,         // the grid's getRowId, for update_cell
  *       // getData / getColumns / getSort / getFilters override what the api reports
- *       onCellUpdate: (rowIndex, columnId, value) => {
- *         setData(prev => prev.map((row, i) =>
- *           i === rowIndex ? { ...row, [columnId]: value } : row
- *         ));
- *       },
  *     });
  *     return () => bridge.disconnect();
  *   }, []);
@@ -33,6 +29,8 @@ export interface BridgeColumnInfo {
   columnId: string;
   headerName?: string;
   type?: string;
+  /** Key of the column's filter, when it isn't `columnId` (`filterable.filterField`). */
+  filterField?: string;
 }
 
 export interface BridgeCommand {
@@ -43,12 +41,13 @@ export interface BridgeCommand {
 
 /**
  * Grid API used by the bridge. An `IOGridApi` (the `<OGrid>` ref) fits as-is:
- * filters go through `setFilterModel`, sort through `applyColumnState`, and
- * selection is read from `getSelectedRows`. `IOGridApi` has no page setter, so
+ * edits go through `setCellValue`, filters through `setFilterModel`, sort
+ * through `applyColumnState`, and selection is read from `getSelectedRows`.
+ * `IOGridApi` has no page setter, so
  * pass `goToPage` yourself for go_to_page. `updateSort` / `updateFilter`, when
  * given, take precedence over the `IOGridApi` methods.
  */
-export interface BridgeGridApi {
+export interface BridgeGridApi<T = unknown> {
   updateSort?: (model: Array<{ columnId: string; direction: 'asc' | 'desc' }>) => void;
   updateFilter?: (columnId: string, value: unknown) => void;
   clearFilters?: () => void;
@@ -58,31 +57,50 @@ export interface BridgeGridApi {
   setFilterModel?(filters: Record<string, unknown>): void;
   getColumnState?(): {
     visibleColumns?: string[];
-    sort?: { field: string; direction: 'asc' | 'desc' };
+    columnVisibility?: { hidden: string[]; shown: string[] };
+    sort?: SortLevel;
+    sortModel?: SortLevel[];
     filters?: Record<string, unknown>;
   };
-  getDisplayedRows?(): unknown[];
-  applyColumnState?(state: { sort?: { field: string; direction: 'asc' | 'desc' } }): void;
-  clearSort?(): void;
+  getDisplayedRows?(): T[];
+  applyColumnState?(state: { sortModel?: SortLevel[] }): void;
+  getColumnOrder?(): string[];
+  getCellValue?(rowId: string | number, columnId: string): unknown;
+  setCellValue?(rowId: string | number, columnId: string, value: unknown): void;
 }
 
-export interface ConnectGridOptions {
+interface SortLevel {
+  field: string;
+  direction: 'asc' | 'desc';
+}
+
+export interface ConnectGridOptions<T = unknown> {
   /** Unique identifier for this grid instance (shown in list_grids). */
   gridId: string;
   /** Returns the currently displayed rows. Called on every state push. Defaults to `api.getDisplayedRows()`. */
-  getData?: () => unknown[];
+  getData?: () => T[];
   /** Returns the current column definitions. Defaults to the visible column ids from `api.getColumnState()`. */
   getColumns?: () => BridgeColumnInfo[];
   /** Current pagination state. */
   getPagination?: () => { page: number; pageSize: number; totalCount: number; pageCount: number };
-  /** Returns the current sort model. Called on every state push. Defaults to `api.getColumnState().sort`. */
+  /** Returns the current sort model. Called on every state push. Defaults to the sort levels in `api.getColumnState()`. */
   getSort?: () => Array<{ columnId: string; direction: 'asc' | 'desc' }>;
   /** Returns the current filter model. Called on every state push. Defaults to `api.getColumnState().filters`. */
   getFilters?: () => Record<string, unknown>;
   /** IOGridApi reference for filter/sort/page commands. */
-  api?: BridgeGridApi;
-  /** Called when the editor sends an update_cell command. */
-  onCellUpdate?: (rowIndex: number, columnId: string, value: unknown) => void;
+  api?: BridgeGridApi<T>;
+  /**
+   * The grid's `getRowId`. With it, update_cell writes through `api.setCellValue`,
+   * as if the user had typed the value.
+   */
+  getRowId?: (row: T) => string | number;
+  /**
+   * Handles update_cell instead of `api.setCellValue`. `rowIndex` counts the
+   * displayed rows (sorted, filtered, on the current page), not the app's own
+   * array: use `row`, the record displayed there, to find what to change. It is
+   * undefined when neither `getData` nor `api` tells which rows are displayed.
+   */
+  onCellUpdate?: (rowIndex: number, columnId: string, value: unknown, row: T | undefined) => void;
   /** Bridge server URL (default: http://localhost:7890). */
   bridgeUrl?: string;
   /** How often to push state and poll commands (ms, default: 500). */
@@ -100,7 +118,18 @@ export interface BridgeConnection {
 // Client implementation
 // ---------------------------------------------------------------------------
 
-export function connectGridToBridge(options: ConnectGridOptions): BridgeConnection {
+/** Longest state body to send, in characters. The bridge refuses bodies over 10 MB. */
+const MAX_STATE_CHARS = 3_000_000;
+
+/** Tells this page apart from another one that uses the same gridId. */
+const PAGE_ID = Math.random().toString(36).slice(2);
+
+/** JSON with BigInts as strings; plain JSON.stringify throws on them. */
+function toJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v));
+}
+
+export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>): BridgeConnection {
   const {
     gridId,
     getData,
@@ -109,6 +138,7 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
     getSort,
     getFilters,
     api,
+    getRowId,
     onCellUpdate,
     bridgeUrl = 'http://localhost:7890',
     pollIntervalMs = 500,
@@ -120,11 +150,43 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
   const controller = new AbortController();
   const { signal } = controller;
 
+  /** The last problem reported on the console, so a poll every 500 ms doesn't repeat it. */
+  let lastWarning = '';
+  function warn(message: string): void {
+    if (message === lastWarning) return;
+    lastWarning = message;
+    console.warn(`[ogrid-mcp] Grid "${gridId}": ${message}`);
+  }
+
+  /** The rows the user sees, or undefined when neither the app nor the api tells. */
+  function displayedRows(): T[] | undefined {
+    return getData?.() ?? api?.getDisplayedRows?.();
+  }
+
+  /** Ids of the grid's columns, hidden ones included, or undefined when they aren't known. */
+  function knownColumnIds(): Set<string> | undefined {
+    const state = api?.getColumnState?.();
+    const ids = new Set([
+      ...(getColumns?.() ?? []).map((c) => c.columnId),
+      ...(state?.visibleColumns ?? []),
+      ...(state?.columnVisibility?.hidden ?? []),
+      ...(api?.getColumnOrder?.() ?? []),
+    ].filter(Boolean));
+    return ids.size > 0 ? ids : undefined;
+  }
+
+  function unknownColumn(columnId: string): string | undefined {
+    const known = knownColumnIds();
+    return known && !known.has(columnId)
+      ? `The grid has no column "${columnId}". Its columns: ${[...known].join(', ')}`
+      : undefined;
+  }
+
   /** Serialize current grid state for the bridge. */
   function buildState(): Record<string, unknown> {
     // With only an IOGridApi, read everything the app did not supply from it.
     const columnState = api?.getColumnState?.();
-    const data = getData?.() ?? api?.getDisplayedRows?.() ?? [];
+    const data = displayedRows() ?? [];
     const columns = getColumns?.() ?? (columnState?.visibleColumns ?? []).map((columnId) => ({ columnId }));
     const pagination = getPagination?.() ?? {
       page: 1,
@@ -132,9 +194,9 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
       totalCount: data.length,
       pageCount: 1,
     };
-    const sortModel =
-      getSort?.() ??
-      (columnState?.sort ? [{ columnId: columnState.sort.field, direction: columnState.sort.direction }] : []);
+    // An unsorted grid reports a sort with an empty field.
+    const sortLevels = columnState?.sortModel ?? (columnState?.sort?.field ? [columnState.sort] : []);
+    const sortModel = getSort?.() ?? sortLevels.map(({ field, direction }) => ({ columnId: field, direction }));
     const filterModel = getFilters?.() ?? columnState?.filters ?? {};
     const selectedRowIds = api?.getSelectedRows?.() ?? [];
 
@@ -150,33 +212,92 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
     };
   }
 
-  /** Register / heartbeat with the bridge. */
-  async function connect(): Promise<void> {
+  /** State as JSON, with rows left out until the body is small enough. */
+  function serializeState(): string {
+    const state = buildState();
+    let json = toJson(state);
+    let rows = state.data as unknown[];
+    const all = rows.length;
+    while (json.length > MAX_STATE_CHARS && rows.length > 0) {
+      rows = rows.slice(0, Math.floor(rows.length / 2));
+      state.data = rows;
+      json = toJson(state);
+    }
+    if (rows.length < all) warn(`its rows are too large to send, so the editor sees ${rows.length} of ${all}.`);
+    return json;
+  }
+
+  /** Send the current state. Says on the console why the grid isn't visible to the editor. */
+  async function sendState(method: 'POST' | 'PUT', path: string): Promise<void> {
+    let body: string;
     try {
-      await fetch(`${bridgeUrl}/grids/connect`, {
-        method: 'POST',
+      body = serializeState();
+    } catch (e) {
+      warn(`its state can't be sent to the MCP bridge: ${String(e)}`);
+      return;
+    }
+    try {
+      const res = await fetch(`${bridgeUrl}${path}?page=${PAGE_ID}`, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildState()),
+        body,
         signal,
       });
+      if (!res.ok) await warnRefused(res);
     } catch {
       // Bridge not running  -  silently ignore
     }
   }
 
+  async function warnRefused(res: Response): Promise<void> {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    warn(`the MCP bridge refused it: ${body?.error ?? `HTTP ${res.status}`}`);
+  }
+
+  /** Register / heartbeat with the bridge. */
+  function connect(): Promise<void> {
+    return sendState('POST', '/grids/connect');
+  }
+
   /** Push current state to bridge. */
   async function push(): Promise<void> {
     if (stopped) return;
-    try {
-      await fetch(`${bridgeUrl}/grids/${encodeURIComponent(gridId)}/state`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildState()),
-        signal,
-      });
-    } catch {
-      // ignore
+    await sendState('PUT', `/grids/${encodeURIComponent(gridId)}/state`);
+  }
+
+  /** Run update_cell. Returns the result to report; throws when nothing was written. */
+  async function updateCell(rowIndex: number, columnId: string, value: unknown): Promise<Record<string, unknown>> {
+    const rows = displayedRows();
+    if (rows && rowIndex >= rows.length) {
+      throw new Error(`The grid has no row ${rowIndex}. It displays ${rows.length} row(s), counted from 0`);
     }
+    const missing = unknownColumn(columnId);
+    if (missing) throw new Error(missing);
+    const row = rows?.[rowIndex];
+    if (onCellUpdate) {
+      onCellUpdate(rowIndex, columnId, value, row);
+      return { ok: true, rowIndex, columnId, value };
+    }
+    if (!api?.setCellValue || !getRowId) {
+      throw new Error('update_cell needs getRowId next to the grid api, or an onCellUpdate handler');
+    }
+    if (row === undefined) throw new Error(`The grid has no loaded row ${rowIndex}`);
+    const rowId = getRowId(row);
+    const before = api.getCellValue?.(rowId, columnId);
+    api.setCellValue(rowId, columnId, value);
+    const result = { ok: true, rowIndex, rowId, columnId, value };
+    if (!api.getCellValue) return result;
+    // Report what the cell holds once React has rendered, not what was asked for.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const after = api.getCellValue(rowId, columnId);
+    const unchanged = Object.is(before, after) && String(after) !== String(value);
+    return {
+      ...result,
+      value: after,
+      ...(unchanged
+        ? { note: 'The cell still holds its old value: the column did not accept the new one, or the app has not applied it (yet).' }
+        : {}),
+    };
   }
 
   /** Handle a single command received from the bridge. */
@@ -194,11 +315,8 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
           const value = payload.value;
           if (typeof rowIndex !== 'number' || !Number.isInteger(rowIndex) || rowIndex < 0 || typeof columnId !== 'string') {
             error = 'update_cell needs { rowIndex: integer >= 0, columnId: string, value }';
-          } else if (onCellUpdate) {
-            onCellUpdate(rowIndex, columnId, value);
-            result = { ok: true, rowIndex, columnId, value };
           } else {
-            error = 'No onCellUpdate handler provided';
+            result = await updateCell(rowIndex, columnId, value);
           }
           break;
         }
@@ -208,13 +326,17 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
           const isList = Array.isArray(value) && value.every((v) => typeof v === 'string');
           if (typeof columnId !== 'string' || (typeof value !== 'string' && !isList)) {
             error = 'set_filter needs { columnId: string, value: string | string[] }';
-          } else if (api?.updateFilter) {
+            break;
+          }
+          error = unknownColumn(columnId);
+          if (error) break;
+          if (api?.updateFilter) {
             api.updateFilter(columnId, value);
             result = { ok: true };
           } else if (api?.setFilterModel) {
-            const filters = { ...(api.getColumnState?.().filters ?? {}) };
-            if (value.length === 0) delete filters[columnId];
-            else filters[columnId] = isList ? { type: 'multiSelect', value } : { type: 'text', value };
+            const field = getColumns?.().find((c) => c.columnId === columnId)?.filterField ?? columnId;
+            const { [field]: _replaced, ...filters } = api.getColumnState?.().filters ?? {};
+            if (value.length > 0) filters[field] = isList ? { type: 'multiSelect', value } : { type: 'text', value };
             api.setFilterModel(filters);
             result = { ok: true };
           } else {
@@ -248,16 +370,13 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
             break;
           }
           const model = sortModel as Array<{ columnId: string; direction: 'asc' | 'desc' }>;
-          const first = model[0];
+          error = model.map((level) => unknownColumn(level.columnId)).find(Boolean);
+          if (error) break;
           if (api?.updateSort) {
             api.updateSort(model);
             result = { ok: true };
-          } else if (first && api?.applyColumnState) {
-            // IOGridApi sorts by a single column.
-            api.applyColumnState({ sort: { field: first.columnId, direction: first.direction } });
-            result = { ok: true };
-          } else if (!first && api?.clearSort) {
-            api.clearSort();
+          } else if (api?.applyColumnState) {
+            api.applyColumnState({ sortModel: model.map(({ columnId, direction }) => ({ field: columnId, direction })) });
             result = { ok: true };
           } else {
             error = 'No api.updateSort or api.applyColumnState available';
@@ -280,7 +399,7 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
           error = `Unknown command type: ${cmd.type}`;
       }
     } catch (e) {
-      error = String(e);
+      error = e instanceof Error ? e.message : String(e);
     }
 
     // Report result back
@@ -291,7 +410,7 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           // Not aborted on disconnect: the command has run, and the caller is waiting to hear so.
-          body: JSON.stringify({ result, error }),
+          body: toJson({ result, error }),
         },
       );
     } catch {
@@ -305,7 +424,7 @@ export function connectGridToBridge(options: ConnectGridOptions): BridgeConnecti
     // Poll commands
     try {
       const res = await fetch(
-        `${bridgeUrl}/grids/${encodeURIComponent(gridId)}/commands`,
+        `${bridgeUrl}/grids/${encodeURIComponent(gridId)}/commands?page=${PAGE_ID}`,
         { signal },
       );
       if (res.ok) {

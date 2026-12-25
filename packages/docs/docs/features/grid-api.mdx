@@ -8,21 +8,17 @@ import GridApiDemo from '@site/src/components/demos/GridApiDemo';
 
 # Grid API
 
-The `IOGridApi` ref gives you imperative control over the grid: set data, manage loading state, save and restore column state, control filters, and manage row selection -- all from outside the grid component.
+The `IOGridApi` ref gives you imperative control over the grid: show a loading state, read and write cells, save and restore column state, control filters, and manage row selection -- all from outside the grid component.
 
 ## Live Demo
 
 <GridApiDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { IOGridApi } from '@alaarab/ogrid-react-radix';
 
 interface Row {
@@ -34,11 +30,11 @@ interface Row {
 
 function App() {
   const gridRef = useRef<IOGridApi<Row>>(null);
+  const [data, setData] = useState<Row[]>(initialData);
 
   const handleRefresh = async () => {
     gridRef.current?.setLoading(true);
-    const data = await fetchEmployees();
-    gridRef.current?.setRowData(data);
+    setData(await fetchEmployees());
     gridRef.current?.setLoading(false);
   };
 
@@ -48,7 +44,7 @@ function App() {
       <OGrid
         ref={gridRef}
         columns={columns}
-        data={initialData}
+        data={data}
         getRowId={(r) => r.id}
       />
     </>
@@ -71,7 +67,7 @@ Pass a `ref` to the `OGrid` component. The ref exposes the `IOGridApi<T>` interf
 
 | Method | Signature | Description |
 |---|---|---|
-| `setRowData` | `(data: T[]) => void` | Replace all row data (client-side only; no-op with `dataSource`) |
+| `setRowData` | `(data: T[]) => void` | Set the rows of a grid that gets no `data` prop. Client-side only. Has no effect while the `data` prop is set, because the grid then shows `data`: change `data` instead. |
 | `setLoading` | `(loading: boolean) => void` | Show or hide the loading overlay |
 | `getDisplayedRows` | `() => T[]` | Get the currently displayed (filtered, sorted, paginated) rows; windowed data sources return all loaded records in absolute row order |
 | `refreshData` | `() => void` | Re-trigger a data fetch (server-side only; no-op for client-side) |
@@ -81,7 +77,7 @@ Pass a `ref` to the `OGrid` component. The ref exposes the `IOGridApi<T>` interf
 | `setColumnOrder` | `(order: string[]) => void` | Programmatically set the column display order |
 | `setFilterModel` | `(filters: IFilters) => void` | Set the active filter model |
 | `clearFilters` | `() => void` | Clear all active filters |
-| `clearSort` | `() => void` | Reset the sort to no active sort |
+| `clearSort` | `() => void` | Go back to the default sort: `defaultSortModel` or `defaultSortBy`, otherwise the first sortable column, ascending |
 | `resetGridState` | `(options?: { keepSelection?: boolean }) => void` | Reset all grid state (filters, sort, and optionally selection) |
 | `getSelectedRows` | `() => RowId[]` | Get the IDs of currently selected rows |
 | `setSelectedRows` | `(rowIds: RowId[]) => void` | Set which rows are selected |
@@ -113,25 +109,29 @@ const handleRestore = () => {
 
 ### `IGridColumnState` Fields
 
-```tsx
+```typescript
 interface IGridColumnState {
   visibleColumns: string[];
   sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   filters?: IFilters;
   pinnedColumns?: Record<string, 'left' | 'right'>;
+  columnVisibility?: IColumnVisibilityState;
 }
 ```
 
 | Field | Description |
 |---|---|
 | `visibleColumns` | Array of visible column IDs |
-| `sort` | Active sort column and direction |
+| `sort` | The first sort level: column and direction |
+| `sortModel` | Every sort level, when the grid is sorted by several columns |
 | `columnOrder` | Column display order (array of column IDs) |
 | `columnWidths` | Column width overrides in pixels |
 | `filters` | Active filter values by field |
 | `pinnedColumns` | Pinned column positions by column ID |
+| `columnVisibility` | Hidden and shown columns as a difference from each column's `defaultVisible`. `applyColumnState` uses it instead of `visibleColumns` when both are given |
 
 All fields in `applyColumnState` are optional. Pass only what you want to restore.
 
@@ -156,9 +156,10 @@ gridRef.current?.setFilterModel({
 
 Filter values use the `FilterValue` discriminated union type:
 - `{ type: 'text', value: string }` for text filters
-- `{ type: 'multiSelect', value: string[] }` for multi-select filters
+- `{ type: 'multiSelect', value: string[], mode?: 'any' | 'all' | 'none' }` for multi-select filters
 - `{ type: 'people', value: UserLike }` for people filters
 - `{ type: 'date', value: IDateFilterValue }` for date range filters
+- `{ type: 'condition', value: IConditionFilterValue }` for number and condition filters
 
 ### Row Selection Control
 
@@ -176,16 +177,18 @@ gridRef.current?.deselectAll();
 
 ### Updating Data
 
-For client-side grids, use `setRowData` to replace the data without re-mounting the component.
+For client-side grids, change the array you pass as `data`. The grid keeps its sort, filters and scroll position. `setLoading` shows the loading state while you fetch:
 
 ```tsx
-const refreshData = async () => {
+const refresh = async () => {
   gridRef.current?.setLoading(true);
-  const fresh = await fetch('/api/employees').then((r) => r.json());
-  gridRef.current?.setRowData(fresh);
+  const response = await fetch('/api/employees');
+  setData(await response.json());
   gridRef.current?.setLoading(false);
 };
 ```
+
+`setRowData` is for grids without a `data` prop. While `data` is set, `setRowData` has no effect.
 
 ## Props Reference
 

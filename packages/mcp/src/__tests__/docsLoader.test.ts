@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { loadDocsIndex, toPosixPath } from '../docsLoader';
+import { excerptFor, loadDocsIndex, toPosixPath } from '../docsLoader';
 import { stripImports } from '../../scripts/strip-imports.mjs';
 
 // ---------------------------------------------------------------------------
@@ -225,18 +225,25 @@ describe('DocsIndex.search', () => {
     expect(results[0].title).toBe('Sorting');
   });
 
-  test('returns empty array when no docs match and no category bonus applies', () => {
-    // Build a fresh index with no features/getting-started categories
-    // so the category bonus does not inflate scores for unrelated queries.
-    const noBoostDir = makeTmpDocs({
-      'guides/migration.mdx': '---\ntitle: Migration\ndescription: Migrate grids\n---\nMigration content.',
-    });
-    try {
-      const noBoostIndex = loadDocsIndex(noBoostDir);
-      expect(noBoostIndex.search('sorting')).toHaveLength(0);
-    } finally {
-      fs.rmSync(noBoostDir, { recursive: true, force: true });
-    }
+  test('returns nothing when no page has a word of the query, whatever its category', () => {
+    const index = loadDocsIndex(dir);
+    expect(index.search('zzzzqqq')).toHaveLength(0);
+    // Whole words only: "ort" is inside "sorting".
+    expect(index.search('ort')).toHaveLength(0);
+    expect(index.search('how do the')).toHaveLength(0);
+  });
+
+  test('matches other forms of a word', () => {
+    const index = loadDocsIndex(dir);
+    expect(index.search('sorted')[0]?.title).toBe('Sorting');
+    expect(index.search('filters')[0]?.title).toBe('Filtering');
+  });
+
+  test('searches one category when asked to', () => {
+    const index = loadDocsIndex(dir);
+    const category = index.entries[0]?.category ?? '';
+    expect(index.search('sort', 20, 'no-such-category')).toHaveLength(0);
+    expect(index.search('sort', 20, category).every((e) => e.category === category)).toBe(true);
   });
 
   test('respects limit parameter', () => {
@@ -279,6 +286,23 @@ describe('DocsIndex.getByPath', () => {
       const entry = index.getByPath('features/sorting.mdx');
       expect(entry).toBeDefined();
       expect(entry?.title).toBe('Sorting');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('accepts the forms links have in the docs', () => {
+    const dir = makeTmpDocs({
+      'features/sorting.mdx': '---\ntitle: Sorting\ndescription: Sort\n---\nContent.',
+    });
+    try {
+      const index = loadDocsIndex(dir);
+      for (const path of [
+        'features/sorting', '/features/sorting', 'docs/features/sorting', '/docs/features/sorting/', '/docs/features/sorting#multi-sort',
+        'https://alaarab.github.io/ogrid/docs/features/sorting',
+      ]) {
+        expect(index.getByPath(path)?.title).toBe('Sorting');
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -412,6 +436,52 @@ describe('DocsIndex.getCodeExamples', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('excerptFor', () => {
+  const entry = {
+    path: 'features/x.mdx', title: 'X', description: '', category: 'features', markdown: '', codeBlocks: [],
+    content: `Intro about nothing.\n${'Filler sentence here. '.repeat(60)}\nUse the pinned prop to pin a column.\n${'More filler. '.repeat(60)}`,
+  };
+
+  test('shows the part of the page that matches', () => {
+    expect(excerptFor(entry, 'How do I pin columns?')).toMatch(/^\.\.\.Use the pinned prop to pin a column\./);
+  });
+
+  test('shows the start of the page when only its title matched', () => {
+    expect(excerptFor(entry, 'zzz')).toMatch(/^Intro about nothing\./);
+  });
+});
+
+describe('the real docs', () => {
+  const docsDir = path.join(import.meta.dirname, '../../../docs/docs');
+  const index = loadDocsIndex(docsDir);
+
+  test('the quick start gives both App.tsx samples, and no prose as code', () => {
+    const blocks = index.getByPath('getting-started/quick-start')?.codeBlocks ?? [];
+    expect(blocks.filter((b) => b.language === 'tsx' && b.code.includes('export default function App()'))).toHaveLength(2);
+    for (const entry of index.entries) {
+      for (const block of entry.codeBlocks) {
+        expect(block.code).not.toMatch(/^<\/?TabItem/m);
+        expect(block.code).not.toContain('```');
+      }
+    }
+  });
+
+  test.each([
+    ['How do I set up server-side pagination?', ['features/pagination.mdx', 'features/server-side-data.mdx']],
+    ['How do I pin columns?', ['features/column-pinning.mdx']],
+    ["What's the difference between multiSelect and text filters?", ['features/filtering.mdx']],
+    ['Show me how to use the formula engine.', ['features/formulas.mdx']],
+    ['Help me migrate from AG Grid to OGrid.', ['guides/migration-from-ag-grid.mdx']],
+  ])('finds the page for the MCP guide\'s question "%s"', (question, pages) => {
+    const found = index.search(question).slice(0, 2).map((e) => e.path);
+    expect(found).toEqual(expect.arrayContaining(pages));
+  });
+
+  test('every page has a title and a description', () => {
+    expect(index.entries.filter((e) => !e.description || e.title === e.path).map((e) => e.path)).toEqual([]);
   });
 });
 

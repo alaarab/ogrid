@@ -43,17 +43,23 @@ const bridgePort = process.env.OGRID_BRIDGE_PORT
 
 // Only register the bridge tools when the bridge is actually listening.
 let bridgeStore: BridgeStore | undefined;
+// The client doesn't see stderr, so it is told in the server's instructions too.
+let bridgeError: string | undefined;
 let closeBridge: (() => Promise<void>) | undefined;
 if (bridgePort !== null) {
   if (!Number.isInteger(bridgePort) || bridgePort < 1 || bridgePort > 65535) {
-    console.error(`[ogrid-mcp] Invalid OGRID_BRIDGE_PORT "${process.env.OGRID_BRIDGE_PORT}"; expected an integer from 1 to 65535. Bridge disabled.`);
+    bridgeError = `Invalid OGRID_BRIDGE_PORT "${process.env.OGRID_BRIDGE_PORT}"; expected an integer from 1 to 65535.`;
+    console.error(`[ogrid-mcp] ${bridgeError} Bridge disabled.`);
   } else {
     const store = new BridgeStore();
     try {
       closeBridge = await startBridgeServer(store, bridgePort);
       bridgeStore = store;
     } catch (err) {
-      console.error(`[ogrid-mcp] Failed to start bridge server on port ${bridgePort}: ${String(err)}`);
+      bridgeError = (err as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? `port ${bridgePort} is in use, probably by another ogrid-mcp process. Stop it, or set OGRID_BRIDGE_PORT to another port.`
+        : `${String(err)} (port ${bridgePort})`;
+      console.error(`[ogrid-mcp] Failed to start bridge server: ${bridgeError}`);
     }
   }
 }
@@ -62,7 +68,7 @@ if (bridgePort !== null) {
 // MCP server
 // ---------------------------------------------------------------------------
 
-const server = createOGridMcpServer(index, bridgeStore, pkg.version);
+const server = createOGridMcpServer(index, bridgeStore, pkg.version, bridgeError);
 const transport = new StdioServerTransport();
 
 // The stdio transport doesn't notice stdin closing, and a listening bridge

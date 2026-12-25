@@ -14,10 +14,6 @@ OGrid supports comprehensive keyboard navigation for moving between cells, editi
 
 <KeyboardNavigationDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
@@ -162,7 +158,7 @@ Copied data uses tab-separated format compatible with Excel and Google Sheets. M
 | Ctrl+Z | Undo the last cell edit |
 | Ctrl+Y | Redo the last undone edit |
 
-Undo/redo requires the `onUndo`, `onRedo`, `canUndo`, and `canRedo` props to be wired up (typically via the `useUndoRedo` hook).
+These keys use the grid's own history, which needs no setup. If you pass `onUndo` and `onRedo`, the keys call those instead. See [Editing: undo / redo](./editing#undo--redo).
 
 ## Keyboard Resizing
 
@@ -205,10 +201,10 @@ On macOS, Ctrl is replaced by the Command key for all shortcuts (Cmd+C, Cmd+V, C
 |---|---|---|
 | `IOGridProps<T>` | `cellSelection` | `boolean` -- enable/disable keyboard navigation and selection (default `true`) |
 | `IOGridProps<T>` | `editable` | `boolean` -- enable cell editing via keyboard |
-| `IOGridProps<T>` | `onUndo` | Callback for Ctrl+Z |
-| `IOGridProps<T>` | `onRedo` | Callback for Ctrl+Y |
-| `IOGridProps<T>` | `canUndo` | `boolean` -- whether undo is available |
-| `IOGridProps<T>` | `canRedo` | `boolean` -- whether redo is available |
+| `IOGridProps<T>` | `onUndo` | Called on Ctrl+Z, in place of the grid's own undo |
+| `IOGridProps<T>` | `onRedo` | Called on Ctrl+Y, in place of the grid's own redo |
+| `IOGridProps<T>` | `canUndo` | `boolean` -- whether `onUndo` has a step to undo |
+| `IOGridProps<T>` | `canRedo` | `boolean` -- whether `onRedo` has a step to redo |
 
 ## Related
 

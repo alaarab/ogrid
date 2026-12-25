@@ -14,10 +14,6 @@ Pin columns to the left edge of the grid so they remain visible while the user s
 
 <ColumnPinningDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
@@ -135,21 +131,24 @@ gridRef.current.applyColumnState(saved);
 
 ### `onColumnPinned` Callback
 
-Listen for pin changes to persist state automatically:
+Called when the user pins or unpins a column. It runs before the grid has applied the change, so `getColumnState()` still returns the old pins here. Save from the arguments:
 
 ```tsx
 <OGrid
   columns={columns}
   data={rows}
   getRowId={(r) => r.id}
-  ref={gridRef}
   onColumnPinned={(columnId, pinned) => {
     // pinned is 'left', 'right', or null (unpinned)
-    const state = gridRef.current.getColumnState();
-    localStorage.setItem('gridState', JSON.stringify(state));
+    const pins = JSON.parse(localStorage.getItem('pins') ?? '{}');
+    if (pinned) pins[columnId] = pinned;
+    else delete pins[columnId];
+    localStorage.setItem('pins', JSON.stringify(pins));
   }}
 />
 ```
+
+To save the whole column state after each change, see [Save and Restore State](../api/grid-api#save-and-restore-state).
 
 ## Props Reference
 

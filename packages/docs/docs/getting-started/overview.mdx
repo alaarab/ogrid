@@ -79,10 +79,10 @@ Both packages export the same `OGrid` component with the same props. Switching d
 
 | Feature | Description |
 |---|---|
-| Sorting | Single-column sort with ascending/descending toggle |
-| Filtering | Text, multi-select, and people filters per column |
+| Sorting | Sort by one column, or by several with Shift+click |
+| Filtering | Text, multi-select, date, people, number and condition filters per column |
 | Pagination | Client-side or server-side with configurable page sizes |
-| Cell Editing | Inline text, select, checkbox, and rich select editors |
+| Cell Editing | Inline text, select, checkbox, date, and rich select editors |
 | Cell Selection | Spreadsheet-style range selection with drag support |
 | Clipboard | Copy/paste with multi-cell support (Ctrl+C / Ctrl+V) |
 | Fill Handle | Drag to fill cells (like Excel) |
@@ -91,7 +91,7 @@ Both packages export the same `OGrid` component with the same props. Switching d
 | Column Pinning | Pin columns to left or right edge |
 | Column Groups | Multi-row grouped column headers |
 | Column Chooser | Show/hide columns with a dropdown |
-| Context Menu | Right-click menu with copy, paste, undo, and export |
+| Context Menu | Right-click menu with copy, cut, paste, undo and redo |
 | CSV Export | One-click export to CSV |
 | Keyboard Navigation | Arrow keys, Tab, Enter, Page Down/Up, Ctrl+Home/End |
 | Cell References | Excel-style column letters (A, B, C...), row numbers, name box |
@@ -110,12 +110,7 @@ OGrid is designed as a drop-in replacement for AG Grid with a simpler, more Reac
 
 ## Browser verification
 
-OGrid's browser checks now have an explicit contract:
-
-- A fast smoke suite runs on every push through the main CI workflow
-- The broader Playwright matrix runs across the active React example apps only when you dispatch it manually
-
-See the [Browser Support Matrix](../guides/browser-support-matrix) for the current coverage map and commands.
+Every push runs the browser tests of both UI packages in Chromium, and the rendering, focus, keyboard and clipboard tests in Firefox too. See the [Browser Support Matrix](../guides/browser-support-matrix) for the browser versions that the packages need, and for the tests and their commands.
 
 ## Next Steps
 

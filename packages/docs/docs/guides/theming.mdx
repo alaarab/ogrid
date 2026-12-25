@@ -14,13 +14,15 @@ OGrid exposes CSS custom properties that you can override to change the grid's a
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `--ogrid-selection` | `#217346` | Cell selection highlight color (active cell border, range background) |
+| `--ogrid-selection-color` | `#217346` (dark: `#2ea043`) | Outline of the active cell, the fill handle and drag outlines |
+| `--ogrid-range-bg` | `rgba(33, 115, 70, 0.12)` | Background of the selected range |
 
 Override globally:
 
 ```css
 :root {
-  --ogrid-selection: #0066cc;
+  --ogrid-selection-color: #0066cc;
+  --ogrid-range-bg: rgba(0, 102, 204, 0.12);
 }
 ```
 
@@ -28,13 +30,16 @@ Or scope it to a specific grid instance using the `className` prop:
 
 ```css
 .my-grid {
-  --ogrid-selection: #8b5cf6;
+  --ogrid-selection-color: #8b5cf6;
+  --ogrid-range-bg: rgba(139, 92, 246, 0.12);
 }
 ```
 
 ```tsx
 <OGrid className="my-grid" columns={columns} data={data} getRowId={(item) => item.id} />
 ```
+
+With the Fluent package, set the variables on the `FluentProvider` or on an element inside it, like `.my-grid` above. The provider declares them itself, so values on `:root` don't reach the grid.
 
 ## Framework Theming
 

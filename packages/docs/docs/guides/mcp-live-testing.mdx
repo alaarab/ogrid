@@ -44,39 +44,37 @@ claude mcp add ogrid -- npx -y @alaarab/ogrid-mcp --bridge
 
 ```tsx
 import { useEffect, useRef, useState } from 'react';
-import { OGrid, type IOGridApi } from '@alaarab/ogrid-react-radix';
+import { OGrid, type ICellValueChangedEvent, type IOGridApi } from '@alaarab/ogrid-react-radix';
 import { connectGridToBridge } from '@alaarab/ogrid-mcp/bridge-client';
+
+const getRowId = (row: Row) => row.id;
 
 export function MyGrid() {
   const [data, setData] = useState<Row[]>(myRows);
   const apiRef = useRef<IOGridApi<Row>>(null);
-  // Read through a ref, so an edit doesn't disconnect the bridge that made it.
-  const dataRef = useRef(data);
-  dataRef.current = data;
 
   useEffect(() => {
     // Only connect in development
-    if (process.env.NODE_ENV !== 'development') return;
-
-    const bridge = connectGridToBridge({
-      gridId: 'my-grid',
-      getData: () => dataRef.current,
-      getColumns: () => columns,
-      api: apiRef.current ?? undefined,
-      // Handle update_cell commands
-      onCellUpdate: (rowIndex, columnId, value) => {
-        setData(prev =>
-          prev.map((row, i) => i === rowIndex ? { ...row, [columnId]: value } : row)
-        );
-      },
-    });
-
+    if (process.env.NODE_ENV !== 'development' || !apiRef.current) return;
+    const bridge = connectGridToBridge({ gridId: 'my-grid', api: apiRef.current, getRowId });
     return () => bridge.disconnect();
   }, []);
 
-  return <OGrid ref={apiRef} data={data} columns={columns} getRowId={(row) => row.id} />;
+  const handleEdit = (event: ICellValueChangedEvent<Row>) => {
+    setData((prev) =>
+      prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row))
+    );
+  };
+
+  return (
+    <OGrid ref={apiRef} data={data} columns={columns} getRowId={getRowId} onCellValueChanged={handleEdit} />
+  );
 }
 ```
+
+The grid's API gives the bridge the displayed rows, the visible columns, the sort, the filters and the selection. `getRowId` is the function you also pass to the grid. The bridge needs it for `update_cell`, which writes the value as if the user had typed it: the column's `valueParser` runs and your `onCellValueChanged` is called.
+
+Give each grid its own `gridId`. When two browser tabs connect with the same ID, the editor works with the tab that connected last, and the other tab says so in its console.
 
 ---
 
@@ -113,6 +111,7 @@ Last seen: 0s ago
 
 ## Pagination
 Page 1 of 25 | 50 rows displayed | 1247 total
+Page size: 50
 
 ## Columns (5)
 id (numeric), name (text), email (text), department (text), salary (numeric)
@@ -127,6 +126,8 @@ salary desc
 ]
 ```
 
+The app sends at most 200 displayed rows. An answer holds at most 50,000 characters of row data and says how many rows it leaves out.
+
 ### `send_grid_command`
 
 Sends a command to a connected grid and waits for the result.
@@ -139,7 +140,10 @@ Sends a command to a connected grid and waits for the result.
 ✅ Command executed successfully
 Type: update_cell
 Payload: {"rowIndex":0,"columnId":"salary","value":130000}
+Result: {"ok":true,"rowIndex":0,"rowId":17,"columnId":"salary","value":130000}
 ```
+
+`rowIndex` counts the displayed rows from 0, in the order `get_grid_state` lists them. `value` in the result is what the cell holds after the edit. The command fails when the grid has no such row or column.
 
 **Apply a filter:**
 ```
@@ -155,13 +159,17 @@ Payload: {"rowIndex":0,"columnId":"salary","value":130000}
 **Change sort:**
 ```
 > send_grid_command gridId="my-grid" type="set_sort"
-    payload={ "sortModel": [{ "columnId": "name", "direction": "asc" }] }
+    payload={ "sortModel": [{ "columnId": "department", "direction": "asc" }, { "columnId": "name", "direction": "asc" }] }
 ```
+
+The first level is the primary sort. An empty `sortModel` removes the sort.
 
 **Navigate to page:**
 ```
 > send_grid_command gridId="my-grid" type="go_to_page" payload={ "page": 3 }
 ```
+
+The grid API has no page setter, so this command needs a controlled `page` and a `goToPage` function: `api: { ...apiRef.current, goToPage: setPage }`.
 
 ---
 
@@ -171,11 +179,12 @@ Payload: {"rowIndex":0,"columnId":"salary","value":130000}
 |--------|------|-------------|
 | `gridId` | `string` | Unique ID shown in `list_grids` |
 | `getData` | `() => unknown[]` | (optional) Returns current displayed rows. Defaults to `api.getDisplayedRows()` |
-| `getColumns` | `() => BridgeColumnInfo[]` | (optional) Returns current columns. Defaults to the visible column ids from `api.getColumnState()` |
+| `getColumns` | `() => BridgeColumnInfo[]` | (optional) Returns current columns: `columnId`, and optionally `headerName`, `type` and `filterField`. Defaults to the visible column ids from `api.getColumnState()` |
 | `getSort` / `getFilters` | `() => ...` | (optional) Current sort / filter model. Default to `api.getColumnState()` |
 | `getPagination` | `() => { page, pageSize, totalCount, pageCount }` | (optional) Pagination state |
-| `api` | `BridgeGridApi` | (optional) Grid API: an `IOGridApi` (the `<OGrid>` ref) works as-is for state, selection, filter and sort commands. It has no page setter, so add `goToPage` for `go_to_page` |
-| `onCellUpdate` | `(rowIndex, columnId, value) => void` | (optional) Handle `update_cell` commands |
+| `api` | `BridgeGridApi` | (optional) Grid API: an `IOGridApi` (the `<OGrid>` ref) works as-is for state, selection, edits, filter and sort commands. It has no page setter, so add `goToPage` for `go_to_page` |
+| `getRowId` | `(row) => string \| number` | (optional) The grid's `getRowId`. With `api`, it lets `update_cell` write through `api.setCellValue` |
+| `onCellUpdate` | `(rowIndex, columnId, value, row) => void` | (optional) Handles `update_cell` instead of `api.setCellValue`. `row` is the record displayed at `rowIndex`; `rowIndex` is not an index into your own array when the grid is sorted, filtered or paged |
 | `bridgeUrl` | `string` | Bridge URL (default: `http://localhost:7890`) |
 | `pollIntervalMs` | `number` | Poll frequency in ms (default: `500`) |
 

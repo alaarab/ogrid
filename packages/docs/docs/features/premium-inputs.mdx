@@ -36,6 +36,7 @@ A full calendar-based date picker that renders as a popover cell editor. Feature
 ### Usage
 
 ```tsx
+import { useState } from 'react';
 import { OGrid } from '@alaarab/ogrid-react-radix';
 import { DatePickerEditor } from '@alaarab/ogrid-react-inputs';
 
@@ -46,17 +47,21 @@ const columns = [
     name: 'Due Date',
     editable: true,
     cellEditor: DatePickerEditor,
-    cellEditorPopup: true,
   },
 ];
 
 function App() {
+  const [data, setData] = useState(initialData);
+
   return (
     <OGrid
       columns={columns}
       data={data}
       getRowId={(item) => item.id}
       editable
+      onCellValueChanged={({ item, columnId, newValue }) => {
+        setData((rows) => rows.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)));
+      }}
     />
   );
 }
@@ -90,7 +95,6 @@ const columns = [
     name: 'Rating',
     editable: true,
     cellEditor: RatingEditor,
-    cellEditorPopup: true,
     cellEditorParams: { maxStars: 5, allowHalf: false },
   },
 ];
@@ -117,7 +121,6 @@ const columns = [
     name: 'Color',
     editable: true,
     cellEditor: ColorPickerEditor,
-    cellEditorPopup: true,
     cellEditorParams: { allowCustom: true },
   },
 ];
@@ -144,7 +147,6 @@ const columns = [
     name: 'Progress',
     editable: true,
     cellEditor: SliderEditor,
-    cellEditorPopup: true,
     cellEditorParams: { min: 0, max: 100, step: 1 },
   },
 ];
@@ -172,7 +174,6 @@ const columns = [
     name: 'Skills',
     editable: true,
     cellEditor: TagsEditor,
-    cellEditorPopup: true,
     cellEditorParams: {
       suggestions: ['React', 'Angular', 'Vue', 'TypeScript', 'Python'],
       allowCreate: true,
@@ -204,7 +205,6 @@ const columns = [
     name: 'End',
     editable: true,
     cellEditor: DatePickerEditor,
-    cellEditorPopup: true,
   },
 ];
 ```
@@ -232,7 +232,7 @@ The premium input packages are structured to host additional editors over time. 
 
 - **PeoplePickerEditor** -- search and select users with avatar display
 
-Each new editor will follow the same pattern: import the component, assign it to `cellEditor`, and optionally set `cellEditorPopup: true`. The package remains tree-shakeable, so unused editors are excluded from your bundle.
+Each new editor will follow the same pattern: import the component and assign it to `cellEditor`. The package remains tree-shakeable, so unused editors are excluded from your bundle.
 
 ## Related
 

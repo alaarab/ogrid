@@ -3,8 +3,8 @@
 High-level overview of the OGrid monorepo. **9 active packages** on `main`. Frozen variants (Material UI, vanilla JS, Angular, Vue) live on the `legacy/multiframework` branch and at the `v2.9.1-multiframework` tag.
 
 - **Monorepo:** Bun workspaces + Turborepo
-- **Build:** TypeScript 6 strict, ESM-only, tree-shakeable
-- **Runtime:** Bun 1.3+ for dev/CI; published packages remain plain npm
+- **Build:** TypeScript 7 strict, ESM-only, tree-shakeable
+- **Tools:** Bun and Node for development and CI (the versions are in `package.json` and `.nvmrc`); the published packages are plain ES modules for any package manager
 - **License:** MIT
 
 ## Project Structure
@@ -14,8 +14,10 @@ packages/
   core/                     to  @alaarab/ogrid-core (zero deps)
   react/                    to  @alaarab/ogrid-react (hooks + shared logic)
   react-{radix,fluent}/     to  UI implementations
-  inputs/                   to  @alaarab/ogrid-inputs (headless utils: calendar, rating, color, slider, tags)
+  inputs/                   to  @alaarab/ogrid-inputs (headless utils: calendar, time picker, rating, color, slider, tags)
   react-inputs/             to  Premium React cell editors
+  react-xlsx/               to  @alaarab/ogrid-react-xlsx (workbook grid, plus the .xlsx/CSV engine in src/workbook, which works without React)
+  react-xlsx-browser/       to  @alaarab/ogrid-react-xlsx-browser (react-xlsx and React in one file for a script tag)
   mcp/                      to  @alaarab/ogrid-mcp (docs/runtime bridge)
   docs/                     to  Docusaurus site + demos
   examples/                 to  Vite example apps
@@ -38,13 +40,15 @@ To revive a frozen variant: `git checkout legacy/multiframework`, copy the packa
 
 ### Premium Inputs
 
-5 optional cell editors (`cellEditorPopup: true`) available for React:
+Optional cell editors for React. Like every custom editor, they open in a popover:
 
-1. **DatePickerEditor**  -  Calendar popup with month nav, text input, Today/Clear buttons
-2. **RatingEditor**  -  Star rating (1-5, configurable `maxStars`, `allowHalf` support)
-3. **ColorPickerEditor**  -  5×4 swatch grid + hex input + contrast detection
-4. **SliderEditor**  -  Custom drag slider with step snapping + number input sync
-5. **TagsEditor**  -  Multi-chip tags with suggestions dropdown + search
+- **DatePickerEditor**  -  Calendar popup with month nav, text input, Today/Clear buttons
+- **TimePickerEditor**  -  12-hour time picker with a text input
+- **DateTimePickerEditor**  -  Calendar and time picker together
+- **RatingEditor**  -  Star rating (1-5, configurable `maxStars`, `allowHalf` support)
+- **ColorPickerEditor**  -  Color swatches + hex input + contrast detection
+- **SliderEditor**  -  Custom drag slider with step snapping + number input sync
+- **TagsEditor**  -  Multi-chip tags with suggestions dropdown + search
 
 All editors:
 - Share headless utilities in `@alaarab/ogrid-inputs` (zero deps)
@@ -52,24 +56,14 @@ All editors:
 - Are **fully tree-shakeable** with `sideEffects: false`
 - Have **zero bundle impact** when not installed
 - Support `cellEditorParams` for configuration
-- Auto-commit on selection (except slider which has Apply button)
-- Support Escape to cancel, Enter/custom key to commit
-- Are showcased on docs front page (hero grid has rating/color/tags columns)
+- Save when the user picks a value; the tags, time and date-time editors also have an Apply button
+- Support Escape to cancel and Enter to commit
 
 ### Formula Engine
 
-Custom headless engine in `packages/core/src/formula/` with 187 functions:
+Custom headless engine in `packages/core/src/formula/`. The functions are grouped by category in `functions/`, and [the formulas guide](./packages/docs/docs/features/formulas.mdx) lists all of them.
 
-**Categories:**
-- Math (30): `SUM`, `AVERAGE`, `MIN`, `MAX`, `ABS`, `ROUND`, `CEILING`, `FLOOR`, `POWER`, `SQRT`, etc.
-- Text (22): `CONCATENATE`, `UPPER`, `LOWER`, `LEN`, `FIND`, `SUBSTITUTE`, `TRIM`, `MID`, `LEFT`, `RIGHT`, etc.
-- Date (14): `TODAY`, `YEAR`, `MONTH`, `DAY`, `WEEKDAY`, `DATE`, `DATEDIF`, `EDATE`, etc.
-- Logical (10): `IF`, `AND`, `OR`, `NOT`, `IFS`, `SWITCH`, etc.
-- Stats (6): `STDEV`, `VAR`, `MEDIAN`, `MODE`, `RANK`, `PERCENTILE`
-- Info (6): `ISNUMBER`, `ISTEXT`, `ISBLANK`, `ISERROR`, `ISNA`, `TYPEOF`
-- Lookup (5): `VLOOKUP`, `INDEX`, `MATCH`, `XLOOKUP`, `FILTER`
-
-**Architecture:** Tokenizer  to  Parser  to  Evaluator with dependency graph (cycle detection). Tree-shakeable via `formulas` prop (only compile used functions).
+**Architecture:** Tokenizer  to  Parser  to  Evaluator with dependency graph (cycle detection). The engine is part of every grid bundle; the `formulas` prop only switches it on.
 
 **Features:** Named ranges, formula auditing (BFS precedents/dependents), cross-sheet references, cell reference formatting, clipboard/fill handle/CSV export awareness.
 
@@ -78,7 +72,7 @@ Custom headless engine in `packages/core/src/formula/` with 187 functions:
 ```bash
 bun install                     # Install deps
 bun run build                   # Build all packages (Turborepo)
-bun run test                    # Run all 2,768 tests
+bun run test                    # Run all unit tests
 bun run test:{core,react,radix,fluent,inputs,react-inputs,mcp}  # Package-specific
 bun run lint                    # Biome
 bun run storybook:{react-fluent,react-radix}    # ports 6006, 6008
@@ -104,10 +98,10 @@ bun run docs:build              # Build static docs site
 - No CSS files in input packages (`sideEffects: false`)
 
 ### Testing
-- **Runner:** `bun:test` natively across all packages (2,768 tests total)
+- **Runner:** `bun:test` natively across all packages
 - **DOM:** happy-dom via `@happy-dom/global-registrator`, bootstrapped in `bun-test.setup.ts` at the repo root
 - **React:** `@testing-library/react` + `@testing-library/jest-dom` matchers
-- **Source aliasing:** tsconfig `paths` redirect `@alaarab/ogrid-*` to sibling source TS so tests run against source, not compiled `dist/`
+- **Source aliasing:** in `react` and the UI kits, tsconfig `paths` redirect `@alaarab/ogrid-core` and `@alaarab/ogrid-react` to the source, so their tests don't need a build. The other packages' tests use the built `dist/`, which `turbo test` builds first
 - **Jest compat:** the global setup exposes `jest`, `mock`, `spyOn` from `bun:test` so existing test syntax works with no per-file imports
 
 ### File Structure per Package
@@ -119,10 +113,10 @@ src/
   utils/              to  Utility functions
   workers/            to  Web workers (core only)
   __tests__/          to  Tests co-located with code
-tsconfig.json         to  Dev config (includes tests; declares paths for workspace aliasing)
-tsconfig.build.json   to  Build config (excludes tests; overrides paths:{} so dist resolves through node_modules)
-tsup.config.ts        to  ESM + types bundling
-package.json          to  ESM, no CJS, tree-shakeable, peer deps
+tsconfig.json         to  Dev config (declares paths for workspace aliasing)
+tsconfig.build.json   to  Build config (overrides paths:{} so dist resolves through node_modules)
+tsup.config.ts        to  ESM bundling (tsc writes the types)
+package.json          to  ESM only, tree-shakeable, peer deps
 ```
 
 ## Architecture Decisions
@@ -130,7 +124,7 @@ package.json          to  ESM, no CJS, tree-shakeable, peer deps
 ### Why Headless Core + React Adapter?
 - Core algorithm logic stays UI-agnostic and testable in isolation
 - React adapter is a thin wrapper that translates core state into hooks
-- UI packages are visual mapping only (~1,500 lines each)
+- UI packages are visual mapping only
 
 ### Why Two UI Kits (Radix + Fluent)?
 - Users pick their design system
@@ -147,7 +141,6 @@ package.json          to  ESM, no CJS, tree-shakeable, peer deps
 ### CSS Containment
 - `contain: content` on body cells (reduces browser repaints)
 - `contain: none` on pinned columns (preserve `position: sticky`)
-- `content-visibility: auto` on off-screen rows
 
 ### Column Virtualization
 - Opt-in via `virtualScroll: { columns: true, columnOverscan: 2 }`
@@ -200,6 +193,6 @@ Both expose columns, sorting, filtering, pagination, selection, editing, undo/re
 
 - **GitHub:** https://github.com/alaarab/ogrid
 - **Discord:** https://discord.gg/KMajyx9j4m
-- **Docs:** https://ogrid.dev
+- **Docs:** https://alaarab.github.io/ogrid/
 - **License:** MIT
 - **Author:** Ala Arab

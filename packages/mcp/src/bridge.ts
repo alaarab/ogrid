@@ -10,6 +10,7 @@
  *   PUT    /grids/:id/state              -  push current grid state
  *   GET    /grids/:id/commands           -  poll for pending commands
  *   POST   /grids/:id/commands/:cmdId/result   -  post command result
+ * The first three take `?page=<id>`, which tells pages apart that connect with the same grid id.
  *
  * Internal (used by MCP tools via BridgeStore directly):
  *   bridgeStore.listGrids()
@@ -73,11 +74,15 @@ export interface GridCommand {
 const GRID_TTL_MS = 10 * 60_000;
 /** Commands and results older than this are dropped. */
 const COMMAND_TTL_MS = 5 * 60_000;
+/** Another page with the same grid id takes over once the connected one has been quiet for this long. */
+const PAGE_TTL_MS = 10_000;
 
 export class BridgeStore {
   private readonly grids = new Map<string, GridStateSnapshot>();
   private readonly commandQueues = new Map<string, GridCommand[]>();
   private readonly commandResults = new Map<string, GridCommand>();
+  /** The page that serves each grid id. */
+  private readonly pages = new Map<string, { page: string; lastSeen: number }>();
   private cmdSeq = 0;
 
   /** Drop stale grids, commands and results so a long-running bridge doesn't grow without bound. */
@@ -86,6 +91,7 @@ export class BridgeStore {
       if (now - grid.lastSeen > GRID_TTL_MS) {
         this.grids.delete(id);
         this.commandQueues.delete(id);
+        this.pages.delete(id);
       }
     }
     for (const [id, queue] of this.commandQueues) {
@@ -98,6 +104,18 @@ export class BridgeStore {
   }
 
   // ---- Called by HTTP handler ----
+
+  /**
+   * Whether `page` may push state and take commands for a grid id. One page has
+   * each id: the last one to connect, so a reload or a new tab gets it at once.
+   * Without this, two tabs with the same grid would each take half of the commands.
+   */
+  claimGrid(gridId: string, page: string, connecting = false, now = Date.now()): boolean {
+    const current = this.pages.get(gridId);
+    if (current && current.page !== page && !connecting && now - current.lastSeen <= PAGE_TTL_MS) return false;
+    this.pages.set(gridId, { page, lastSeen: now });
+    return true;
+  }
 
   upsertGrid(gridId: string, partial: Partial<GridStateSnapshot>): void {
     const existing = this.grids.get(gridId);
@@ -224,6 +242,8 @@ export class BridgeStore {
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 class PayloadTooLargeError extends Error {}
+
+const TAKEN = 'another page is connected with this grid id. Close it, or give each grid its own gridId';
 
 function readBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -371,11 +391,13 @@ export function startBridgeServer(
         return;
       }
       let parts: string[];
+      let page: string;
       try {
         // Path segments arrive percent-encoded (the client encodes gridId), so
         // decode them to match the raw gridId sent to /grids/connect.
         const url = new URL(req.url ?? '/', `http://localhost:${port}`);
         parts = url.pathname.replace(/^\//, '').split('/').map(decodeURIComponent);
+        page = url.searchParams.get('page') ?? '';
       } catch {
         send(req, res, 400, { error: 'Malformed request URL' });
         return;
@@ -395,6 +417,7 @@ export function startBridgeServer(
           const body = await readBody(req);
           const gridId = isRecord(body) ? String(body.gridId ?? '') : '';
           if (!isRecord(body) || !gridId) { send(req, res,400, { error: 'gridId required' }); return; }
+          store.claimGrid(gridId, page, true);
           store.upsertGrid(gridId, sanitizeSnapshot(body));
           send(req, res,200, { ok: true });
           return;
@@ -405,6 +428,7 @@ export function startBridgeServer(
           const gridId = parts[1];
           const body = await readBody(req);
           if (!isRecord(body)) { send(req, res,400, { error: 'JSON object body required' }); return; }
+          if (!store.claimGrid(gridId, page)) { send(req, res,409, { error: TAKEN }); return; }
           store.upsertGrid(gridId, sanitizeSnapshot(body));
           send(req, res,200, { ok: true });
           return;
@@ -413,6 +437,7 @@ export function startBridgeServer(
         // GET /grids/:id/commands
         if (req.method === 'GET' && parts[0] === 'grids' && parts[1] != null && parts[2] === 'commands') {
           const gridId = parts[1];
+          if (!store.claimGrid(gridId, page)) { send(req, res,409, { error: TAKEN }); return; }
           // Heartbeat  -  update lastSeen
           const state = store.getState(gridId);
           if (state) store.upsertGrid(gridId, {});

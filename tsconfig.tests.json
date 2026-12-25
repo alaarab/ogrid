@@ -1,0 +1,37 @@
+{
+  // Type checks the Playwright files and the unit tests that the packages' own
+  // configs leave out: `bun run typecheck:tests`. It reads the package sources,
+  // so it needs no build. The tests of core, react and react-xlsx still have
+  // type errors and are not listed here yet.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "./packages/react/node_modules/@types/jest", "@testing-library/jest-dom"],
+    "paths": {
+      "@alaarab/ogrid-core": ["./packages/core/src/index.ts"],
+      "@alaarab/ogrid-core/formula": ["./packages/core/src/formula/index.ts"],
+      "@alaarab/ogrid-core/formula/assist": ["./packages/core/src/formula/assist.ts"],
+      "@alaarab/ogrid-core/number-format": ["./packages/core/src/numberFormat.ts"],
+      "@alaarab/ogrid-inputs": ["./packages/inputs/src/index.ts"],
+      "@alaarab/ogrid-react": ["./packages/react/src/index.ts"],
+      "@alaarab/ogrid-react/data-validation": ["./packages/react/src/components/DataValidationForm.tsx"],
+      "@alaarab/ogrid-react/testing": ["./packages/react/src/testing/index.ts"]
+    }
+  },
+  "include": [
+    "bun-test.d.ts",
+    "playwright*.ts",
+    "e2e",
+    "packages/inputs/src",
+    "packages/mcp/src",
+    "packages/react-inputs/src",
+    "packages/react-radix/src",
+    "packages/react-fluent/src",
+    "packages/react/src/testing"
+  ]
+}

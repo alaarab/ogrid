@@ -7,6 +7,7 @@ description: Inline editing, clipboard operations, fill handle, and undo/redo
 import CellEditingDemo from '@site/src/components/demos/CellEditingDemo';
 import ClipboardDemo from '@site/src/components/demos/ClipboardDemo';
 import FillHandleDemo from '@site/src/components/demos/FillHandleDemo';
+import UndoRedoDemo from '@site/src/components/demos/UndoRedoDemo';
 
 # Editing & Clipboard
 
@@ -23,7 +24,7 @@ The demo above uses Radix UI for styling. Each framework renders editors with it
 Here's a realistic setup: an employee table with text, dropdown, and numeric columns — including validation that rejects bad salary values before they're saved.
 
 ```tsx
-import { OGrid, useUndoRedo, type ICellValueChangedEvent, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { OGrid, type ICellValueChangedEvent, type IColumnDef } from '@alaarab/ogrid-react-radix';
 import { useCallback, useState } from 'react';
 
 const DEPTS = ['Engineering', 'Marketing', 'Sales', 'Finance', 'Operations'];
@@ -63,7 +64,6 @@ function App() {
   const applyEdit = useCallback((event: ICellValueChangedEvent<Employee>) => {
     setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
   }, []);
-  const { onCellValueChanged, undo, redo, canUndo, canRedo } = useUndoRedo({ onCellValueChanged: applyEdit });
 
   return (
     <OGrid
@@ -71,11 +71,7 @@ function App() {
       data={data}
       getRowId={(item) => item.id}
       editable
-      onCellValueChanged={onCellValueChanged}
-      onUndo={undo}
-      onRedo={redo}
-      canUndo={canUndo}
-      canRedo={canRedo}
+      onCellValueChanged={applyEdit}
     />
   );
 }
@@ -88,7 +84,7 @@ Same props across all React packages — just change the import:
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
 
-That single setup gives you inline editing, clipboard paste, fill handle, and full undo/redo.
+That single setup gives you inline editing, clipboard paste, fill handle, and full undo/redo. `onCellValueChanged` is required: the grid never changes your data itself, and without this callback cells can't be edited.
 
 ## Editing a cell
 
@@ -109,6 +105,7 @@ Columns with `wrapText: true` wrap their text and grow the row to fit, and edit 
 | `'select'` | Small, fixed list where the user picks exactly one value |
 | `'richSelect'` | Longer list with keyboard search — much nicer UX than a plain dropdown |
 | `'checkbox'` | Boolean toggle — renders as a checkbox, commits on click |
+| `'date'` | A date typed in the column's `dateFormat`; the default for `type: 'date'` |
 
 ### Searchable dropdown (richSelect)
 
@@ -136,9 +133,9 @@ Use a function for `editable` to make it conditional:
 
 The cell still renders normally — it just won't open an editor when you click it.
 
-### Custom editor (popup)
+### Custom editor
 
-For date pickers, color pickers, or any custom UI, pass your own component. Set `cellEditorPopup: true` to render it in a floating popover instead of inline:
+For date pickers, color pickers, or any custom UI, pass your own component. The grid shows it in a popover next to the cell:
 
 ```tsx
 function DateEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorProps<Task>) {
@@ -157,7 +154,7 @@ function DateEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorPro
 }
 
 // In column def:
-{ columnId: 'dueDate', editable: true, cellEditor: DateEditor, cellEditorPopup: true }
+{ columnId: 'dueDate', editable: true, cellEditor: DateEditor }
 ```
 
 ### Validating input with `valueParser`
@@ -237,16 +234,41 @@ Select a range of cells before dragging the fill handle to populate multiple col
 
 ## Undo / Redo
 
-The `useUndoRedo` hook (React) tracks everything: inline edits, paste, fill, and delete. Ctrl+Z / Ctrl+Y work out of the box, and you can wire up buttons too:
+<UndoRedoDemo />
+
+The grid keeps its own history of inline edits, paste, fill and delete, so Ctrl+Z / Ctrl+Y (and Cmd+Z / Cmd+Shift+Z on macOS) work with nothing to wire up. A paste, a fill or a delete of many cells is one step. Undo and redo call your `onCellValueChanged` with the value to write, and are also available in the right-click [context menu](./context-menu).
+
+For undo buttons outside the grid, or one history for several grids, keep the history yourself with [`useUndoRedo`](/docs/spreadsheet-hooks/use-undo-redo) and pass `onUndo` / `onRedo` / `canUndo` / `canRedo`. The grid's own history is then off, and every changed cell is a step of its own unless you group them:
 
 ```tsx
-const applyEdit = useCallback((event) => {
-  setData((prev) => prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row)));
-}, []);
-const { onCellValueChanged, undo, redo, canUndo, canRedo } = useUndoRedo({ onCellValueChanged: applyEdit });
-```
+const history = useUndoRedo<Employee>({ onCellValueChanged: applyEdit });
+const batchOpen = useRef(false);
 
-Pass the returned `onCellValueChanged` to `<OGrid>` instead of your raw handler — it records each change on the undo stack before calling `applyEdit`. See [`useUndoRedo`](/docs/spreadsheet-hooks/use-undo-redo) for batching, `clear()`, and formula integration. Undo/redo are also available in the right-click [context menu](./context-menu).
+const record = (event: ICellValueChangedEvent<Employee>) => {
+  // The cells of one paste, fill or delete arrive together: record them as one step.
+  if (!batchOpen.current) {
+    batchOpen.current = true;
+    history.beginBatch();
+    queueMicrotask(() => {
+      batchOpen.current = false;
+      history.endBatch();
+    });
+  }
+  history.onCellValueChanged?.(event);
+};
+
+<OGrid
+  columns={columns}
+  data={data}
+  getRowId={(item) => item.id}
+  editable
+  onCellValueChanged={record}
+  onUndo={history.undo}
+  onRedo={history.redo}
+  canUndo={history.canUndo}
+  canRedo={history.canRedo}
+/>
+```
 
 With `formulas` on, a host-owned history (`onUndo` / `onRedo`) receives formula edits as value changes whose value is the formula text; store it in your data and undo works for formulas too. See [Formulas: undo with host-controlled history](./formulas#undo-with-host-controlled-history).
 
@@ -254,16 +276,15 @@ With `formulas` on, a host-owned history (`onUndo` / `onRedo`) receives formula 
 
 | Prop | Type | Description |
 |------|------|-------------|
-| `editable` | `boolean` | Enable editing grid-wide (on `OGrid`) |
+| `editable` | `boolean` | Enable editing grid-wide (on `OGrid`). Needs `onCellValueChanged`. |
 | `editable` | `boolean \| (item: T) => boolean` | Per-column/row editability (on `IColumnDef`) |
-| `cellEditor` | `'text' \| 'select' \| 'checkbox' \| 'richSelect' \| ComponentType` | Editor to use |
-| `cellEditorPopup` | `boolean` | Render editor in a floating popover |
+| `cellEditor` | `'text' \| 'select' \| 'checkbox' \| 'richSelect' \| 'date' \| ComponentType` | Editor to use. Built-in editors open in the cell, a component opens in a popover. |
 | `cellEditorParams` | `CellEditorParams` | Editor parameters (e.g., `{ values: [...] }`) |
 | `valueParser` | `(params) => unknown` | Validate/transform on edit, paste, fill, delete. Return `undefined` to reject. |
 | `valueFormatter` | `(value, item) => string` | Format value for display and clipboard copy |
 | `onCellValueChanged` | `(event) => void` | Fires after any cell value change |
 | `onUndo` / `onRedo` | `() => void` | Undo/redo callbacks. When set, they replace the grid's internal history (with `formulas`, see [host-controlled history](./formulas#undo-with-host-controlled-history)). |
-| `canUndo` / `canRedo` | `boolean` | Enable/disable undo/redo in context menu |
+| `canUndo` / `canRedo` | `boolean` | Whether your own history has a step to undo or redo, for the context menu |
 
 ## Headless alternative
 
