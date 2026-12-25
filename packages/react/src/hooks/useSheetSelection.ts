@@ -82,13 +82,17 @@ export function useSheetSelection<T>(params: UseSheetSelectionParams<T>): UseShe
         ? { startRow: 0, endRow: lastRow, startCol: lo, endCol: hi }
         : { startRow: lo, endRow: hi, startCol: 0, endCol: lastCol });
     };
-    wrapperRef.current?.focus({ preventScroll: true });
-    select(index);
-    if (!extend) {
+    const start = () => {
+      wrapperRef.current?.focus({ preventScroll: true });
+      select(index);
+      if (extend) return;
       setActiveCell(axis === 'col'
         ? { rowIndex: firstVisibleRow(wrapperRef.current), columnIndex: index + colOffset }
         : { rowIndex: index, columnIndex: (activeDataCol >= 0 ? activeDataCol : 0) + colOffset });
-    }
+    };
+    // A finger selects when it taps, and not when it scrolls the grid.
+    const isTouch = e.pointerType === 'touch';
+    if (!isTouch) start();
 
     // Drag across headers extends the selection.
     dragCleanupRef.current?.();
@@ -101,14 +105,18 @@ export function useSheetSelection<T>(params: UseSheetSelectionParams<T>): UseShe
       last = at;
       select(at);
     };
+    const onUp = () => {
+      cleanup();
+      if (isTouch) start();
+    };
     const cleanup = () => {
       view.removeEventListener('pointermove', onMove, true);
-      view.removeEventListener('pointerup', cleanup, true);
+      view.removeEventListener('pointerup', onUp, true);
       view.removeEventListener('pointercancel', cleanup, true);
       dragCleanupRef.current = null;
     };
-    view.addEventListener('pointermove', onMove, true);
-    view.addEventListener('pointerup', cleanup, true);
+    if (!isTouch) view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('pointerup', onUp, true);
     view.addEventListener('pointercancel', cleanup, true);
     dragCleanupRef.current = cleanup;
   }, [p]);

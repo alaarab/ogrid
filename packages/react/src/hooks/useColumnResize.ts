@@ -4,6 +4,7 @@ import type { IColumnDef } from '../types';
 import { useLatestRef } from './useLatestRef';
 import { isRightToLeft, toColumnOrderKey } from '../utils/columnSides';
 import { activeElementOf, viewOf } from '../utils/domScope';
+import { cancelOnEscape } from '../utils/dragEscape';
 
 /** Width change per Arrow key press on a focused resize handle (px). */
 export const KEYBOARD_RESIZE_STEP = 10;
@@ -119,6 +120,7 @@ export function useColumnResize<T>({
       ? thEl.getBoundingClientRect().width
       : getConfiguredWidth(col);
     let latestWidth = startWidth;
+    const overridesBefore = columnSizingOverridesRef.current;
 
     if (thEl?.closest('thead')) {
       lockColumnWidths(thEl, columnId, startWidth);
@@ -159,6 +161,7 @@ export function useColumnResize<T>({
       view.removeEventListener('pointerup', onUp);
       view.removeEventListener('pointercancel', onUp);
       view.removeEventListener('blur', onUp);
+      stopEscape();
       cleanupRef.current = null;
 
       // Restore cursor and user-select
@@ -196,8 +199,12 @@ export function useColumnResize<T>({
     // pointerup; finish the resize at the last width instead of staying stuck.
     view.addEventListener('pointercancel', onUp);
     view.addEventListener('blur', onUp);
+    const stopEscape = cancelOnEscape(view, () => {
+      cleanup();
+      setColumnSizingOverrides(overridesBefore);
+    });
     cleanupRef.current = cleanup;
-  }, [getColumnMinWidth, getConfiguredWidth, lockColumnWidths, setColumnSizingOverrides]);
+  }, [getColumnMinWidth, getConfiguredWidth, lockColumnWidths, setColumnSizingOverrides, columnSizingOverridesRef]);
 
   const handleResizeDoubleClick = useCallback((e: React.MouseEvent, col: IColumnDef<T>) => {
     e.preventDefault();

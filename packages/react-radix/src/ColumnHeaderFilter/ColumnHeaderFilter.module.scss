@@ -16,7 +16,7 @@
 .headerContent {
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 1 1 4em;
   min-width: 0;
   overflow: hidden;
 }
@@ -47,6 +47,11 @@
   gap: 2px;
   margin-left: auto;
   flex-shrink: 0;
+
+  // See .headerCellContent: the button gets narrower before the name does.
+  @media (pointer: coarse) {
+    &:has(button) { flex: 0 1000 44px; min-width: min-content; }
+  }
 }
 
 .filterIcon {
@@ -67,9 +72,11 @@
 
   // Enlarge touch target on touch devices to meet 44px minimum
   @media (pointer: coarse) {
-    width: 44px;
+    flex: 1;
+    width: auto;
+    min-width: 24px;
     height: 44px;
-    padding: 6px;
+    padding: 6px 0;
   }
 
   &:hover {

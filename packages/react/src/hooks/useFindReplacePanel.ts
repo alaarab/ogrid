@@ -26,19 +26,21 @@ export interface UseFindReplacePanelResult {
   onReplaceKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
-export function useFindReplacePanel({ find, onClose, focusRequest }: FindReplacePanelProps): UseFindReplacePanelResult {
+export function useFindReplacePanel({ find, onClose, focusRequest, isTyping }: FindReplacePanelProps): UseFindReplacePanelResult {
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [idPrefix] = useState(() => `ogrid-find-${++panelCounter}`);
   const { mode, setMode, next, prev, replace } = find;
 
+  const typingAt = useRef(isTyping ? focusRequest : undefined);
+
   // Focus and select the query on every open (Ctrl+F again re-selects it).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: focusRequest is the trigger
   useEffect(() => {
     const input = findInputRef.current;
     if (!input) return;
     input.focus();
-    input.select();
+    if (typingAt.current === focusRequest) input.setSelectionRange(input.value.length, input.value.length);
+    else input.select();
   }, [focusRequest]);
 
   const onPanelKeyDown = useCallback((e: React.KeyboardEvent) => {

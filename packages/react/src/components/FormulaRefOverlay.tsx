@@ -7,6 +7,7 @@
 
 import * as React from 'react';
 import { useEffect, useState, useCallback, useRef, memo } from 'react';
+import { measureRange } from '@alaarab/ogrid-core';
 import { FORMULA_REF_COLORS, type FormulaReference } from '@alaarab/ogrid-core/formula';
 
 interface RefRect {
@@ -24,51 +25,20 @@ export interface FormulaRefOverlayProps {
   references: FormulaReference[];
   /** Column offset (1 when checkbox/row-number columns are present). */
   colOffset: number;
+  /** The rows and columns that virtual scrolling renders  -  trigger re-measurement when they change. */
+  visibleRange?: unknown;
+  columnRange?: unknown;
 }
 
 /** Shared SVG rect style  -  avoids recreating on every render. */
-const LAST_SHEET_ROW = 1_048_575;
-const LAST_SHEET_COL = 16_383;
 const CRISP_EDGES: React.CSSProperties = { shapeRendering: 'crispEdges' };
 
-function measureRef(
-  container: HTMLElement,
-  ref: FormulaReference,
-  colOffset: number,
-): RefRect | null {
-  const startCol = ref.col + colOffset;
-  const endCol = (ref.endCol ?? ref.col) + colOffset;
-  const endRow = ref.endRow ?? ref.row;
-
-  const cells = (row: number, col: number | undefined): NodeListOf<HTMLElement> => container.querySelectorAll(
-    `[data-row-index="${row}"]${col === undefined ? '[data-col-index]' : `[data-col-index="${col}"]`}`,
-  );
-  let tl = cells(ref.row, startCol)[0];
-  let br = cells(endRow, endCol)[0];
-  // Whole columns and rows reach further than the grid does. Those go around the cells that are there.
-  if (endRow >= LAST_SHEET_ROW) {
-    const rowsOf = (col: number) => container.querySelectorAll<HTMLElement>(`[data-row-index][data-col-index="${col}"]`);
-    const last = rowsOf(endCol);
-    tl = rowsOf(startCol)[0];
-    br = last[last.length - 1];
-  } else if (endCol - colOffset >= LAST_SHEET_COL) {
-    const last = cells(endRow, undefined);
-    tl = cells(ref.row, undefined)[0];
-    br = last[last.length - 1];
-  }
-
-  if (!tl || !br) return null;
-
-  const cRect = container.getBoundingClientRect();
-  const tlRect = tl.getBoundingClientRect();
-  const brRect = br.getBoundingClientRect();
-
-  return {
-    top: Math.round(tlRect.top - cRect.top),
-    left: Math.round(tlRect.left - cRect.left),
-    width: Math.round(brRect.right - tlRect.left),
-    height: Math.round(brRect.bottom - tlRect.top),
-    color: FORMULA_REF_COLORS[ref.colorIndex % FORMULA_REF_COLORS.length] ?? FORMULA_REF_COLORS[0] ?? '#217346',
+/** Whole columns and rows reach further than the grid does. Those go around the cells that are there. */
+function measureRef(container: HTMLElement, { row, col, endRow = row, endCol = col, colorIndex }: FormulaReference, colOffset: number): RefRect | null {
+  const rect = measureRange(container, { startRow: row, startCol: col, endRow, endCol }, colOffset);
+  return rect && {
+    top: Math.round(rect.top), left: Math.round(rect.left), width: Math.round(rect.width), height: Math.round(rect.height),
+    color: FORMULA_REF_COLORS[colorIndex % FORMULA_REF_COLORS.length] ?? '#217346',
   };
 }
 
@@ -76,6 +46,8 @@ function FormulaRefOverlayInner({
   containerRef,
   references,
   colOffset,
+  visibleRange,
+  columnRange,
 }: FormulaRefOverlayProps): React.ReactElement | null {
   const [rects, setRects] = useState<RefRect[]>([]);
   const rafRef = useRef(0);
@@ -94,6 +66,7 @@ function FormulaRefOverlayInner({
     setRects(measured);
   }, [references, containerRef, colOffset]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other cells are there when visibleRange/columnRange change
   useEffect(() => {
     if (references.length === 0) {
       setRects([]);
@@ -101,7 +74,7 @@ function FormulaRefOverlayInner({
     }
     rafRef.current = requestAnimationFrame(measureAll);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [references, measureAll]);
+  }, [references, measureAll, visibleRange, columnRange]);
 
   if (rects.length === 0) return null;
 

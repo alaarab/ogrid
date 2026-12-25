@@ -250,6 +250,15 @@ describe('conditional format CSS', () => {
     expect(conditionalFormatTextStyle({ style: {}, dataBar: { start: 0, end: 1, color: 'x', gradient: true, negative: false, barOnly: true } })?.color).toBe('transparent');
     expect(conditionalFormatTextStyle({ style: { background: 'x' } })).toBeUndefined();
   });
+
+  it('text without a color of its own is readable on the fill, whatever the theme', () => {
+    const colorOn = (background: string, more = {}) => conditionalFormatTextStyle({ style: { background }, ...more })?.color;
+    expect(['#ffff00', '#FFF', 'rgb(255, 199, 206)'].map((fill) => colorOn(fill))).toEqual(Array(3).fill('rgba(0, 0, 0, 0.87)'));
+    expect(['#006100', '#000'].map((fill) => colorOn(fill))).toEqual(['#ffffff', '#ffffff']);
+    // The theme shows through these, or draws a veil over them.
+    expect(['rgba(255, 0, 0, 0.1)', '#ff000020', 'var(--warning)'].map((fill) => colorOn(fill))).toEqual([undefined, undefined, undefined]);
+    expect(colorOn('#ffff00', { scaled: true })).toBeUndefined();
+  });
 });
 
 describe('a rule for several ranges', () => {

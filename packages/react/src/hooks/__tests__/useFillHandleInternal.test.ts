@@ -375,6 +375,7 @@ describe('useFillHandleInternal  -  pointer drag', () => {
       move: () => act(() => { window.dispatchEvent(new MouseEvent('pointermove', { clientX: 1, clientY: 1 })); }),
       up: () => act(() => { window.dispatchEvent(new MouseEvent('pointerup', { clientX: 1, clientY: 1 })); }),
       cancel: () => act(() => { window.dispatchEvent(new MouseEvent('pointercancel')); }),
+      escape: () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }),
       cleanup: () => {
         document.elementFromPoint = original;
         wrapper.remove();
@@ -473,12 +474,13 @@ describe('useFillHandleInternal  -  pointer drag', () => {
     }
   });
 
-  it('a cancelled pointer abandons the fill without writing', () => {
+  it.each(['cancel', 'escape'] as const)('a cancelled pointer or Escape abandons the fill without writing: %s', (end) => {
     const t = setup({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
     try {
       t.pointTo(3, 0);
       t.move();
-      t.cancel();
+      t[end]();
+      t.up();
       expect(t.onCellValueChanged).not.toHaveBeenCalled();
       expect(t.setSelectionRange).not.toHaveBeenCalled();
       expect(t.result.current.fillDrag).toBeNull();

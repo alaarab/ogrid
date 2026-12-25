@@ -63,6 +63,40 @@ export function createFreezeTests(OGrid: OGridComponent): void {
     await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument());
   }
 
+  /** The sides of the range border that each cell draws itself. */
+  const bordersOf = (container: HTMLElement) => Object.fromEntries(
+    Array.from(container.querySelectorAll<HTMLElement>('tbody td[data-column-id]'))
+      .map((cell): [string, string] => [
+        `${cell.closest('tr')?.getAttribute('data-row-id')}/${cell.dataset.columnId}`,
+        Array.from(cell.querySelectorAll(':scope > [data-ogrid-range-side]'), (side) => side.getAttribute('data-ogrid-range-side')).join(' '),
+      ])
+      .filter(([, sides]) => sides !== '')
+  );
+
+  it('frozen and pinned cells draw their part of the border of a range, and nothing when it is one cell', async () => {
+    const { container } = renderGrid({ frozenRows: 1, frozenColumns: 1 });
+    activate(container, 1, 'name');
+    expect(bordersOf(container)).toEqual({});
+    fireEvent.pointerDown(container.querySelector('tr[data-row-id="3"] td[data-column-id="qty"] [data-row-index]') as HTMLElement, { shiftKey: true });
+    await waitFor(() => expect(bordersOf(container)).toEqual({ '1/name': 'top start', '1/qty': 'top end', '2/name': 'start', '3/name': 'bottom start' }));
+    fireEvent.pointerUp(window);
+    // The second row is the first one now, and the frozen one is not in the range.
+    activate(container, 2, 'name');
+    fireEvent.pointerDown(container.querySelector('tr[data-row-id="3"] td[data-column-id="qty"] [data-row-index]') as HTMLElement, { shiftKey: true });
+    await waitFor(() => expect(bordersOf(container)).toEqual({ '2/name': 'top start', '3/name': 'bottom start' }));
+  });
+
+  it('copied cells that are frozen or pinned have the moving dashes', async () => {
+    const { container } = renderGrid({ frozenRows: 1 });
+    activate(container, 1, 'qty');
+    const grid = container.querySelector('[role="region"]') as HTMLElement;
+    fireEvent(grid, Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { setData: () => {}, getData: () => '' } }));
+    await waitFor(() => expect(bordersOf(container)).toEqual({ '1/qty': 'top bottom start end' }));
+    expect(pinnedCell(container, 1, 'qty')?.querySelectorAll('.ogrid-marching-ants')).toHaveLength(4);
+    // The animation is in the grid, so that a shadow root or an iframe has it too.
+    expect(Array.from(container.querySelectorAll('style')).some((style) => style.textContent?.includes('@keyframes ogrid-marching-ants'))).toBe(true);
+  });
+
   describe('freeze panes', () => {
     it('the context menu has no freeze items without allowFreeze', async () => {
       const { container } = renderGrid({ allowFreeze: false });

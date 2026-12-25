@@ -173,6 +173,28 @@ describe('useColumnResize', () => {
     expect(onColumnResized).toHaveBeenCalledTimes(1);
   });
 
+  it('Escape gives back the widths from before the resize, and nothing else gets the key', () => {
+    const setColumnSizingOverrides = jest.fn();
+    const onColumnResized = jest.fn();
+    const before = { other: { widthPx: 90 } };
+    const { result } = renderHook(() =>
+      useColumnResize<{ id: string; name: string }>({ columnSizingOverrides: before, setColumnSizingOverrides, onColumnResized })
+    );
+    act(() => { result.current.handleResizeStart(pressHandle(150, 100), mockColumn); });
+    act(() => { document.dispatchEvent(new PointerEvent('pointermove', { clientX: 400, bubbles: true })); });
+    const onKeyDown = jest.fn();
+    document.addEventListener('keydown', onKeyDown);
+    const pressEscape = () => act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    pressEscape();
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(setColumnSizingOverrides).toHaveBeenLastCalledWith(before);
+    act(() => { document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); });
+    expect(onColumnResized).not.toHaveBeenCalled();
+    pressEscape();
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', onKeyDown);
+  });
+
   it('uses override cascade: override > idealWidth > defaultWidth > defaultWidth param', () => {
     const setColumnSizingOverrides = jest.fn();
     const col: IColumnDef<{ id: string; name: string }> = {

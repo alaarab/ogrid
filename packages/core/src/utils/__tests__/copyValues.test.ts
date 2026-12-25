@@ -51,6 +51,27 @@ describe('copy and paste in the grid', () => {
     expect(events.map((event) => event.newValue)).toEqual(['50%', '***', 12]);
   });
 
+  const text = ({ newValue }: IValueParserParams<Row>) => String(newValue);
+  it.each<[string, Partial<IColumnDef<Row>>, unknown, unknown]>([
+    ['percent', { type: 'numeric', valueFormatter: (v) => `${Number(v) * 100}%`, valueParser: (p) => parseFloat(text(p)) / 100 }, 0.15, 0.2],
+    ['cents', { type: 'numeric', valueFormatter: (v) => `$${(Number(v) / 100).toFixed(2)}`, valueParser: (p) => Math.round(parseFloat(text(p).replace(/[$,]/g, '')) * 100) }, 1599, 1],
+    ['label', { valueFormatter: (v) => (v === 'o' ? 'Open' : 'Closed'), valueParser: (p) => ({ Open: 'o', Closed: 'c' })[text(p)] }, 'o', 'c'],
+    ['yes or no', { valueFormatter: (v) => (v ? 'Yes' : 'No'), valueParser: (p) => text(p) === 'Yes' }, true, false],
+    ['list', { valueFormatter: (v) => ((v as string[]) ?? []).join(', '), valueParser: (p) => text(p).split(',').map((s) => s.trim()) }, ['a', 'b'], ['c']],
+    ['number', { type: 'numeric', valueFormatter: (v) => `${v} kg`, valueParser: (p) => Number(text(p)) }, 12.5, 1],
+  ])('a parser that reads what its column shows gives the same value back, also in a fill: %s', (_, options, value, old) => {
+    const columns = [column('a', options)];
+    expect(copyRow({ a: value }, columns, { a: old })).toEqual({ a: value });
+    const filled = applyFillValues({ startRow: 0, startCol: 0, endRow: 1, endCol: 0 }, 0, 0, [{ a: value }, { a: old }], columns, undefined, { startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+    expect(filled.map((event) => event.newValue)).toEqual([value]);
+  });
+
+  it('copies a date as the grid shows it', () => {
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    expect(formatSelectionAsTsv([{ at: '2024-03-04' }], [column('at', { type: 'date' })], range)).not.toContain('T00:00');
+    expect(formatSelectionAsTsv([{ at: new Date(2024, 2, 4) }], [column('at', { type: 'date' })], range)).toBe('2024-03-04');
+  });
+
   it('keeps blank rows at the end', () => {
     const items = [{ a: '1' }, { a: '2' }, { a: null }];
     const copy = (startRow: number, endRow: number) => formatSelectionAsTsv(items, [column('a')], { startRow, endRow, startCol: 0, endCol: 0 });

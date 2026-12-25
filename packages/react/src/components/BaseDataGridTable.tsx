@@ -31,7 +31,7 @@ import { resolveGridMenuItems } from '../types/gridMenuTypes';
 import type { IGridMenuItem } from '../types/gridMenuTypes';
 import { isPlainShortcut, matchesShortcut } from '../utils/keyboardShortcut';
 import { getOverlayContainer } from '../utils/overlayContainer';
-import type { IOGridDataGridProps } from '../types';
+import type { IColumnDef, IOGridDataGridProps } from '../types';
 import type { DataGridStyles, DataGridPrimitives } from './BaseDataGridTable.types';
 
 // Public prop/contract types live in BaseDataGridTable.types.ts; re-exported
@@ -255,14 +255,15 @@ export function BaseDataGridTableContent<T>(
   // Ctrl+F / Ctrl+H open Find & Replace; Ctrl/Cmd+Shift+Up/Down reorders rows.
   const handleWrapperKeyDown = React.useCallback((e: React.KeyboardEvent) => {
     if (findKeyDown(e)) return;
-    if (findReplace.find.isOpen && !e.ctrlKey && !e.metaKey && (e.target as Element).closest('tbody, [role="region"]') && !(e.target as Element).closest('[role="search"]')) {
+    // Escape in a cell closes the panel. Every other key is for the grid, or for an open cell editor.
+    if (e.key === 'Escape' && findReplace.find.isOpen && !editingCell && (e.target as Element).closest('tbody, [role="region"]') && !(e.target as Element).closest('[role="search"]')) {
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === 'Escape') findReplace.close();
+      findReplace.close();
       return;
     }
     handleGridKeyDown(e);
-  }, [findKeyDown, handleGridKeyDown, findReplace]);
+  }, [findKeyDown, handleGridKeyDown, findReplace, editingCell]);
 
   // Fullscreen shortcut: only while focus is on the grid itself (not a text
   // field, menu or editor). A plain key gives way on an editable cell, where
@@ -633,6 +634,11 @@ export function BaseDataGridTableContent<T>(
                 visibleColumns={visibleColumns}
                 columnSizingOverrides={columnSizingOverrides}
                 columnOrder={columnOrder}
+                frozenRows={frozenRows}
+                columns={visibleCols as IColumnDef[]}
+                pinnedColumns={pinning.pinnedColumns}
+                visibleRange={virtualScrollEnabled || windowed ? visibleRange : undefined}
+                columnRange={columnRange}
                 isDragging={isDragging}
               />
               {o.formulaReferences && o.formulaReferences.length > 0 && (
@@ -640,6 +646,8 @@ export function BaseDataGridTableContent<T>(
                   containerRef={tableContainerRef}
                   references={o.formulaReferences}
                   colOffset={colOffset}
+                  visibleRange={visibleRange}
+                  columnRange={columnRange}
                 />
               )}
             </div>

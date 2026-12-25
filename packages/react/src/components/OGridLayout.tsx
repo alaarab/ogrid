@@ -140,9 +140,12 @@ const gridChildStyle: React.CSSProperties = {
   flexDirection: 'column',
 };
 
+// A track that may be narrower than what is in it: next to a sidebar, in a flex
+// row or a `1fr` column, the grid scrolls in its share and doesn't widen the page.
 const rootStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gridTemplateRows: 'minmax(0, 1fr)',
   height: '100%',
 };
 

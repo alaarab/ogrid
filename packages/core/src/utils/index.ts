@@ -134,8 +134,8 @@ export type {
   CellRenderMode,
 } from './dataGridViewModel';
 export { debounce } from './debounce';
-export { measureRange, buildCellIndex, cellIndexKey, CELL_INDEX_STRIDE, injectGlobalStyles } from './dom';
-export type { OverlayRect } from './dom';
+export { measureRange, buildCellIndex, cellIndexKey, CELL_INDEX_STRIDE } from './dom';
+export type { OverlayRect, RangeRect } from './dom';
 export { computeNextSortState, computeNextSortModel, normalizeSortModel, sortModelKey } from './sortHelpers';
 export type { ISortState, ComputeNextSortModelOptions } from './sortHelpers';
 export { measureColumnContentWidth, estimateHeaderMinWidth, AUTOSIZE_EXTRA_PX, AUTOSIZE_MAX_PX } from './columnAutosize';

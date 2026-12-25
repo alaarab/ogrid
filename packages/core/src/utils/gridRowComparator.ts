@@ -105,6 +105,8 @@ export function areGridRowPropsEqual(prev: GridRowComparatorProps, next: GridRow
         prev.selectionRange?.endCol !== next.selectionRange?.endCol) return false;
     // A single-cell selection isn't highlighted as a range; growing it to more rows is.
     if (isSingleCell(prev.selectionRange) !== isSingleCell(next.selectionRange)) return false;
+    // Pinned and frozen cells draw the border at its top.
+    if ((prev.selectionRange?.startRow === ri) !== (next.selectionRange?.startRow === ri)) return false;
   }
 
   // Fill handle (selection end row): hidden while dragging or while a cut/copy range is shown.

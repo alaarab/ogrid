@@ -261,6 +261,68 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       await waitFor(() => expect(host.rows().slice(2).map(({ c }) => c)).toEqual(['p', 'r', 't']));
     });
 
+    /** A host that answers `onPasteOverflow` when it is told to. */
+    const slowHost = () => {
+      let answer = () => {};
+      const onPasteOverflow = () => new Promise<void>((resolve) => { answer = resolve; });
+      return { onPasteOverflow, answer: () => act(async () => { answer(); await new Promise((resolve) => setTimeout(resolve, 20)); }) };
+    };
+    it('a waiting paste goes where it was pasted, also when other cells are selected meanwhile', async () => {
+      const { onPasteOverflow, answer } = slowHost();
+      const { container, host } = renderBook({ onPasteOverflow });
+      select(container, ['r3', 'c']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\nr' });
+      select(container, ['r1', 'a'], ['r2', 'b']);
+      host.setRows([...host.rows(), ...blankRows(1)]);
+      await answer();
+      expect(host.rows().map(({ c }) => c)).toEqual([undefined, undefined, 'p', 'r']);
+      expect(host.rows()[0]?.a).toBe(5);
+    });
+
+    it('a waiting paste ends when another sheet is shown', async () => {
+      const { onPasteOverflow, answer } = slowHost();
+      const { container, host } = renderBook({ onPasteOverflow });
+      select(container, ['r3', 'a']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\nq' });
+      host.open('two');
+      await answer();
+      expect(host.rows('two')).toEqual(sheetTwo);
+      expect(host.rows('one')).toEqual(sheetOne);
+    });
+
+    it('a paste goes on on the next pages, and one undo takes it all back', async () => {
+      const four: Row[] = [...sheetOne, { id: 'r4', a: 11 }];
+      const onPasteOverflow = jest.fn<void, [IPasteOverflowEvent]>();
+      const { container, host } = renderBook({ onPasteOverflow, defaultPageSize: 2, pageSizeOptions: [2, 10] }, four);
+      select(container, ['r2', 'a']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\nq\ns' });
+      expect(host.rows().map(({ a }) => a)).toEqual([5, 'p', 'q', 's']);
+      expect(onPasteOverflow).not.toHaveBeenCalled();
+      undo(container);
+      await waitFor(() => expect(host.rows()).toEqual(four));
+      // Only the rows that no page has are missing.
+      select(container, ['r2', 'a']);
+      clipboardEvent(container, 'paste', { 'text/plain': '1\n2\n3\n4\n5' });
+      expect(onPasteOverflow.mock.calls.map(([event]) => event.rows)).toEqual([2]);
+    });
+
+    it('formulas that are pasted over the end of a page read the cells next to them', async () => {
+      const { container, host } = renderBook({
+        formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],
+        initialFormulas: [{ col: 2, row: 0, formula: '=A1*2' }, { col: 2, row: 1, formula: '=A2*3' }],
+      });
+      await waitFor(() => expect(text(container, 'r2', 'c')).toBe('21'));
+      select(container, ['r1', 'c'], ['r2', 'c']);
+      const copied = clipboardEvent(container, 'copy');
+      select(container, ['r2', 'c']);
+      clipboardEvent(container, 'paste', copied);
+      await waitFor(() => expect(host.api().getCellValue('r3', 'c')).toBe(27));
+      expect(host.api().getCellValue('r2', 'c')).toBe(14);
+      undo(container);
+      await waitFor(() => expect(host.api().getCellValue('r2', 'c')).toBe(21));
+      expect(host.api().getCellValue('r3', 'c') ?? '').toBe('');
+    });
+
     it('Ctrl+End and Ctrl+A stop at the last cell that has something in it', () => {
       const { container, host } = renderBook({ cellReferences: true });
       host.setRows([...host.rows(), ...blankRows(3)]);

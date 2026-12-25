@@ -41,7 +41,8 @@ describe('XlsxWorkbookGrid formatting', () => {
     const negative = screen.getByText('($20.00)');
     expect(negative).toHaveStyle({ color: '#FF0000' });
     expect(screen.getByText('Apples')).toHaveStyle({ fontWeight: '700', color: '#C00000' });
-    expect(screen.getByText('Pears')).toHaveStyle({ background: '#FFFF00' });
+    // Automatic text is black on a fill, as in Excel, and not the light text of a dark theme.
+    expect(screen.getByText('Pears')).toHaveStyle({ background: '#FFFF00', color: '#000000' });
     // Read-only by default: no toolbar.
     expect(screen.queryByRole('toolbar', { name: 'Cell formatting' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Other' }).style.boxShadow).toContain('#00B050');

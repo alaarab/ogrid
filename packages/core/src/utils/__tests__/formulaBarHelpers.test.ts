@@ -86,8 +86,8 @@ describe('canInsertReference', () => {
     expect(canInsertReference('=A1^', 4)).toBe(true);
   });
 
-  it('returns true after % (percent)', () => {
-    expect(canInsertReference('=A1%', 4)).toBe(true);
+  it('returns false where the formula is finished', () => {
+    for (const text of ['=A1%', '=50% ', '=SUM(A1:A5)', '="a"', '=A1*1.5']) expect(canInsertReference(text, text.length)).toBe(false);
   });
 
   it('returns true after & (concatenation)', () => {
@@ -101,65 +101,76 @@ describe('canInsertReference', () => {
 describe('insertReferenceAtCursor', () => {
   it('inserts reference after = at position 1', () => {
     const result = insertReferenceAtCursor('=', 1, 'A1');
-    expect(result.text).toBe('=A1');
-    expect(result.cursorPos).toBe(3);
+    expect(result?.text).toBe('=A1');
+    expect(result?.cursorPos).toBe(3);
   });
 
   it('inserts reference after operator', () => {
     const result = insertReferenceAtCursor('=A1+', 4, 'B2');
-    expect(result.text).toBe('=A1+B2');
-    expect(result.cursorPos).toBe(6);
+    expect(result?.text).toBe('=A1+B2');
+    expect(result?.cursorPos).toBe(6);
   });
 
   it('inserts reference after opening paren', () => {
     const result = insertReferenceAtCursor('=SUM(', 5, 'C3');
-    expect(result.text).toBe('=SUM(C3');
-    expect(result.cursorPos).toBe(7);
+    expect(result?.text).toBe('=SUM(C3');
+    expect(result?.cursorPos).toBe(7);
   });
 
   it('inserts reference after comma in function', () => {
     const result = insertReferenceAtCursor('=SUM(A1,', 8, 'B2');
-    expect(result.text).toBe('=SUM(A1,B2');
-    expect(result.cursorPos).toBe(10);
+    expect(result?.text).toBe('=SUM(A1,B2');
+    expect(result?.cursorPos).toBe(10);
   });
 
   it('inserts reference in the middle of a formula preserving trailing text', () => {
     const result = insertReferenceAtCursor('=SUM(+B2)', 5, 'A1');
-    expect(result.text).toBe('=SUM(A1+B2)');
-    expect(result.cursorPos).toBe(7);
+    expect(result?.text).toBe('=SUM(A1+B2)');
+    expect(result?.cursorPos).toBe(7);
   });
 
   it('replaces a partial cell reference when not at an insertion point', () => {
     // User typed "=SUM(A" then clicks cell B2
     const result = insertReferenceAtCursor('=SUM(A', 6, 'B2');
-    expect(result.text).toBe('=SUM(B2');
-    expect(result.cursorPos).toBe(7);
+    expect(result?.text).toBe('=SUM(B2');
+    expect(result?.cursorPos).toBe(7);
   });
 
   it('replaces an existing full cell reference', () => {
     // Cursor is right after "A1" in "=A1+B2", clicking should replace A1
     const result = insertReferenceAtCursor('=A1+B2', 3, 'C3');
-    expect(result.text).toBe('=C3+B2');
-    expect(result.cursorPos).toBe(3);
+    expect(result?.text).toBe('=C3+B2');
+    expect(result?.cursorPos).toBe(3);
   });
 
   it('handles insertion after colon for range end', () => {
     const result = insertReferenceAtCursor('=SUM(A1:', 8, 'A5');
-    expect(result.text).toBe('=SUM(A1:A5');
-    expect(result.cursorPos).toBe(10);
+    expect(result?.text).toBe('=SUM(A1:A5');
+    expect(result?.cursorPos).toBe(10);
   });
 
   it('handles dollar-sign tokens when replacing', () => {
     // Partial $A typed  to  replaces $A with B2
     const result = insertReferenceAtCursor('=SUM($A', 7, 'B2');
-    expect(result.text).toBe('=SUM(B2');
-    expect(result.cursorPos).toBe(7);
+    expect(result?.text).toBe('=SUM(B2');
+    expect(result?.cursorPos).toBe(7);
+  });
+
+  it.each([
+    ['=Sheet2!A1|', '=C5|'], ["='My Sheet'!$A$1|*2", '=C5|*2'], ['=SUM(A1:B2|)', '=SUM(A1:C5|)'], ['=A|1+2', '=C5|+2'], ['=|A1+B2', '=C5|+B2'],
+    ['=SUM(|A1:A9)', '=SUM(C5|:A9)'], ['= |', '= C5|'], ['=A1+ |', '=A1+ C5|'], ['=@|', '=@C5|'], ['=SUM(A1, |)', '=SUM(A1, C5|)'],
+    ['=SUM(A1:A5)|', null], ['=A1*1.5|', null], ['=A1&" kg"|', null], ['="Total |"', null], ['=A1*1E5|', null], ['=A1*Rate|', null], ['=A1%|', null],
+    ['=SUM(Umsätze|)', null], ['=Sales[Net]|', null], ['=A1#|', null], ['text|', null],
+  ])('%s becomes %p', (marked, expected) => {
+    const caret = marked.indexOf('|');
+    const result = insertReferenceAtCursor(marked.replace('|', ''), caret, 'C5');
+    expect(result && `${result.text.slice(0, result.cursorPos)}|${result.text.slice(result.cursorPos)}`).toBe(expected);
   });
 
   it('inserts at beginning of empty formula', () => {
     const result = insertReferenceAtCursor('=', 1, 'D4');
-    expect(result.text).toBe('=D4');
-    expect(result.cursorPos).toBe(3);
+    expect(result?.text).toBe('=D4');
+    expect(result?.cursorPos).toBe(3);
   });
 });
 

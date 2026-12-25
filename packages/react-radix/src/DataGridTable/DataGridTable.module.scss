@@ -125,6 +125,11 @@
   background: var(--ogrid-hover-bg, rgba(0, 0, 0, 0.04));
 }
 
+/* Frozen rows cover the ones that scroll under them, so the tint goes over the background. */
+.dataTable tbody tr[data-frozen-row]:hover td {
+  background: linear-gradient(var(--ogrid-hover-bg, rgba(0, 0, 0, 0.04)), var(--ogrid-hover-bg, rgba(0, 0, 0, 0.04))), var(--ogrid-bg, #ffffff);
+}
+
 /* Pinned cells must keep a solid background on hover */
 .dataTable tbody tr:hover td.pinnedColLeft,
 .dataTable tbody tr:hover td.pinnedColRight,
@@ -143,6 +148,7 @@
 /* Pinned & checkbox cells on selected rows keep the selected-row background.
    Layered over an opaque base: the token may be translucent (shadcn preset), and
    sticky cells must not let scrolled content show through. */
+.dataTable tbody tr.selectedRow[data-frozen-row] td,
 .dataTable tbody tr.selectedRow td.pinnedColLeft,
 .dataTable tbody tr.selectedRow td.pinnedColRight,
 .dataTable tbody tr.selectedRow td.selectionCell {
@@ -160,6 +166,7 @@
 }
 
 /* Pinned & checkbox cells on selected+hovered rows */
+.dataTable tbody tr.selectedRow[data-frozen-row]:hover td,
 .dataTable tbody tr.selectedRow:hover td.pinnedColLeft,
 .dataTable tbody tr.selectedRow:hover td.pinnedColRight,
 .dataTable tbody tr.selectedRow:hover td.selectionCell {

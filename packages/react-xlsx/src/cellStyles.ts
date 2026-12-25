@@ -140,6 +140,8 @@ export function styleToCss(
     Object.assign(css, borders);
     if (background) {
       css.background = background;
+      // The fill is the file's in a dark theme too, and so is Excel's automatic text color then.
+      css.color ??= palette[1] ?? '#000000';
       // Marker for the range-highlight overlay rule XlsxGrid injects.
       css['--ogrid-xlsx-fill'] = '1';
     }

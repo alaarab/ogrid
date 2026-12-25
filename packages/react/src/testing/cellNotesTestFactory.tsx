@@ -203,6 +203,23 @@ export function createCellNotesTests(OGrid: OGridComponent): void {
       expect(onCellNotesChange).not.toHaveBeenCalled();
     });
 
+    it('keeps what is typed right after Shift+F2, before the editor has loaded', async () => {
+      const onCellNotesChange = jest.fn();
+      const { container } = renderGrid({ cellNotes: notes, onCellNotesChange });
+      activate(container, 3, 'qty');
+      act(() => { fireEvent.keyDown(td(container, 3, 'qty'), { key: 'F2', shiftKey: true }); });
+      const box = await waitFor(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLTextAreaElement)) throw new Error('no text box has the focus');
+        return el;
+      });
+      expect(box.value).toBe('Low stock');
+      fireEvent.change(box, { target: { value: 'Low stock!' } });
+      expect(await screen.findByRole('textbox', { name: 'Note text' })).toHaveValue('Low stock!');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(onCellNotesChange).toHaveBeenCalledTimes(1));
+    });
+
     it('a grid rendered on the server is the same in the browser', () => {
       const grid = <OGrid {...({ columns, data: rows, getRowId: (r: Row) => r.id, defaultCellNotes: notes, sideBar: true } as IOGridProps<Row>)} />;
       // A server keeps counting between requests, so counted ids would differ.

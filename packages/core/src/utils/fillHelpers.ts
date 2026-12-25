@@ -5,6 +5,7 @@
 import type { IColumnDef, ICellValueChangedEvent } from '../types/columnTypes';
 import type { ISelectionRange } from '../types/dataGridTypes';
 import { getCellValue, isColumnEditable } from './cellValue';
+import { parseValueOfCell } from './clipboardHelpers';
 import { parseValue } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
 import { rangesEqual } from './selectionHelpers';
@@ -218,7 +219,7 @@ export function applyFillValues<T>(
         const k = series?.vertical ? row - src.startRow : col - src.startCol;
         const oldValue = getCellValue(item, colDef);
         const next = line.valueAt(k);
-        const result = parseValue(next, oldValue, item, colDef, next);
+        const result = parseFilled(next, oldValue, item, colDef, item, colDef);
         if (!result.valid) continue;
         events.push({ item, columnId: colDef.columnId, oldValue, newValue: result.value, rowIndex: row });
         continue;
@@ -227,7 +228,7 @@ export function applyFillValues<T>(
       // Normal value fill path
       const startValue = getCellValue(startItem, startColDef);
       const oldValue = getCellValue(item, colDef);
-      const result = parseValue(startValue, oldValue, item, colDef, startValue ?? null);
+      const result = parseFilled(startValue, oldValue, item, colDef, startItem, startColDef);
       if (!result.valid) continue;
       events.push({
         item,
@@ -239,6 +240,12 @@ export function applyFillValues<T>(
     }
   }
   return events;
+}
+
+/** Put a value in another cell. A parser gets the text of it, as it does for what is pasted. */
+function parseFilled<T>(value: unknown, oldValue: unknown, item: T, column: IColumnDef<T>, sourceItem: T, sourceColumn: IColumnDef<T>) {
+  if (!column.valueParser) return parseValue(value, oldValue, item, column);
+  return parseValueOfCell(value, sourceColumn.valueFormatter && value != null ? sourceColumn.valueFormatter(value, sourceItem) : String(value), oldValue, item, column);
 }
 
 /**

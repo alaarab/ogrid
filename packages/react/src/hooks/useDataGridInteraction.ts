@@ -25,7 +25,7 @@ import { activeElementOf } from '../utils/domScope';
 // Stable no-op handlers used when cellSelection is disabled (module-scope = no re-renders)
 const NOOP = () => {};
 const NOOP_ASYNC = async () => {};
-const NOOP_MOUSE = (_e: React.MouseEvent, _r: number, _c: number) => {};
+const NOOP_MOUSE = (_e: React.MouseEvent, _r: number, _c: number) => false;
 const NOOP_KEY = (_e: React.KeyboardEvent) => {};
 const NOOP_MOVE_RANGE = (_row: number, _col: number, _copy: boolean) => {};
 
@@ -99,6 +99,9 @@ export interface UseDataGridInteractionParams<T> {
   sheetName?: string;
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
   getSheetItems?: IOGridDataGridProps<T>['getSheetItems'];
+  getRowsBelow?: IOGridDataGridProps<T>['getRowsBelow'];
+  /** The sheet row of an item that isn't on screen, or -1. */
+  rowInSheet?: (item: T) => number;
   formulaNames?: IOGridDataGridProps<T>['formulaNames'];
   onCellsMoved?: IOGridDataGridProps<T>['onCellsMoved'];
   onCellsCopied?: IOGridDataGridProps<T>['onCellsCopied'];
@@ -494,6 +497,9 @@ export function useDataGridInteraction<T>(
       rawValueRef.current?.(event);
     },
     getSheetItems: params.getSheetItems,
+    getRowsBelow: params.getRowsBelow,
+    rowInSheet: params.rowInSheet,
+    setSheetFormula: writeSheetFormula,
     onCellsMoved,
     onCellsCopied: params.onCellsCopied && onCellsCopied,
     copyOwner: params.copyOwner,
@@ -628,8 +634,8 @@ export function useDataGridInteraction<T>(
   );
 
   const handleCellMouseDown = useCallback(
-    (e: React.MouseEvent, rowIndex: number, globalColIndex: number) => {
-      if (e.button !== 0) return;
+    (e: React.MouseEvent, rowIndex: number, globalColIndex: number): boolean => {
+      if (e.button !== 0) return false;
 
       // When a formula is being edited in the formula bar, clicking a cell inserts
       // its reference (e.g. "A1") into the formula instead of navigating.
@@ -644,7 +650,7 @@ export function useDataGridInteraction<T>(
           const ref = formatCellReference(sheetCol, sheetRow + 1);
           if (insertRef(ref)) {
             e.preventDefault();
-            return; // Reference inserted  -  skip normal cell selection
+            return true; // Reference inserted  -  skip normal cell selection
           }
         }
       }
@@ -653,6 +659,7 @@ export function useDataGridInteraction<T>(
       // Clicking another cell keeps a pending cut/copy (Excel behavior), so
       // "cut, click the destination, paste" moves the cells. Escape clears it.
       handleCellMouseDownBase(e, rowIndex, globalColIndex);
+      return false;
     },
     [handleCellMouseDownBase, wrapperRef, onFormulaInsertReferenceRef, colOffset, visibleColsRef, formulaColRef, formulaRowRef]
   );
@@ -735,7 +742,7 @@ export function useDataGridInteraction<T>(
     setActiveCell: cellSelection ? setActiveCell : (NOOP as typeof setActiveCell),
     selectionRange: cellSelection ? selectionRange : null,
     setSelectionRange: cellSelection ? setSelectionRange : (NOOP as typeof setSelectionRange),
-    handleCellMouseDown: cellSelection ? handleCellMouseDown : (NOOP_MOUSE as typeof handleCellMouseDown),
+    handleCellMouseDown: cellSelection ? handleCellMouseDown : NOOP_MOUSE,
     handleSelectAllCells: cellSelection ? handleSelectAllCells : NOOP,
     selectForMenu: cellSelection ? selectForMenu : NOOP,
     hasCellSelection: cellSelection ? hasCellSelection : false,

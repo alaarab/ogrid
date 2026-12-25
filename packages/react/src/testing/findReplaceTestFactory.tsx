@@ -73,18 +73,43 @@ export function createFindReplaceTests(OGrid: React.ComponentType<IOGridProps<Fr
   }
 
   describe('Find & Replace', () => {
-    it.each(['f', 'h'] as const)('protects the selected cell while the lazy Ctrl+%s panel mounts and focuses Find', async (key) => {
+    it.each(['f', 'h'] as const)('takes what is typed right after Ctrl+%s, while the rest of the panel loads', async (key) => {
       const { container, grid } = renderGrid();
       focusGrid(container, grid);
       fireEvent.keyDown(grid, { key, ctrlKey: true });
-      // A keystroke can arrive before the deferred panel commits.
-      fireEvent.keyDown(grid, { key: 'x' });
+      const box = document.activeElement as HTMLInputElement;
+      expect(box.closest('[data-ogrid-find-panel]')).not.toBeNull();
+      fireEvent.keyDown(box, { key: 'x' });
       expect(container.querySelector('tbody input')).toBeNull();
-      const input = await screen.findByRole('textbox', { name: 'Find' });
+      fireEvent.change(box, { target: { value: 'app' } });
+      const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Find' });
       await waitFor(() => expect(input).toHaveFocus());
-      fireEvent.change(input, { target: { value: 'apple' } });
+      expect(input.value).toBe('app');
+      // Not selected, or the next letter would replace the first ones.
+      expect(input.selectionStart).toBe(3);
       expect(bodyCell(container, 0, 0).textContent).toBe('Apple');
-      expect((input as HTMLInputElement).value).toBe('apple');
+    });
+
+    it('the grid takes keys while the panel is open, and Escape in a cell closes it', async () => {
+      const onChange = jest.fn();
+      const { container, grid } = renderGrid({ onChange });
+      await openFind(container, grid);
+      focusGrid(container, grid);
+      fireEvent.keyDown(grid, { key: 'ArrowDown' });
+      expect(activeCellText(container)).toBe('Banana');
+      fireEvent.keyDown(grid, { key: 'Delete' });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(grid, { key: 'F2' });
+      const editor = await waitFor(() => {
+        const el = container.querySelector<HTMLElement>('[data-ogrid-cell-editor] input');
+        if (!el) throw new Error('no editor');
+        return el;
+      });
+      expect(fireEvent.keyDown(editor, { key: 't' })).toBe(true);
+      fireEvent.keyDown(editor, { key: 'Escape' });
+      expect(screen.getByRole('search')).toBeInTheDocument();
+      fireEvent.keyDown(bodyCell(container, 1, 0), { key: 'Escape' });
+      expect(screen.queryByRole('search')).toBeNull();
     });
 
     it('Ctrl+F on the focused grid opens Find and focuses its input', async () => {

@@ -48,7 +48,8 @@ export interface UseFormulaBarResult {
   /**
    * Insert a cell reference into the formula text at the current cursor position.
    * Called by cell click handlers when the formula bar is in formula-edit mode.
-   * Returns true if the reference was inserted, false if not in formula-edit mode.
+   * Returns true if the reference was inserted. Returns false if not in formula-edit
+   * mode, or if the formula is finished: it is entered then.
    */
   insertReference: (reference: string) => boolean;
   /** Ref to the formula bar input element  -  set by the FormulaBar component for cursor tracking. */
@@ -70,9 +71,11 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
     [activeCol, activeRow, getFormula, getRawValue],
   );
 
-  // Reset editing when active cell changes
+  // Going to another cell enters what was typed for the last one: this still is its `onCommit`.
+  const commitRef = useRef<() => void>(() => {});
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeCol/activeRow are deliberate triggers — the effect must re-run whenever the active cell changes even though it does not read them
   useEffect(() => {
+    commitRef.current();
     setIsEditing(false);
     isFormulaBarEditing.current = false;
   }, [activeCol, activeRow]);
@@ -99,6 +102,8 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
     isFormulaBarEditing.current = false;
   }, [isEditing, activeCol, activeRow, editText, setFormula, onCellValueChanged]);
 
+  useEffect(() => { commitRef.current = onCommit; }, [onCommit]);
+
   const onCancel = useCallback(() => {
     setIsEditing(false);
     isFormulaBarEditing.current = false;
@@ -110,6 +115,10 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
     if (!isFormulaBarEditing.current || !editText.startsWith('=')) return false;
     const cursorPos = inputRef.current?.selectionStart ?? editText.length;
     const result = insertReferenceAtCursor(editText, cursorPos, reference);
+    if (!result) {
+      onCommit();
+      return false;
+    }
     setEditText(result.text);
     // Restore cursor position after React re-render
     setTimeout(() => {
@@ -120,7 +129,7 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
       }
     }, 0);
     return true;
-  }, [editText]);
+  }, [editText, onCommit]);
 
   // Extract references from current text (for highlighting)
   const currentText = isEditing ? editText : displayText;

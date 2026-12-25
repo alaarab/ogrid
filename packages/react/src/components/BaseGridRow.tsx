@@ -1,13 +1,14 @@
 // Memoized row component (skips re-render for rows unaffected by selection changes)
 
 import * as React from 'react';
-import { CHECKBOX_COLUMN_WIDTH, conditionalFormatCellStyle } from '@alaarab/ogrid-core';
+import { CHECKBOX_COLUMN_WIDTH, conditionalFormatCellStyle, normalizeSelectionRange } from '@alaarab/ogrid-core';
 import { areGridRowPropsEqual, getGridCellSurfaceState } from '../utils';
 import { pinnedToStart } from '../utils/columnSides';
 import { PREVENT_DEFAULT, STOP_PROPAGATION } from '../constants/domHelpers';
 import { ROW_HEADER_INDEX_ATTR } from '../hooks/useSheetSelection';
+import { RangeBorder } from './RangeBorder';
 import type { GridRowProps } from './createOGrid';
-import type { IColumnDef, ICellNote } from '../types';
+import type { IColumnDef, ICellNote, ISelectionRange } from '../types';
 import type { DataGridStyles, DataGridPrimitives } from './BaseDataGridTable.types';
 
 /** Layer a (possibly translucent) tint over an opaque base so sticky pinned cells never turn transparent. */
@@ -112,6 +113,15 @@ export interface BaseGridRowProps extends GridRowProps {
   primitives: DataGridPrimitives;
 }
 
+/** The part of a range's border that a cell draws, or null. Its last row and column are further on for a merged cell. */
+function cellBorder(range: ISelectionRange | null, row: number, col: number, endRow: number, endCol: number, moving = false): React.ReactElement | null {
+  if (!range) return null;
+  const { startRow, startCol, endRow: lastRow, endCol: lastCol } = normalizeSelectionRange(range);
+  if (row > lastRow || endRow < startRow || col > lastCol || endCol < startCol) return null;
+  const sides = { top: row <= startRow, bottom: endRow >= lastRow, start: col <= startCol, end: endCol >= lastCol };
+  return <RangeBorder sides={sides} moving={moving} zIndex={4} />;
+}
+
 /** Double line on a row number where hidden rows sit; clicking it unhides them. */
 function HiddenRowsMarker(props: {
   side: 'before' | 'after';
@@ -145,7 +155,7 @@ function GridRowInner(props: BaseGridRowProps) {
     renderCellContent, handleSingleRowClick, handleRowCheckboxChange,
     lastMouseShiftRef, hasCheckboxCol, hasRowNumbersCol, rowNumberOffset, rowNumber, ariaRowIndexBase,
     globalColIndexMap, columnCount, rowNumWidth,
-    selectionRange, activeCell, cutRange, tabStopColumn = -1, registerTabStop, mergePlan, frozen,
+    selectionRange, activeCell, cutRange, copyRange, tabStopColumn = -1, registerTabStop, mergePlan, frozen,
     customRowHeight, measureRowRef, onRowResizeStart, hiddenRowsBefore, hiddenRowsAfter, onUnhideRows, getCellNote, noteIdPrefix, conditionalFormat, styles, primitives,
     onRowHeaderPointerDown,
     rowDragging, onRowDragStart,
@@ -207,7 +217,7 @@ function GridRowInner(props: BaseGridRowProps) {
                 lastMouseShiftRef.current = false;
                 handleRowCheckboxChange(rowId, c, rowIndex, shiftKey);
               },
-              ariaLabel: `Select row ${rowIndex + 1}`,
+              ariaLabel: `Select row ${rowNumber ?? rowNumberOffset + rowIndex + 1}`,
             })}
           </div>
         </Td>
@@ -235,7 +245,7 @@ function GridRowInner(props: BaseGridRowProps) {
                 draggable
                 tabIndex={-1}
                 title="Drag to reorder"
-                aria-label={`Reorder row ${rowIndex + 1}`}
+                aria-label={`Reorder row ${rowNumber ?? rowNumberOffset + rowIndex + 1}`}
                 onDragStart={(e) => onRowDragStart(e, rowIndex)}
                 onPointerDown={STOP_PROPAGATION}
                 onMouseDown={STOP_PROPAGATION}
@@ -305,6 +315,13 @@ function GridRowInner(props: BaseGridRowProps) {
         const baseStyle = frozen
           ? { ...metaStyle, ...(isPinnedCell ? FROZEN_PINNED_CELL_STYLE : FROZEN_CELL_STYLE) }
           : metaStyle;
+        // These cells are over the borders that MarchingAntsOverlay draws, and have their part themselves.
+        const isStuck = isPinnedCell || !!frozen;
+        const clipRange = copyRange ?? cutRange;
+        const [endRow, endCol] = [cellRow + (merged?.rowSpan ?? 1) - 1, cellCol + (merged?.colSpan ?? 1) - 1];
+        const clipBorder = isStuck ? cellBorder(clipRange, cellRow, cellCol, endRow, endCol, true) : null;
+        const rangeBorder = isStuck && (surfaceState.isRangeCell || surfaceState.isActiveRangeCell) && !clipBorder
+          ? cellBorder(selectionRange, cellRow, cellCol, endRow, endCol) : null;
         const bg = surfaceState.isCutCell
           ? 'var(--ogrid-hover-bg, rgba(0, 0, 0, 0.04))'
           : surfaceState.isActiveRangeCell
@@ -322,7 +339,7 @@ function GridRowInner(props: BaseGridRowProps) {
         // Conditional fill/bar/border sit under the selection tint; the active cell shows them as-is.
         const cfStyle = cf && conditionalFormatCellStyle(cf, {
           tint: bg && !surfaceState.isActiveRangeCell ? bg : undefined,
-          opaque: isPinnedCell || !!frozen,
+          opaque: isStuck,
         });
         return [
           gap,
@@ -341,12 +358,14 @@ function GridRowInner(props: BaseGridRowProps) {
             data-note-row-id={note ? String(note.rowId) : undefined}
             className={(merged ? `${cellClass ?? ''} ${styles.mergedCell ?? ''}`.trim() : cellClass) || undefined}
             data-cf={cf ? '' : undefined}
-            style={cfStyle ? { ...baseStyle, ...cfStyle } : bg ? { ...baseStyle, background: isPinnedCell ? opaqueOver(bg) : bg } : baseStyle}
+            style={cfStyle ? { ...baseStyle, ...cfStyle } : bg ? { ...baseStyle, background: isStuck ? opaqueOver(bg) : bg } : baseStyle}
             onPointerDown={PREVENT_DEFAULT}
           >
             {merged
               ? renderCellContent(merged.anchorItem, merged.anchorColumn, merged.anchorRow, merged.anchorCol, cf)
               : renderCellContent(item, col, rowIndex, globalIdx, cf)}
+            {rangeBorder}
+            {clipBorder}
             {note && (
               <>
                 <span className={styles.cellNoteIndicator} data-ogrid-note-indicator="" aria-hidden="true" />

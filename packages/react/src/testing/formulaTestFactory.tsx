@@ -84,6 +84,12 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
     await waitFor(() => expect(order()).toEqual(['3', '1', '2']));
   });
 
+  it('sorts by the results of formulas also in StrictMode', async () => {
+    const { container } = render(<React.StrictMode><Harness overrides={{ defaultSortBy: 'total' }} /></React.StrictMode>);
+    const order = () => Array.from(container.querySelectorAll('tbody tr[data-row-id]')).map(r => r.getAttribute('data-row-id'));
+    await waitFor(() => expect(order()).toEqual(['2', '1', '3']));
+  });
+
   function td(container: HTMLElement, rowId: number, columnId: string): HTMLElement {
     const el = container.querySelector(`tr[data-row-id="${rowId}"] td[data-column-id="${columnId}"]`);
     if (!el) throw new Error(`No cell for row ${rowId}, column ${columnId}`);
@@ -500,6 +506,41 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
       act(() => { fireEvent.keyDown(input, { key: 'Escape' }); });
       expect(document.activeElement).toBe(td(container, 2, 'qty'));
       expect(text(container, 2, 'qty')).toBe('5');
+    });
+
+    const typeInBar = (container: HTMLElement, value: string): HTMLInputElement => {
+      const input = formulaInput(container);
+      fireEvent.click(input);
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value } });
+      input.setSelectionRange(value.length, value.length);
+      return input;
+    };
+
+    it('a click on a cell adds its reference where the formula needs one', async () => {
+      const { container } = renderGrid();
+      activate(container, 2, 'total');
+      const input = typeInBar(container, '=');
+      activate(container, 3, 'qty');
+      await waitFor(() => expect(input.value).toBe('=B3'));
+      // Another click takes the place of the reference that was just added.
+      activate(container, 1, 'qty');
+      await waitFor(() => expect(input.value).toBe('=B1'));
+      typeInBar(container, '=B1+');
+      activate(container, 3, 'price');
+      await waitFor(() => expect(input.value).toBe('=B1+C3'));
+      act(() => { fireEvent.keyDown(input, { key: 'Enter' }); });
+      await waitFor(() => expect(text(container, 2, 'total')).toBe('33'));
+    });
+
+    it.each([['=B2+C2*1', '21'], ['=SUM(B2:C2)', '21'], ['77', '77']])('a click on a cell enters what is finished: %s', async (typed, shown) => {
+      const { container } = renderGrid();
+      activate(container, 2, 'total');
+      typeInBar(container, typed);
+      activate(container, 3, 'name');
+      await waitFor(() => expect(text(container, 2, 'total')).toBe(shown));
+      expect(text(container, 3, 'name')).toBe('Banana');
+      expect(formulaInput(container).value).toBe('Banana');
     });
 
     it('focus that leaves the bar some other way stays where it went', async () => {

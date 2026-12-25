@@ -26,11 +26,13 @@ export function useMenuKeyboardNav(
   const { active, onClose, initialFocusVisible } = options;
   const restoreRef = React.useRef(options.getRestoreTarget);
   restoreRef.current = options.getRestoreTarget;
+  const openedFrom = React.useRef<HTMLElement | null>(null);
 
   React.useLayoutEffect(() => {
     if (!active) return;
     const menu = menuRef.current;
     const previouslyFocused = (restoreRef.current?.() ?? activeElementOf(menu)) as HTMLElement | null;
+    openedFrom.current = previouslyFocused;
     // A programmatic focus from a cell whose mousedown was prevented can match
     // :focus-visible even after a mouse opening. Preserve the trigger's modality.
     if (menu) menu.dataset.ogridMenuKeyboard = String(initialFocusVisible ?? previouslyFocused?.matches(':focus-visible') ?? false);
@@ -71,8 +73,14 @@ export function useMenuKeyboardNav(
         case 'End':
           next = items.length ? items.length - 1 : null;
           break;
-        case 'Escape':
         case 'Tab':
+          // Back before the menu closes: Fluent has just moved the focus to a hidden element of its own.
+          (activeElementOf(menu) as HTMLElement | null)?.blur();
+          openedFrom.current?.focus({ preventScroll: true });
+          e.preventDefault();
+          onClose();
+          return;
+        case 'Escape':
           e.preventDefault();
           onClose();
           return;

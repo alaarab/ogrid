@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLatestRef } from './useLatestRef';
 import type { RowId } from '../types';
 import { viewOf } from '../utils/domScope';
+import { cancelOnEscape } from '../utils/dragEscape';
 
 /** Smallest height a row can be dragged to, in pixels. */
 export const MIN_ROW_HEIGHT = 20;
@@ -68,7 +69,12 @@ export function useRowResize(params: UseRowResizeParams): UseRowResizeResult {
     view.addEventListener('pointermove', onMove);
     view.addEventListener('pointerup', finish);
     view.addEventListener('pointercancel', finish);
+    const stopEscape = cancelOnEscape(view, () => {
+      cleanupRef.current?.();
+      setDrag(null);
+    });
     cleanupRef.current = () => {
+      stopEscape();
       view.removeEventListener('pointermove', onMove);
       view.removeEventListener('pointerup', finish);
       view.removeEventListener('pointercancel', finish);

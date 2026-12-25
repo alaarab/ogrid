@@ -63,6 +63,29 @@ describe('column header menu (R12)', () => {
     expect(onGridKey).not.toHaveBeenCalled();
   });
 
+  it('Tab closes the cell menu and goes back to the cell, also when a kit has just moved the focus elsewhere', () => {
+    function Menu() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>cell</button>
+          <i tabIndex={-1} data-testid="helper" />
+          {open && <GridContextMenu {...({ x: 0, y: 0, hasSelection: true, onClose: () => setOpen(false) } as unknown as React.ComponentProps<typeof GridContextMenu>)} />}
+        </>
+      );
+    }
+    render(<Menu />);
+    const cell = screen.getByText('cell');
+    cell.focus();
+    fireEvent.click(cell);
+    const item = document.activeElement as HTMLElement;
+    expect(item.getAttribute('role')).toBe('menuitem');
+    screen.getByTestId('helper').focus();
+    fireEvent.keyDown(item, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(cell);
+  });
+
   it('Escape closes and Enter/click activates an item', () => {
     const onClose = jest.fn();
     const onSortAsc = jest.fn();

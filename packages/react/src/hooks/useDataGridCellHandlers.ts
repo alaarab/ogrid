@@ -63,42 +63,71 @@ export function useDataGridCellHandlers<T>(
   const getRowIdRef = useLatestRef(getRowId);
   const visibleColsRef = useLatestRef(visibleCols);
   const colOffsetRef = useLatestRef(colOffset);
+  const popoverAnchorElRef = useLatestRef(editing.popoverAnchorEl);
+  // The press put the cell in the formula being typed, so its click doesn't go there.
+  const isPickedRef = useRef(false);
+  // A finger is on a cell that it selects when it taps, but not when it scrolls the grid.
+  const isTouchedRef = useRef(false);
+  const selectForMenuRef = useLatestRef(selectForMenu);
 
-  const delegatedCellHandlers = useMemo<DelegatedCellHandlers>(() => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      const cell = parseCellCoords(e.currentTarget as HTMLElement | null);
-      if (!cell) return;
+  const delegatedCellHandlers = useMemo<DelegatedCellHandlers>(() => {
+    const press = (e: React.MouseEvent, cell: { row: number; col: number }) => {
       const h = interactionHandlersRef.current;
-      h.setEditingCell(null);
-      h.handleCellMouseDown(e, cell.row, cell.col);
-      h.handleLongPressStart?.(e);
-    },
-    onClick: (e: React.MouseEvent) => {
-      // Shift+click extended the range on pointerdown; the anchor stays active.
-      if (e.shiftKey) return;
-      const cell = parseCellCoords(e.currentTarget as HTMLElement | null);
-      if (!cell) return;
-      interactionHandlersRef.current.setActiveCell({ rowIndex: cell.row, columnIndex: cell.col });
-    },
-    onDoubleClick: (e: React.MouseEvent) => {
-      const el = e.currentTarget as HTMLElement | null;
-      if (!el?.hasAttribute('data-can-edit')) return;
-      const cell = parseCellCoords(el);
-      if (!cell) return;
-      const dataCol = cell.col - colOffsetRef.current;
-      const cols = visibleColsRef.current;
-      if (dataCol < 0 || dataCol >= cols.length) return;
-      const col = cols[dataCol];
-      const item = itemsRef.current[cell.row];
-      if (col === undefined || item === undefined) return;
-      const rowId = getRowIdRef.current(item);
-      interactionHandlersRef.current.setEditingCell({ rowId, columnId: col.columnId });
-    },
-  }), [interactionHandlersRef, itemsRef, getRowIdRef, visibleColsRef, colOffsetRef]);
+      // A popover editor closes itself, and hands over what was picked.
+      if (!popoverAnchorElRef.current) h.setEditingCell(null);
+      isPickedRef.current = h.handleCellMouseDown(e, cell.row, cell.col);
+    };
+    return {
+      onPointerDown: (e: React.PointerEvent) => {
+        const cell = parseCellCoords(e.currentTarget as HTMLElement | null);
+        if (!cell) return;
+        const startLongPress = interactionHandlersRef.current.handleLongPressStart;
+        isPickedRef.current = false;
+        // The active cell doesn't scroll: a finger drags a range from it.
+        isTouchedRef.current = e.pointerType === 'touch' && !e.currentTarget.hasAttribute('data-active-cell');
+        if (isTouchedRef.current) {
+          // The focus stays, too, or an editor would close. A widget that has the press may take it.
+          if (!(e.target as Element).closest('[data-ogrid-allow-drag]')) e.preventDefault();
+          startLongPress?.(e, () => {
+            isTouchedRef.current = false;
+            isPickedRef.current = true;
+            selectForMenuRef.current(cell.row, cell.col);
+          });
+          return;
+        }
+        press(e, cell);
+        if (!isPickedRef.current) startLongPress?.(e);
+      },
+      onClick: (e: React.MouseEvent) => {
+        const cell = parseCellCoords(e.currentTarget as HTMLElement | null);
+        if (!cell) return;
+        if (isTouchedRef.current) {
+          isTouchedRef.current = false;
+          press(e, cell);
+        }
+        // Shift+click extended the range on pointerdown; the anchor stays active.
+        if (e.shiftKey || isPickedRef.current) return;
+        interactionHandlersRef.current.setActiveCell({ rowIndex: cell.row, columnIndex: cell.col });
+      },
+      onDoubleClick: (e: React.MouseEvent) => {
+        const el = e.currentTarget as HTMLElement | null;
+        if (!el?.hasAttribute('data-can-edit')) return;
+        const cell = parseCellCoords(el);
+        if (!cell) return;
+        const dataCol = cell.col - colOffsetRef.current;
+        const cols = visibleColsRef.current;
+        if (dataCol < 0 || dataCol >= cols.length) return;
+        const col = cols[dataCol];
+        const item = itemsRef.current[cell.row];
+        if (col === undefined || item === undefined) return;
+        const rowId = getRowIdRef.current(item);
+        interactionHandlersRef.current.setEditingCell({ rowId, columnId: col.columnId });
+      },
+    };
+  }, [interactionHandlersRef, itemsRef, getRowIdRef, visibleColsRef, colOffsetRef, popoverAnchorElRef, selectForMenuRef]);
 
   // Stable refs for volatile state (read by renderCellContent and the row click).
   const pendingEditorValueRef = useLatestRef(editing.pendingEditorValue);
-  const popoverAnchorElRef = useLatestRef(editing.popoverAnchorEl);
   const selectedRowIdsRef = useLatestRef(selectedRowIds);
 
   const handleSingleRowClick = useCallback((e: React.MouseEvent<HTMLTableRowElement>) => {

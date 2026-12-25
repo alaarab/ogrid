@@ -961,6 +961,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   getAllFormulas?: () => Array<{ col: number; row: number; formula: string }>;
   /** The records of all sheet rows, also those that are not displayed. */
   getSheetItems?: () => readonly (T | undefined)[];
+  /** Up to `count` rows that follow on the next pages, which a paste goes on in. Undefined for those that are not loaded. */
+  getRowsBelow?: (count: number) => (T | undefined)[];
   /** Names of ranges, in capitals: `Q1` is not a cell when it is a name. */
   formulaNames?: ReadonlySet<string>;
   /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */
