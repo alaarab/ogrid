@@ -1,9 +1,9 @@
-import { areaNode, define, defineReference, orThrow, type Args } from '../arguments';
+import { define, defineReference, orThrow, type Args } from '../arguments';
 import { checkArraySize } from '../arrays';
 import { parseCellRef, parseRange, quoteSheetName } from '../cellAddressUtils';
 import { toNumber } from '../evaluator';
 import { MAX_MATRIX_SIZE } from '../limits';
-import { resolveReference } from '../references';
+import { areaNode, resolveReference } from '../references';
 import { FormulaError, type ASTNode, type ICellAddress, type IFormulaFunction } from '../types';
 import { isWhole, SHEET_COLS, SHEET_ROWS } from '../wholeReferences';
 import { indexToColumnLetter } from '../../utils/cellReference';
@@ -39,7 +39,7 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
       : `R${isRowAbsolute ? row : `[${row}]`}C${isColAbsolute ? col : `[${col}]`}`;
     if (!args.given(4)) return address;
     const sheet = args.text(4);
-    return `${sheet && quoteSheetName(sheet)}!${address}`;
+    return `${/^\[[^[\]]+\]\w+$/.test(sheet) ? sheet : sheet && quoteSheetName(sheet)}!${address}`;
   }));
 
   registry.set('ROW', define(0, 1, (args) => numbersOf(args, 'row')));
@@ -105,7 +105,12 @@ function numbersOf(args: Args, axis: 'row' | 'col'): unknown {
   return axis === 'row' ? numbers.map((n) => [n]) : [numbers];
 }
 
-const numberRow = (row: unknown[]) => row.map((value) => orThrow(toNumber(value)));
+/** Matrices take numbers and nothing that could become one, blank cells included. */
+const numberRow = (row: unknown[]) => row.map((value) => {
+  if (value instanceof FormulaError) throw value;
+  if (typeof value !== 'number' && !(value instanceof Date)) throw new FormulaError('#VALUE!', 'A matrix has only numbers');
+  return orThrow(toNumber(value));
+});
 
 function squareMatrix(args: Args): number[][] {
   const matrix = args.matrix(0);

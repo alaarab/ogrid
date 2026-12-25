@@ -12,6 +12,7 @@ import { arrayBlock, Calculator, isCalculated, type Place } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { writeSheetNotes } from './cellNotes';
 import { cellInput, isBlank } from './cellValues';
+import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
 import { cellKey, mapSheet, sheetToGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
@@ -717,6 +718,7 @@ export class XlsxWorkbookDocument {
       const block = isCalculated(cell.stored) ? arrayBlock(cell.stored) : undefined;
       if (block) clearCells(sheet, block);
     }
+    const formulas = new FileFormulas(sheet);
     for (const { cell, value, formula } of changes) {
       // A covered cell has no value of its own, and setting one would go to the block's first cell.
       // The grid doesn't show a block that starts in the header row, so there people can fill in the rest.
@@ -727,7 +729,7 @@ export class XlsxWorkbookDocument {
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      cell.value = formula === undefined ? cellInput(value) : { formula };
+      cell.value = formula === undefined ? cellInput(value) : formulas.write(formula, cell.row, cell.col);
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.

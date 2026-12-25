@@ -35,7 +35,8 @@ export type FormulaErrorType =
   | '#N/A'
   | '#NUM!'
   | '#SPILL!'
-  | '#CALC!';
+  | '#CALC!'
+  | '#NULL!';
 
 export class FormulaError {
   constructor(
@@ -67,6 +68,8 @@ export type TokenType =
   | 'RBRACE'
   /** Whole columns or rows: `A:C`, `$2:$5`. */
   | 'WHOLE_REF'
+  /** Part of a table: `Sales[Amount]`, `[@Price]`. */
+  | 'TABLE_REF'
   | 'PLUS'
   | 'MINUS'
   | 'MULTIPLY'
@@ -98,6 +101,7 @@ export type ASTNode =
   | BooleanLiteral
   | CellRefNode
   | RangeNode
+  | AreasNode
   | FunctionCallNode
   | BinaryOpNode
   | UnaryOpNode
@@ -154,6 +158,13 @@ export interface RangeNode {
   raw: string;
 }
 
+/** Several references as one: `(A1:A3,C1)` or `Jan:Dec!A1`. */
+export interface AreasNode {
+  kind: 'areas';
+  areas: ASTNode[];
+}
+
+/** Also a reference that only a calculation can tell: `A1:INDEX(..)` is `:` with two arguments, and what two ranges share is a space. */
 export interface FunctionCallNode {
   kind: 'functionCall';
   name: string;
@@ -226,7 +237,22 @@ export interface IFormulaContext {
   getCellFormula?(address: ICellAddress): string | undefined;
   /** Optional: whether a row is hidden (SUBTOTAL 101-111 skip hidden rows). `sheet` names another sheet. */
   isRowHidden?(row: number, sheet?: string): boolean;
+  /** Optional: whether a filter hides a row. */
+  isRowFiltered?(row: number, sheet?: string): boolean;
 }
+
+export type FormulaFunctionCategory =
+  | 'Math'
+  | 'Logical'
+  | 'Lookup'
+  | 'Text'
+  | 'Date'
+  | 'Statistical'
+  | 'Information'
+  | 'Financial'
+  | 'Engineering'
+  | 'Database'
+  | 'Custom';
 
 /** A registered formula function. */
 export interface IFormulaFunction {
@@ -243,6 +269,14 @@ export interface IFormulaFunction {
    * or "number1, [number2], ...". Defaults to names derived from minArgs/maxArgs.
    */
   signature?: string;
+  /**
+   * Which arguments are one value: all of them, or those at these places. With
+   * an array there, the function is called for each of its values, and the
+   * results are an array too.
+   */
+  oneValue?: true | readonly number[];
+  /** Group in a list of functions. Default 'Custom'. */
+  category?: FormulaFunctionCategory;
 }
 
 /** The evaluator interface that functions can call back into. */
@@ -310,6 +344,22 @@ export interface IFormulaLimits {
   maxWork?: number;
 }
 
+/** Cells that formulas can name by their column, as in `Sales[Amount]`. Rows and columns count from zero. */
+export interface IFormulaTable {
+  name: string;
+  /** Left out for the grid's own cells. */
+  sheet?: string;
+  /** All of its cells: the header and the totals too. */
+  start: { col: number; row: number };
+  end: { col: number; row: number };
+  /** From left to right. */
+  columns: readonly string[];
+  /** Default true. */
+  headerRow?: boolean;
+  /** Default false. */
+  totalsRow?: boolean;
+}
+
 /** Configuration for the FormulaEngine. */
 export interface IFormulaEngineConfig {
   /**
@@ -321,6 +371,13 @@ export interface IFormulaEngineConfig {
   customFunctions?: Record<string, IFormulaFunction>;
   /** Names and what they stand for: a cell or a range ("A1:B10"), or any formula ("0.21", "SUM(A:A)"). */
   namedRanges?: Record<string, string>;
+  /** Tables that formulas know, or a function that is called when a formula names one. */
+  tables?: readonly IFormulaTable[] | (() => readonly IFormulaTable[]);
+  /**
+   * Calculate formulas that depend on themselves this often, or until no value
+   * changes by more than `maxChange`. Otherwise they are `#CIRC!`.
+   */
+  iterations?: { count: number; maxChange: number };
   /** Per-formula resource limits (range size, work budget). */
   limits?: IFormulaLimits;
   /** Whether a formula that comes to a blank cell, such as `=A1`, is 0 as in Excel. Otherwise it is blank, as in Google Sheets. */
@@ -348,6 +405,10 @@ export interface IGridDataAccessor {
   getSpillRange?(col: number, row: number): ISpillRange | undefined;
   /** Optional: whether a sheet row is hidden. SUBTOTAL 101-111 leave hidden rows out. */
   isRowHidden?(row: number): boolean;
+  /** Optional: whether a filter hides a sheet row. All of SUBTOTAL leaves these out. */
+  isRowFiltered?(row: number): boolean;
+  /** Set when empty text in the data is text, as in a file, and not a blank cell. */
+  hasEmptyText?: boolean;
 }
 
 // --- Named Ranges ---

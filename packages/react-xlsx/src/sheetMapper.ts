@@ -6,7 +6,7 @@ import { parseRange } from '@alaarab/ogrid-core/formula';
 import { colorToCss, themePaletteOf, type XlsxCellStyle } from './cellStyles';
 import { gridValue } from './cellValues';
 import { readDataValidations } from './dataValidation';
-import { normalizeFormula } from './formulaReferences';
+import { FileFormulas } from './fileFormulas';
 import type { IMergedCell } from './gridAdapter';
 import type { Workbook, Worksheet } from './workbook';
 import { encodeRange } from './workbook/address';
@@ -174,6 +174,7 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
   const { rows: stored, merges } = sheet.content;
   const mapped: SheetRow[] = new Array(rowCount);
   const formulas: SheetFormula[] = [];
+  const texts = new FileFormulas(sheet);
   const arrays: ISpillRange[] = [];
   for (let r = 0; r < rowCount; r++) {
     const row = newRow(r);
@@ -185,7 +186,7 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
       const value = cell.stored;
       row[letters[c] as string] = gridValue(value);
       if (!(value instanceof FormulaValue) || value.source === '') continue;
-      formulas.push({ col: c, row: r, formula: normalizeFormula(value.textAt(r + 1, c + 1)) });
+      formulas.push({ col: c, row: r, formula: texts.read(value, r + 1, c + 1) });
       const range = value.array ? parseRange(value.array) : undefined;
       if (range) arrays.push({ anchorCol: c, anchorRow: r, endCol: range.end.col, endRow: range.end.row });
     }

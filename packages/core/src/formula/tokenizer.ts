@@ -6,6 +6,10 @@ import { parseWholeRef } from './wholeReferences';
 
 const WHOLE_REF_PATTERN = /^(?:\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\w$.:!(])/;
 const CELL_REF_PATTERN = /^\$?[A-Za-z]{1,3}\$?\d+$/;
+/** `[Amount]`, `[@[Unit Price]]`, `[[#Totals],[Net]:[Gross]]`. In a column's name, ' stands before a character that would mean something else. */
+const TABLE_PART_PATTERN = /\[(?:'.|[^[\]']|\[(?:'.|[^[\]'])*\])*\]/sy;
+/** `Jan:Dec!`, all sheets from one to the other, but not the end of `A1:Data!B2`. */
+const SHEET_SPAN_PATTERN = /(?![A-Za-z]{1,3}\d+:)[\p{L}_][\p{L}\p{N}_.]*:[\p{L}_][\p{L}\p{N}_.]*(?=!)/uy;
 
 /** True when c is a digit '0'-'9'. Undefined (out-of-range index) is false. */
 function isDigit(c: string | undefined): c is string {
@@ -17,14 +21,19 @@ function isLetter(c: string | undefined): c is string {
   return c !== undefined && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
 }
 
-/** True when c is a letter, digit, '$' or '_'. Undefined (out-of-range index) is false. */
-function isIdentChar(c: string | undefined): c is string {
-  return isLetter(c) || isDigit(c) || c === '$' || c === '_';
+/** Whether a name can start with it. Those of sheets, functions and tables can have the letters of any language. */
+function startsName(c: string): boolean {
+  return (c > '\x7f' && /[\p{L}\uD800-\uDFFF]/u.test(c)) || c === '_' || c === '\\' || isLetter(c);
 }
 
-/** True when c is a letter, digit or '_'. Undefined (out-of-range index) is false. */
-function isWordChar(c: string | undefined): c is string {
-  return isLetter(c) || isDigit(c) || c === '_';
+/** Whether it goes on with it. A cell can have a $ before its row. */
+function isNameChar(c: string | undefined): c is string {
+  return c !== undefined && ('_.$\\?'.includes(c) || (c > '\x7f' && /[\p{L}\p{N}\p{M}\uD800-\uDFFF]/u.test(c)) || isLetter(c) || isDigit(c));
+}
+
+function matchAt(pattern: RegExp, input: string, position: number): string | undefined {
+  pattern.lastIndex = position;
+  return pattern.exec(input)?.[0];
 }
 
 const SINGLE_CHAR_OPERATORS: Record<string, TokenType> = {
@@ -70,7 +79,7 @@ export function tokenize(input: string): Token[] {
     }
 
     if (ch === '#') {
-      const error = /^(#REF!|#DIV\/0!|#VALUE!|#NAME\?|#CIRC!|#ERROR!|#N\/A|#NUM!|#SPILL!|#CALC!)/i.exec(input.slice(pos));
+      const error = /^(#REF!|#DIV\/0!|#VALUE!|#NAME\?|#CIRC!|#ERROR!|#N\/A|#NUM!|#SPILL!|#CALC!|#NULL!)/i.exec(input.slice(pos));
       if (!error) {
         tokens.push({ type: 'HASH', value: '#', position: pos++ });
         continue;
@@ -217,20 +226,22 @@ export function tokenize(input: string): Token[] {
     }
 
     // 7. Cell references / identifiers  -  start with $ or letter
-    if (ch === '$' || ch === '_' || isLetter(ch)) {
+    if (ch === '$' || startsName(ch)) {
       const start = pos;
-      // Consume identifier: letters, digits, $, _
-      while (isIdentChar(input[pos])) {
-        pos++;
+      const sheets = matchAt(SHEET_SPAN_PATTERN, input, pos);
+      if (sheets) {
+        pos += sheets.length + 1;
+        tokens.push({ type: 'SHEET_REF', value: sheets, position: start });
+        continue;
       }
-      // Excel prefixes can contain several dotted components (_xlfn._xlws.FILTER).
-      while (input[pos] === '.' && (isLetter(input[pos + 1]) || input[pos + 1] === '_')) {
-        pos++; // consume '.'
-        while (isWordChar(input[pos])) {
-          pos++;
-        }
-      }
+      while (isNameChar(input[pos])) pos++;
       const word = input.slice(start, pos);
+      const part = input[pos] === '[' ? matchAt(TABLE_PART_PATTERN, input, pos) : undefined;
+      if (part) {
+        pos += part.length;
+        tokens.push({ type: 'TABLE_REF', value: word + part, position: start });
+        continue;
+      }
 
       // If immediately followed by '!'  to  SHEET_REF token (unquoted sheet name)
       if (pos < input.length && input[pos] === '!') {
@@ -263,6 +274,16 @@ export function tokenize(input: string): Token[] {
       // Otherwise  to  IDENTIFIER token (may be a named range)
       tokens.push({ type: 'IDENTIFIER', value: word, position: start });
       continue;
+    }
+
+    // Part of the table that the cell is in. `[1]Sheet1!A1` is in another workbook.
+    if (ch === '[') {
+      const part = matchAt(TABLE_PART_PATTERN, input, pos);
+      if (part && !/[\p{L}\p{N}_!]/u.test(input[pos + part.length] ?? '')) {
+        tokens.push({ type: 'TABLE_REF', value: part, position: pos });
+        pos += part.length;
+        continue;
+      }
     }
 
     // Unrecognized character

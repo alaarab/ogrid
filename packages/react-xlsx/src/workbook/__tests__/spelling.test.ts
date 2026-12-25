@@ -78,7 +78,7 @@ test.each(Object.keys(spellings))('%s', async (name) => {
   expect(partsOf(saved)['xl/worksheets/sheet2.xml']).toBe(partsOf(bytes)['xl/worksheets/sheet2.xml'] ?? '');
   const again = readXlsx(saved);
   expect((contentOf(again) as [unknown, unknown[]])[1][1]).toEqual((contentOf(readXlsx(original)) as [unknown, unknown[]])[1][1]);
-  expect(new Set(again.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : (again.source as WorkbookFile).tables(sheet.part).map(({ id }) => id))).size).toBe(2);
+  expect(new Set(again.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : (again.source as WorkbookFile).tableIds(sheet.part).map(({ id }) => id))).size).toBe(2);
   const rowsOf = async (data: Uint8Array<ArrayBuffer>) => [...(await streamWorkbook(new Blob([data]))).sheets.values()].map(({ rows }) => rows);
   expect(await rowsOf(bytes)).toEqual(await rowsOf(original));
 });

@@ -389,7 +389,7 @@ describe('MMULT', () => {
   });
 
   it('takes a single value for a matrix of one', () => {
-    expect(evalFn('MMULT', [num(1), range(0, 0, 0, 0)])).toEqual([[0]]);
+    expect(evalFn('MMULT', [num(1), range(0, 0, 0, 0)], { '0,0': 3 })).toEqual([[3]]);
   });
 });
 

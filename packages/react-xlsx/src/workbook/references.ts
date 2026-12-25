@@ -27,8 +27,10 @@ const TOKENS = new RegExp([
   // Table references: Sales[Amount], [@Price], with nested brackets.
   String.raw`\[(?:[^[\]]|\[[^\]]*\])*\]`,
   // The one function whose name is also a cell.
-  String.raw`(?<![\p{L}\p{N}_.\\$!])LOG10\s*\(`,
-  String.raw`(?<![\p{L}\p{N}_.\\$])(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  String.raw`LOG10\s*\(`,
+  String.raw`(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  // Any other name, whole, so that nothing is found in the middle of it.
+  "'(?:[^']|'')*'", String.raw`[\p{L}\p{N}_.\\$]+`,
 ].join('|'), 'giu');
 
 function endOf(text: string): ReferenceEnd | undefined {

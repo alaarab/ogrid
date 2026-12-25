@@ -281,7 +281,7 @@ function linksXml({ links }: SheetContent, rels: RelationshipList): string {
   return inner && tag('hyperlinks', { 'xmlns:r': REL_NS }, inner);
 }
 /** Excel calls a file damaged when an address holds characters addresses can't. */
-const webAddress = (target: string) => target.trim().replace(/[\s"<>^`{|}]|(?<=#.*)#/g, encodeURIComponent);
+const webAddress = (target: string) => target.trim().replace(/[\s"<>^`{|}#]/g, (character, at: number, text: string) => character === '#' && text.indexOf('#') === at ? character : encodeURIComponent(character));
 
 function writeDrawingPart(content: SheetContent, out: Map<string, string>, rels: RelationshipList, { builder, source, imagePart }: SheetWriteContext): void {
   const { drawing } = content;

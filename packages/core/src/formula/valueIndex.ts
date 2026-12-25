@@ -7,7 +7,6 @@ export type SearchedPart = 'row' | 'col' | 'all';
 interface IIndex {
   searches: number;
   positions: Map<SearchedPart, Map<unknown, number[]>>;
-  ascending: Map<SearchedPart, boolean>;
 }
 
 /** Room for the columns of a row in a position. */
@@ -31,7 +30,7 @@ export function numberInText(text: string): number | undefined {
 
 function indexOf(values: unknown[][]): IIndex | undefined {
   let index = indexes.get(values);
-  if (!index) indexes.set(values, index = { searches: 0, positions: new Map(), ascending: new Map() });
+  if (!index) indexes.set(values, index = { searches: 0, positions: new Map() });
   // Going through the cells is quicker for one search.
   return index.searches++ > 0 ? index : undefined;
 }
@@ -71,18 +70,4 @@ export function positionsOf(values: unknown[][], part: SearchedPart, key: unknow
 
 export function cellAt(position: number): [row: number, col: number] {
   return [Math.floor(position / ROW), position % ROW];
-}
-
-/** Whether a row or column has nothing but numbers, each at least as large as the one before. False when there is no index yet. */
-export function isAscending(values: unknown[][], part: 'row' | 'col', context: IFormulaContext): boolean {
-  const index = indexOf(values);
-  if (!index) return false;
-  let result = index.ascending.get(part);
-  if (result === undefined) {
-    const line = part === 'row' ? values[0] ?? [] : values.map((row) => row[0]);
-    context.consumeWork?.(line.length);
-    result = line.every((value, i) => typeof value === 'number' && (i === 0 || value >= (line[i - 1] as number)));
-    index.ascending.set(part, result);
-  }
-  return result;
 }

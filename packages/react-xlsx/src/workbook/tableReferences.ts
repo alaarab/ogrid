@@ -22,14 +22,18 @@ export interface TableMove {
 }
 
 const NAME = String.raw`[\p{L}_\\][\p{L}\p{N}_.\\]*`;
+const WORD = String.raw`[\p{L}\p{N}_.\\$]+`;
 // In a column's name, ' stands before a character that would mean something else.
 const TEXT = String.raw`(?:'.|[^[\]'])*`;
 const BRACKETS = String.raw`\[(?:'.|[^[\]']|\[${TEXT}\])*\]`;
 const TOKENS = new RegExp([
   '"(?:[^"]|"")*"',
-  "'(?:[^']|'')*'!",
+  // Names on another sheet or in another workbook.
+  `'(?:[^']|'')*'(?:!${WORD}?)?`, `${WORD}(?::${WORD})?!${WORD}?`,
   // Not the name of a sheet, a function, or something in another workbook.
-  String.raw`(?<![\p{L}\p{N}_.\\$!\]])(?:(?<table>${NAME})(?<spec>${BRACKETS})?|(?<own>${BRACKETS}))(?![\p{L}\p{N}_.\\(![]|:${NAME}!)`,
+  String.raw`(?:(?<table>${NAME})(?<spec>${BRACKETS})?|(?<own>${BRACKETS}))(?![\p{L}\p{N}_.\\(![]|:${NAME}!)`,
+  // Any other, whole, so that nothing is found in the middle of it.
+  `(?:${BRACKETS})?!?${WORD}`,
 ].join('|'), 'giu');
 const PIECES = new RegExp(String.raw`'.|\[(${TEXT})\]`, 'gsu');
 

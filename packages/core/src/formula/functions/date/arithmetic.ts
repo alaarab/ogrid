@@ -90,7 +90,7 @@ export function registerDateArithmeticFunctions(registry: Map<string, IFormulaFu
 const WEEK_START: Record<number, number> = { 1: 6, 2: 0, 11: 0, 12: 1, 13: 2, 14: 3, 15: 4, 16: 5, 17: 6 };
 
 /** Part of a year between two dates, by one of Excel's five ways to count days. */
-function yearFraction(start: Date, end: Date, basis: number): number {
+export function yearFraction(start: Date, end: Date, basis: number): number {
   const parts = (date: Date) => [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()] as const;
   const [sy, sm, startDay] = parts(start), [ey, em, endDay] = parts(end);
   const days = (Date.UTC(ey, em - 1, endDay) - Date.UTC(sy, sm - 1, startDay)) / 86400000;

@@ -1,4 +1,4 @@
-import { resolveReference } from '../../references';
+import { areasOf, resolveReference } from '../../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../../types';
 import { FormulaError } from '../../types';
 import { define, orThrow } from '../../arguments';
@@ -31,9 +31,9 @@ function withoutSubtotalCells(context: IFormulaContext): IFormulaContext {
   };
 }
 
-/** A context whose reads treat cells in hidden rows as blank (SUBTOTAL 101-111). */
-function withoutHiddenRows(context: IFormulaContext): IFormulaContext {
-  const isRowHidden = context.isRowHidden?.bind(context);
+/** A context whose reads treat cells in rows that a filter hides as blank, or in all that are hidden (SUBTOTAL 101-111). */
+function withoutHiddenRows(context: IFormulaContext, isFiltered: boolean): IFormulaContext {
+  const isRowHidden = (isFiltered ? context.isRowFiltered : context.isRowHidden)?.bind(context);
   if (!isRowHidden) return context;
   return {
     ...context,
@@ -75,9 +75,9 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
   }));
 
   registry.set('COUNTA', define(1, -1, (args) => {
-    // Every non-blank cell counts, true/false and errors included.
+    // Every cell that isn't blank counts, also with empty text, TRUE or an error.
     let count = 0;
-    args.each(0, args.count, (value) => { if (value !== null && value !== undefined && value !== '') count++; });
+    args.each(0, args.count, (value) => { if (value !== null && value !== undefined) count++; });
     return count;
   }));
 
@@ -116,7 +116,7 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
   // RANK(number, range, [order]): 1 is the largest, or with an order the smallest.
   registry.set('RANK', define(2, 3, (args) => {
     const number = args.number(0);
-    args.range(1);
+    if (!areasOf(args.node(1)).every(({ kind }) => kind === 'range' || kind === 'cellRef')) throw new FormulaError('#VALUE!', 'A cell range is expected');
     const numbers = args.numbers(1, 2);
     if (!numbers.includes(number)) return new FormulaError('#N/A', 'RANK value not found in range');
     const isAscending = args.number(2) !== 0;
@@ -126,8 +126,8 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
   // SUBTOTAL(function_num, ref1, ...): 1-11 and 101-111 map to AVERAGE, COUNT,
   // COUNTA, MAX, MIN, PRODUCT, STDEV, STDEVP, SUM, VAR, VARP. Cells holding
   // their own SUBTOTAL formula are skipped so nested subtotals don't double
-  // count. 101-111 also skip rows the data accessor reports hidden
-  // (`isRowHidden`); without that information they behave like 1-11.
+  // count. Rows that a filter hides are skipped too, and by 101-111 all that
+  // are hidden, as far as the data accessor knows about either.
   registry.set('SUBTOTAL', {
     minArgs: 2,
     maxArgs: -1,
@@ -144,7 +144,7 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       for (const ref of refs) {
         if (ref.kind !== 'range' && ref.kind !== 'cellRef') return new FormulaError('#VALUE!', 'SUBTOTAL arguments must be references');
       }
-      const visible = n >= 101 ? withoutHiddenRows(context) : context;
+      const visible = withoutHiddenRows(context, n < 101);
       return fn.evaluate(refs, withoutSubtotalCells(visible), evaluator);
     },
   });

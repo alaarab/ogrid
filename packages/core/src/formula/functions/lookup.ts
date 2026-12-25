@@ -1,8 +1,8 @@
-import { areaNode, define, defineReference, type ITable } from '../arguments';
+import { define, defineReference, type ITable } from '../arguments';
 import { compareValues, serialValue } from '../evaluator';
-import { valueNode } from '../references';
+import { areaNode, valueNode } from '../references';
 import { FormulaError, type ASTNode, type IFormulaContext, type IFormulaFunction } from '../types';
-import { isAscending, lookupKey, positionsOf } from '../valueIndex';
+import { lookupKey, positionsOf } from '../valueIndex';
 import { wildcard } from '../wildcard';
 
 /** The row or column a lookup goes through. */
@@ -39,34 +39,51 @@ function findEqual(list: List, wanted: unknown, isFromEnd: boolean, hasWildcards
 
 const isSameKind = (a: unknown, b: unknown) => a !== null && a !== undefined && typeof a === typeof b;
 
-/** Index of the last value up to `wanted`, in a list in ascending order. With `direction` -1 the order is descending. */
+/**
+ * Index of the last value up to `wanted`, in a list in ascending order. With
+ * `direction` -1 the order is descending. Lists that aren't in order are
+ * common, also on purpose, so this looks where Excel does.
+ */
 function findSorted(list: List, wanted: unknown, direction: 1 | -1, context: IFormulaContext): number {
-  if (direction === 1 && typeof wanted === 'number' && isAscending(list.values, list.part, context)) {
-    let low = 0, high = list.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((valueAt(list, middle) as number) <= wanted) low = middle + 1;
-      else high = middle;
-    }
-    return low - 1;
+  let low = -1, high = list.length;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    // Values of another kind don't count. The next one that does decides.
+    let index = middle;
+    while (index < high && !isSameKind(valueAt(list, index), wanted)) index++;
+    context.consumeWork?.(index - middle + 1);
+    if (index === high) { high = middle; continue; }
+    const order = compareValues(valueAt(list, index), wanted) * direction;
+    if (order > 0) { high = middle; continue; }
+    low = index;
+    if (order < 0) continue;
+    // An equal value ends the search, at the last of those next to each other.
+    while (low + 1 < high && isSameKind(valueAt(list, low + 1), wanted) && compareValues(valueAt(list, low + 1), wanted) === 0) low++;
+    return low;
   }
-  let found = -1;
-  for (let i = 0; i < list.length; i++) {
-    const value = valueAt(list, i);
-    if (!isSameKind(value, wanted)) continue;
-    if (compareValues(value, wanted) * direction > 0) break;
-    found = i;
-  }
-  return found;
+  return low;
 }
 
 /**
  * XLOOKUP and XMATCH. Mode 0 is an equal value, -1 also the next smaller, 1 the
- * next larger, 2 wildcards. Order 1 is from the first, -1 from the last; 2 and
- * -2 stand for a binary search, which gives the same answer on sorted values.
+ * next larger, 2 wildcards. Order 1 is from the first, -1 from the last, 2 and
+ * -2 a binary search in ascending and descending values.
  */
 function search(list: List, wanted: unknown, mode: number, order: number, context: IFormulaContext): number {
   if (![0, -1, 1, 2].includes(mode) || ![1, -1, 2, -2].includes(order)) throw new FormulaError('#VALUE!', 'Unknown match or search mode');
+  if (Math.abs(order) === 2) {
+    if (mode === 2) throw new FormulaError('#VALUE!', 'Wildcards need a search from the first or the last');
+    const direction = order / 2;
+    let low = 0, high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (compareValues(valueAt(list, middle), wanted) * direction < 0) low = middle + 1;
+      else high = middle;
+    }
+    if (low < list.length && lookupKey(valueAt(list, low)) === lookupKey(wanted)) return low;
+    if (mode === 0) return -1;
+    return mode === direction ? (low < list.length ? low : -1) : low - 1;
+  }
   const isFromEnd = order === -1;
   const equal = findEqual(list, wanted, isFromEnd, mode === 2, context);
   if (equal >= 0 || Math.abs(mode) !== 1) return equal;

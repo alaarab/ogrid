@@ -290,7 +290,7 @@ describe('T4 resource bounds', () => {
     expect(calc('=MDETERM(A1:L12)', 13)).toBe(4096);
     error(calc('=MDETERM(A1:BM65)', 65), '#VALUE!');
     expect(grid([[0, 2], [3, 4]]).calc('=MDETERM(A1:B2)')).toBe(-6);
-    expect(grid().calc('=MDETERM(A1:L12)', 13)).toBe(0);
+    error(grid().calc('=MDETERM(A1:L12)', 13), '#VALUE!');
   });
   it('F03: matrix arrays preserve all results within the work limit', () => {
     const { engine, accessor } = grid([[1, 2, 3, 4, 5, 6], [0, 1, 0, 7, 8, 9], [0, 0, 1, 10, 11, 12]]);

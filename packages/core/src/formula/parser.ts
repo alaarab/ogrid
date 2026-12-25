@@ -9,37 +9,59 @@
  *   multiplication  to  power (('*' | '/') power)*
  *   power           to  unary ('^' unary)*
  *   unary           to  ('-' | '+') unary | postfix
- *   postfix         to  primary '%'?
+ *   postfix         to  '@'? reference '#'? '%'*
+ *   reference       to  primary (':' primary | primary)*
  *   primary         to  NUMBER | STRING | BOOLEAN | cellRefOrRange | functionCall
- *                   | '(' expression ')' | WHOLE_REF | '{' constants '}'
+ *                   | '(' expression (',' expression)* ')' | WHOLE_REF | TABLE_REF | '{' constants '}'
  *   cellRefOrRange  to  CELL_REF (':' CELL_REF)?
  *   functionCall    to  FUNCTION '(' (expression (',' expression)*)? ')'
  */
 
 import { parseWholeRef, wholeRange } from './wholeReferences';
-import type { Token, ASTNode, BinaryOp, FormulaErrorType } from './types';
+import { areaNode, intersectionOf, isReference, spanOf } from './references';
+import { tableCells } from './tableReferences';
+import type { Token, ASTNode, BinaryOp, FormulaErrorType, ICellAddress, IFormulaTable } from './types';
 import { FormulaError } from './types';
 import { MAX_FORMULA_DEPTH, MAX_FORMULA_TERMS } from './limits';
 import { parseCellRef } from './cellAddressUtils';
 import { tokenize } from './tokenizer';
+
+/** What a formula can refer to by name. */
+export interface IParseOptions {
+  /** What names stand for: a reference like "A1:B10", or a formula. The names are in capitals. */
+  names?: ReadonlyMap<string, string>;
+  tables?: readonly IFormulaTable[];
+  /** What to call a sheet in the tree. Names that differ only in case are the same sheet. */
+  sheetId?: (name: string) => string;
+  /** The sheets from one to another, both included, for `Jan:Dec!A1`. */
+  sheetsBetween?: (first: string, last: string) => readonly string[];
+  /** Where the formula is, for `Sales[@Price]`. */
+  cell?: ICellAddress;
+  /** The names on another sheet, for `Data!Rate`. */
+  namesOn?: (sheet: string) => ReadonlyMap<string, string> | undefined;
+  /** Filled with where in the text references, functions and names are. A name comes with what it stands for. */
+  origins?: Map<ASTNode, { position: number; isName: boolean }>;
+}
 
 /**
  * Parse an array of tokens into an AST.
  * Never throws  -  returns an ErrorNode on parse errors.
  *
  * @param tokens - The token array from the tokenizer.
- * @param sheetId - What to call a sheet in the tree. Names that differ only in case are the same sheet.
- * @param namedRanges - What names stand for: a reference like "A1:B10", or a formula.
  */
-export function parse(tokens: Token[], namedRanges?: ReadonlyMap<string, string>, sheetId: (name: string) => string = (name) => name): ASTNode {
-  return parseTokens(tokens, namedRanges, sheetId, { open: new Set(), tokensLeft: MAX_NAME_TOKENS });
+export function parse(tokens: Token[], options: IParseOptions = {}): ASTNode {
+  return parseTokens(tokens, options, { open: new Set(), tokensLeft: MAX_NAME_TOKENS });
 }
 
 /** Names can use names, each of them more than once. This is how much of that one formula can have. */
 const MAX_NAME_TOKENS = 20_000;
 interface NameScope { open: Set<string>; tokensLeft: number }
 
-function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> | undefined, sheetId: (name: string) => string, names: NameScope): ASTNode {
+/** What can come right after a reference that it is to have cells in common with. */
+const STARTS_REFERENCE: ReadonlySet<Token['type']> = new Set(['CELL_REF', 'WHOLE_REF', 'TABLE_REF', 'SHEET_REF', 'IDENTIFIER', 'FUNCTION', 'LPAREN']);
+
+function parseTokens(tokens: Token[], options: IParseOptions, names: NameScope): ASTNode {
+  const { names: namedRanges, origins, sheetId = (name) => name } = options;
   let pos = 0;
   let depth = 0;
   /** Names bound by enclosing LET calls; they shadow named ranges. */
@@ -164,7 +186,8 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
   function unary(): ASTNode {
     const t = peek();
 
-    if (t && (t.type === 'MINUS' || t.type === 'PLUS' || t.type === 'AT')) {
+    // `@` holds on tighter than `%`, unless there is a sign between.
+    if (t && (t.type === 'MINUS' || t.type === 'PLUS' || (t.type === 'AT' && ['MINUS', 'PLUS', 'AT'].includes(tokens[pos + 1]?.type ?? '')))) {
       const op = t.type === 'MINUS' ? '-' : t.type === 'AT' ? '@' : '+';
       advance();
       if (++depth > MAX_FORMULA_DEPTH) throw new FormulaError('#VALUE!', 'Formula too deep');
@@ -176,15 +199,39 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     return postfix();
   }
 
+  /** `A1:INDEX(..)` is all from one to the other, and `A1:C3 B2:D4` what both have. */
+  function reference(): ASTNode {
+    const position = peek()?.position ?? 0;
+    const at = (found: ASTNode): ASTNode => {
+      if (origins && !origins.get(found)?.isName) origins.set(found, { position, isName: false });
+      return found;
+    };
+    let node = at(primary());
+    for (;;) {
+      const t = peek();
+      const isSpan = t?.type === 'COLON';
+      if (!t || !(isSpan || STARTS_REFERENCE.has(t.type)) || !isReference(node)) return node;
+      if (isSpan) advance();
+      const other = primary();
+      if (!isReference(other)) return other.kind === 'error' ? other : errorNode('Expected a reference');
+      node = at((isSpan ? spanOf : intersectionOf)(node, other) ?? { kind: 'functionCall', name: isSpan ? ':' : ' ', args: [node, other] });
+    }
+  }
+
   function postfix(): ASTNode {
-    let node = primary();
+    const isOne = expect('AT');
+    let node = reference();
 
     if (peek()?.type === 'HASH') {
       advance();
       if (node.kind === 'error') return node;
       if (node.kind !== 'cellRef') return errorNode('Spill operator requires a cell reference');
+      const origin = origins?.get(node);
       node = { kind: 'spillRef', address: node.address };
+      if (origin) origins?.set(node, origin);
     }
+
+    if (isOne) node = { kind: 'unaryOp', op: '@', operand: node };
 
     while (peek()?.type === 'PERCENT') {
       advance();
@@ -240,6 +287,11 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
       return wholeRef(t.value);
     }
 
+    if (t.type === 'TABLE_REF') {
+      advance();
+      return tableRef(t.value);
+    }
+
     // Function call
     if (t.type === 'FUNCTION') {
       return functionCall(t);
@@ -265,7 +317,13 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     // Parenthesized expression
     if (t.type === 'LPAREN') {
       advance();
-      const node = expression();
+      let node = expression();
+      if (peek()?.type === 'COMMA' && isReference(node)) {
+        const areas = [node];
+        while (expect('COMMA')) areas.push(expression());
+        if (!areas.every(isReference)) return errorNode('Expected references between the commas');
+        node = { kind: 'areas', areas };
+      }
       if (!expect('RPAREN')) {
         return errorNode('Expected closing parenthesis');
       }
@@ -310,34 +368,27 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
       return errorNode(`Invalid cell reference: ${refToken.value}`);
     }
 
-    // Check if followed by COLON for a range
-    if (peek()?.type === 'COLON') {
-      advance(); // consume ':'
-      if (peek()?.value === '#REF!') return primary();
-      const endToken = expect('CELL_REF');
+    return rangeFrom(address, refToken.value);
+  }
 
-      if (!endToken) {
-        return errorNode('Expected cell reference after ":"');
-      }
-
-      const endAddress = parseCellRef(endToken.value);
-      if (!endAddress) {
-        return errorNode(`Invalid cell reference: ${endToken.value}`);
-      }
-
-      return {
-        kind: 'range',
-        start: address,
-        end: endAddress,
-        raw: `${refToken.value}:${endToken.value}`,
-      };
+  /** The cell `start`, or the range it is one end of. */
+  function rangeFrom(start: ICellAddress, raw: string): ASTNode {
+    const endToken = peek()?.type === 'COLON' ? tokens[pos + 1] : undefined;
+    if (endToken?.value === '#REF!') {
+      advance();
+      return primary();
     }
+    const end = endToken?.type === 'CELL_REF' && !namedRanges?.has(endToken.value.toUpperCase()) ? parseCellRef(endToken.value) : null;
+    if (!endToken || !end) return { kind: 'cellRef', address: start, raw };
+    pos += 2;
+    if (start.sheet !== undefined) end.sheet = start.sheet;
+    return { kind: 'range', start, end, raw: `${raw}:${endToken.value}` };
+  }
 
-    return {
-      kind: 'cellRef',
-      address,
-      raw: refToken.value,
-    };
+  function tableRef(text: string): ASTNode {
+    const cells = tableCells(text, options.tables ?? [], options.cell);
+    if (cells) return areaNode(cells, text);
+    return { kind: 'error', error: cells === null ? new FormulaError('#REF!', `Not in the table: ${text}`) : new FormulaError('#NAME?', `Unknown table: ${text}`) };
   }
 
   function functionCall(nameToken: Token): ASTNode {
@@ -399,11 +450,19 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     return { kind: 'functionCall', name: 'LET', args };
   }
 
-  function namedRangeRef(nameToken: Token): ASTNode {
+  function namedRangeRef(nameToken: Token, known = namedRanges): ASTNode {
+    const node = whatIsNamed(nameToken, known);
+    origins?.set(node, { position: nameToken.position, isName: true });
+    return node;
+  }
+  function whatIsNamed(nameToken: Token, known: ReadonlyMap<string, string> | undefined): ASTNode {
     advance(); // consume IDENTIFIER
     const name = nameToken.value.toUpperCase();
-    const ref = namedRanges?.get(name);
+    const ref = known?.get(name);
     if (!ref) {
+      // The name of a table is its data.
+      const cells = tableCells(nameToken.value, options.tables ?? [], undefined);
+      if (cells) return areaNode(cells, nameToken.value);
       return { kind: 'error', error: new FormulaError('#NAME?', `Unknown name: ${nameToken.value}`) };
     }
 
@@ -412,10 +471,13 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     if (names.open.has(name)) return unknown(`${nameToken.value} stands for itself`);
     names.open.add(name);
     try {
-      const inner = tokenize(ref.replace(/^=/, ''));
+      const text = ref.replace(/^=/, '');
+      // A name can stand for several ranges.
+      const inner = tokenize(text.includes(',') ? `(${text})` : text);
       names.tokensLeft -= inner.length;
       if (names.tokensLeft < 0) return unknown('Names stand for too long a formula');
-      const node = parseTokens(inner, namedRanges, sheetId, names);
+      const { origins: _, ...rest } = options;
+      const node = parseTokens(inner, { ...rest, ...(known ? { names: known } : {}) }, names);
       return node.kind === 'error' && node.error.type === '#ERROR!' ? unknown(`Cannot read what ${nameToken.value} stands for: ${ref}`) : node;
     } catch {
       return unknown(`Cannot read what ${nameToken.value} stands for: ${ref}`);
@@ -424,7 +486,15 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
 
   function sheetRef(sheetToken: Token): ASTNode {
     advance(); // consume SHEET_REF
-    const sheetName = sheetId(sheetToken.value);
+    const [first = '', last] = sheetToken.value.split(':');
+    if (last === undefined) return onSheet(sheetId(first));
+    const from = pos;
+    const areas = [first, ...options.sheetsBetween?.(sheetId(first), sheetId(last)) ?? []].map((sheet) => { pos = from; return onSheet(sheet); }).slice(1);
+    return areas.length ? { kind: 'areas', areas } : { kind: 'error', error: new FormulaError('#NAME?', `Unknown sheets: ${sheetToken.value}`) };
+  }
+
+  /** The reference that comes next, on this sheet. */
+  function onSheet(sheetName: string): ASTNode {
     const whole = peek();
     if (whole?.type === 'WHOLE_REF') {
       advance();
@@ -432,6 +502,8 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     }
 
     if (whole?.type === 'ERROR_LITERAL') return primary();
+    // Names that belong to a sheet can be used on others too.
+    if (whole?.type === 'IDENTIFIER') return namedRangeRef(whole, options.namesOn?.(sheetName) ?? namedRanges);
 
     // Expect a CELL_REF next
     const cellToken = expect('CELL_REF');
@@ -447,32 +519,7 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     // Set sheet on the address
     address.sheet = sheetName;
 
-    // Check if followed by COLON for a range
-    if (peek()?.type === 'COLON') {
-      advance(); // consume ':'
-      if (peek()?.value === '#REF!') return primary();
-      const endToken = expect('CELL_REF');
-      if (!endToken) {
-        return errorNode('Expected cell reference after ":"');
-      }
-      const endAddress = parseCellRef(endToken.value);
-      if (!endAddress) {
-        return errorNode(`Invalid cell reference: ${endToken.value}`);
-      }
-      endAddress.sheet = sheetName;
-      return {
-        kind: 'range',
-        start: address,
-        end: endAddress,
-        raw: `${sheetName}!${cellToken.value}:${endToken.value}`,
-      };
-    }
-
-    return {
-      kind: 'cellRef',
-      address,
-      raw: `${sheetName}!${cellToken.value}`,
-    };
+    return rangeFrom(address, `${sheetName}!${cellToken.value}`);
   }
 
   // --- Entry point ---
@@ -496,6 +543,7 @@ function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> |
     if (node.kind === 'binaryOp') stack.push({ node: node.left, depth, terms: terms + 1 }, { node: node.right, depth: depth + 1, terms: 1 });
     else if (node.kind === 'unaryOp') stack.push({ node: node.operand, depth: depth + 1, terms: 1 });
     else if (node.kind === 'functionCall') for (const arg of node.args) stack.push({ node: arg, depth: depth + 1, terms: 1 });
+    else if (node.kind === 'areas') for (const area of node.areas) stack.push({ node: area, depth: depth + 1, terms: 1 });
   }
   return result;
 }

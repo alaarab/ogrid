@@ -13,7 +13,7 @@ import type {
 } from './types';
 import { FormulaError } from './types';
 import { asArray, mapArrays } from './arrays';
-import { isLeftOut, resolveReference, valueNode } from './references';
+import { areasOf, intersectionOf, isLeftOut, resolveReference, spanOf, valueNode } from './references';
 import { countDaysFrom1904 } from './dateSystem';
 import { dateToSerial } from './functions/date/shared';
 import { textToNumber } from './textNumbers';
@@ -23,7 +23,7 @@ import { MAX_FORMULA_DEPTH, MAX_FORMULA_STEPS, MAX_RANGE_CELLS, MAX_TEXT_LENGTH 
 export function toNumber(val: unknown): number | FormulaError {
   if (Array.isArray(val)) val = val[0]?.[0];
   if (val instanceof FormulaError) return val;
-  if (val === null || val === undefined || val === '') return 0;
+  if (val === null || val === undefined) return 0;
   if (typeof val === 'boolean') return val ? 1 : 0;
   if (typeof val === 'number') return Number.isFinite(val) ? val : new FormulaError('#NUM!', 'Non-finite number');
   if (val instanceof Date) return dateToSerial(val);
@@ -119,7 +119,7 @@ export function flattenArgs(
   skipReferenceBooleans = false
 ): unknown[] {
   const result: unknown[] = [];
-  for (const arg of args) {
+  for (const arg of args.flatMap(areasOf)) {
     if (arg.kind === 'range') {
       const values = context.getRangeValues({ start: arg.start, end: arg.end });
       for (const row of values) {
@@ -157,10 +157,10 @@ export function evalArg(
 type TakesOne = (index: number) => boolean;
 const each: TakesOne = () => true, first: TakesOne = (i) => i === 0, second: TakesOne = (i) => i === 1, firstTwo: TakesOne = (i) => i < 2;
 
-/** The arguments that are one value. With an array there, Excel answers with an array: one result for each of its values. */
+/** The arguments of built-in functions that are one value, see `IFormulaFunction.oneValue`. */
 const ONE_VALUE = new Map<string, TakesOne>((
   'ABS ACOS ACOSH ACOT ACOTH ASIN ASINH ATAN ATANH ATAN2 COS COSH COT COTH CSC CSCH DEGREES EXP INT LN LOG LOG10 MOD POWER RADIANS ROUND ROUNDDOWN ROUNDUP SIGN SIN SINH SQRT TAN TANH TRUNC CEILING FLOOR MROUND ' +
-  'LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN REPT SUBSTITUTE REPLACE FIND SEARCH TEXT VALUE CHAR CODE UNICHAR UNICODE EXACT NOT N T ISNUMBER ISTEXT ISBLANK ISERROR ISERR ISNA ISLOGICAL YEAR MONTH DAY HOUR MINUTE SECOND DATE TIME ' +
+  'LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN REPT SUBSTITUTE REPLACE FIND SEARCH TEXT VALUE CHAR CODE UNICHAR UNICODE EXACT NOT ISNUMBER ISTEXT ISBLANK ISERROR ISERR ISNA ISLOGICAL YEAR MONTH DAY HOUR MINUTE SECOND DATE TIME ' +
   'CEILING.MATH FLOOR.MATH EVEN ODD QUOTIENT FACT COMBIN PERMUT ISODD ISEVEN ISNONTEXT WEEKDAY WEEKNUM ISOWEEKNUM DAYS DAYS360 DATEDIF EDATE EOMONTH YEARFRAC DATEVALUE TIMEVALUE NUMBERVALUE FIXED DOLLAR ADDRESS PMT PV FV NPER SLN'
 ).split(' ').map((name): [string, TakesOne] => [name, each]).concat([
   ['VLOOKUP', (i) => i === 0 || i === 2], ['HLOOKUP', (i) => i === 0 || i === 2], ['LOOKUP', first], ['MATCH', first], ['XMATCH', first], ['XLOOKUP', first],
@@ -169,6 +169,16 @@ const ONE_VALUE = new Map<string, TakesOne>((
   ['COUNTIF', second], ['SUMIF', second], ['AVERAGEIF', second], ['COUNTIFS', (i) => i % 2 === 1],
   ...['SUMIFS', 'AVERAGEIFS', 'MAXIFS', 'MINIFS'].map((name): [string, TakesOne] => [name, (i) => i > 0 && i % 2 === 0]),
 ]));
+
+/** Whether argument `index` of a function is one value. */
+export function takesOneValue(name: string, fn: IFormulaFunction | undefined, index: number): boolean {
+  return takesOneOf(name, fn)?.(index) ?? false;
+}
+function takesOneOf(name: string, fn: IFormulaFunction | undefined): TakesOne | undefined {
+  const own = fn?.oneValue;
+  if (own === undefined) return ONE_VALUE.get(name);
+  return own === true ? each : (index) => own.includes(index);
+}
 
 /** Replace LET-bound names in `node`, respecting shadowing by nested LETs. */
 function substituteNames(node: ASTNode, bindings: ReadonlyMap<string, ASTNode>): ASTNode {
@@ -180,6 +190,8 @@ function substituteNames(node: ASTNode, bindings: ReadonlyMap<string, ASTNode>):
       return { ...node, left: substituteNames(node.left, bindings), right: substituteNames(node.right, bindings) };
     case 'unaryOp':
       return { ...node, operand: substituteNames(node.operand, bindings) };
+    case 'areas':
+      return { ...node, areas: node.areas.map((area) => substituteNames(area, bindings)) };
     case 'functionCall': {
       if (node.name !== 'LET') return { ...node, args: node.args.map(arg => substituteNames(arg, bindings)) };
       // A nested LET's own name shadows the outer binding after its value.
@@ -201,6 +213,9 @@ function substituteNames(node: ASTNode, bindings: ReadonlyMap<string, ASTNode>):
       return node;
   }
 }
+
+/** `A1:INDEX(..)` and `A1:C3 INDEX(..)`, see `FunctionCallNode`. */
+const isOperator = (name: string) => name === ':' || name === ' ';
 
 /** Rows whose text has been found short enough. */
 const checkedRows = new WeakSet<unknown[][]>();
@@ -224,7 +239,11 @@ export class FormulaEvaluator implements IEvaluator {
   }
 
   hasFunction(name: string): boolean {
-    return this.functions.has(name.toUpperCase());
+    return name === 'LET' || isOperator(name) || this.functions.has(name.toUpperCase());
+  }
+
+  getFunction(name: string): IFormulaFunction | undefined {
+    return this.functions.get(name);
   }
 
   evaluate(node: ASTNode, context: IFormulaContext): unknown {
@@ -322,6 +341,9 @@ export class FormulaEvaluator implements IEvaluator {
       case 'range':
         return (context.getArrayRangeValues ?? context.getRangeValues)({ start: node.start, end: node.end });
 
+      case 'areas':
+        return new FormulaError('#VALUE!', 'Several references where one is expected');
+
       case 'spillRef':
         return context.getSpillValues?.(node.address) ?? new FormulaError('#REF!', 'Cell has no spill range');
 
@@ -375,6 +397,7 @@ export class FormulaEvaluator implements IEvaluator {
     // but cache the result to avoid repeated allocations.
     // LET binds names at parse time, so it is part of the evaluator, not the registry.
     if (name === 'LET') return this.evaluate(this.bindNames(args, context), context);
+    if (isOperator(name)) return this.evaluate(this.resolve({ kind: 'functionCall', name, args }, context), context);
     const fn = this.functions.get(name);
     if (!fn) {
       return new FormulaError('#NAME?', `Unknown function: ${name}`);
@@ -387,7 +410,7 @@ export class FormulaEvaluator implements IEvaluator {
       return new FormulaError('#ERROR!', `${name} accepts at most ${fn.maxArgs} argument(s)`);
     }
 
-    const takesOne = ONE_VALUE.get(name);
+    const takesOne = takesOneOf(name, fn);
     if (!takesOne) return fn.evaluate(args, context, this);
     const values = args.map((arg, i) => takesOne(i) ? this.evaluate(arg, context) : undefined);
     if (values.some(Array.isArray)) return this.evaluateEach(fn, args, values, takesOne, context);
@@ -407,7 +430,7 @@ export class FormulaEvaluator implements IEvaluator {
     const nodes = args.map((arg, i) => {
       if (takesOne(i)) return arg;
       const node = resolveReference(arg, context);
-      return node.kind === 'range' || node.kind === 'cellRef' || isLeftOut(node) ? node : valueNode(this.evaluate(node, context));
+      return node.kind === 'range' || node.kind === 'cellRef' || node.kind === 'areas' || isLeftOut(node) ? node : valueNode(this.evaluate(node, context));
     });
     return mapArrays(values, context, (cells) => {
       try {
@@ -425,9 +448,14 @@ export class FormulaEvaluator implements IEvaluator {
   private resolve(node: ASTNode, context: IFormulaContext): ASTNode {
     if (node.kind !== 'functionCall') return node;
     if (node.name === 'LET') return resolveReference(this.bindNames(node.args, context), context);
+    if (isOperator(node.name)) {
+      const [a, b] = node.args.map((arg) => resolveReference(arg, context));
+      const found = a && b && (node.name === ':' ? spanOf : intersectionOf)(a, b);
+      return found ?? { kind: 'error', error: new FormulaError('#VALUE!', 'Not a range') };
+    }
     const fn = this.functions.get(node.name);
     if (!fn?.reference || node.args.length < fn.minArgs || (fn.maxArgs >= 0 && node.args.length > fn.maxArgs)) return node;
-    const takesOne = ONE_VALUE.get(node.name);
+    const takesOne = takesOneOf(node.name, fn);
     if (takesOne) {
       const values = node.args.map((arg, i) => takesOne(i) ? this.evaluate(arg, context) : undefined);
       if (values.some(Array.isArray)) return valueNode(this.evaluateEach(fn, node.args, values, takesOne, context));
@@ -503,10 +531,12 @@ export class FormulaEvaluator implements IEvaluator {
     }
     const val = this.evaluate(operand, context);
     if (op === '@') return asArray(val)[0]?.[0];
+    // It says nothing, and text stays text.
+    if (op === '+') return val;
     return mapArrays([val], context, ([value]) => {
       const num = toNumber(value);
       if (num instanceof FormulaError) return num;
-      return op === '-' ? -num : num;
+      return -num;
     });
   }
 

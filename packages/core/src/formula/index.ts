@@ -27,6 +27,7 @@ export type {
   IDetachedEvaluationOptions,
   IFormulaCellChange,
   IKnownFormula,
+  IFormulaTable,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,
@@ -75,11 +76,16 @@ export {
 } from './referenceRewriter';
 export type { StructureAxis, IFormulaReference, ILocatedReference, IReferenceOptions } from './referenceRewriter';
 
+// Formulas of files
+export { addImplicitIntersections, withoutIntersections } from './implicitIntersection';
+export type { IIntersectionOptions } from './implicitIntersection';
+
 // Tokenizer
 export { tokenize } from './tokenizer';
 
 // Parser
 export { parse } from './parser';
+export type { IParseOptions } from './parser';
 
 // Evaluator
 export {

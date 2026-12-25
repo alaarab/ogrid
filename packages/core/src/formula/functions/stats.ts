@@ -4,7 +4,7 @@ import { FormulaError, type IFormulaContext, type IFormulaFunction } from '../ty
 import { cellAt, lookupKey, numberInText, positionsOf } from '../valueIndex';
 import { wildcard } from '../wildcard';
 
-interface Criterion {
+export interface Criterion {
   op: '=' | '<>' | '>' | '<' | '>=' | '<=';
   value: unknown;
   /** For text, which may have wildcards. */
@@ -14,7 +14,7 @@ interface Criterion {
 }
 interface Condition { cells: unknown[][]; criterion: Criterion }
 
-function parseCriterion(raw: unknown): Criterion {
+export function parseCriterion(raw: unknown): Criterion {
   let op: Criterion['op'] = '=';
   // A blank cell is read as 0 here.
   let value = raw ?? 0;
@@ -37,7 +37,14 @@ function parseCriterion(raw: unknown): Criterion {
   };
 }
 
-function meets(raw: unknown, { op, value, match }: Criterion, context: IFormulaContext): boolean {
+/** A criterion that is an error looks for cells with that error. */
+function criterionAt(args: Args, index: number): Criterion {
+  const raw = args.raw(index);
+  const value = serialValue(Array.isArray(raw) ? raw[0]?.[0] : raw);
+  return parseCriterion(value instanceof FormulaError ? value.type : value);
+}
+
+export function meets(raw: unknown, { op, value, match }: Criterion, context: IFormulaContext): boolean {
   context.consumeWork?.(1);
   const cell = raw instanceof FormulaError ? raw.type : serialValue(raw);
   if (raw instanceof FormulaError && op !== '=' && op !== '<>') return false;
@@ -69,7 +76,7 @@ function readConditions(args: Args, first: number, shape?: ICellArea): { conditi
     const area = args.range(i);
     shape ??= area;
     if (area.rows !== shape.rows || area.cols !== shape.cols) throw new FormulaError('#VALUE!', 'The ranges must have the same size');
-    conditions.push({ cells: args.context.getRangeValues(area), criterion: parseCriterion(args.value(i + 1)) });
+    conditions.push({ cells: args.context.getRangeValues(area), criterion: criterionAt(args, i + 1) });
   }
   if (!shape) throw new FormulaError('#VALUE!', 'A range and a criterion are expected');
   return { conditions, shape };
@@ -126,7 +133,7 @@ function ofOne(combine: (numbers: number[]) => unknown): IFormulaFunction {
     const range = args.range(0);
     const { start } = args.given(2) ? args.range(2) : range;
     const target = { ...range, start, end: { ...start, row: start.row + range.rows - 1, col: start.col + range.cols - 1 } };
-    return combine(numbersWhere(target, [{ cells: args.context.getRangeValues(range), criterion: parseCriterion(args.value(1)) }], args.context));
+    return combine(numbersWhere(target, [{ cells: args.context.getRangeValues(range), criterion: criterionAt(args, 1) }], args.context));
   });
 }
 

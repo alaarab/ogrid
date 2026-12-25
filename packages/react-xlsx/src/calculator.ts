@@ -12,7 +12,7 @@ import type { ISpillRange } from '@alaarab/ogrid-core';
 import { FormulaEngine, FormulaError, type FormulaErrorType, type IFormulaCellChange, type IFormulaFunction, type IGridDataAccessor, type IKnownFormula } from '@alaarab/ogrid-core/formula';
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
 import { cellInput, formulaResult, isBlank, isFormulaText } from './cellValues';
-import { normalizeFormula } from './formulaReferences';
+import { FileFormulas, formulaNames, formulaTables } from './fileFormulas';
 import type { SheetState } from './sheetState';
 import { ERROR_CODES, type Workbook, type Worksheet } from './workbook';
 import { encodeRange, parseRanges, type Range } from './workbook/address';
@@ -56,6 +56,7 @@ const keyOf = ({ sheet, col, row }: { sheet?: string | undefined; col: number; r
 /** A sheet whose formulas take part. */
 interface KnownSheet {
   worksheet: Worksheet;
+  formulas: FileFormulas;
   /** What the array formulas of the file fill, their own cells included. */
   arrays: RangeIndex<Range>;
   /** Cells with formulas, and how many of them the engine has. */
@@ -75,6 +76,8 @@ export interface CalculatorOptions {
 
 export class Calculator {
   readonly engine: FormulaEngine;
+  /** By name. The document makes a new calculator when its sheets change. */
+  private readonly sheets: ReadonlyMap<string, Worksheet>;
   private readonly known = new Map<string, KnownSheet>();
   private readonly accessors = new Map<string, IGridDataAccessor>();
   /** Sheets that aren't open, read on the side so that they are saved as they are. */
@@ -88,12 +91,15 @@ export class Calculator {
 
   constructor(private readonly workbook: Workbook, private readonly options: CalculatorOptions) {
     this.date1904 = workbook.properties.date1904 === true;
-    const names = [...workbook.definedNames];
-    const formulasOf = (entries: typeof names) => Object.fromEntries(entries.map(({ name, formula }) => [name, normalizeFormula(formula).slice(1)]));
-    this.engine = new FormulaEngine({ blankAsZero: true, date1904: this.date1904, ...(options.functions ? { customFunctions: options.functions } : {}), namedRanges: formulasOf(names.filter(({ sheetId }) => sheetId === undefined)) });
-    const withOwnNames = new Set(names.map(({ sheetId }) => sheetId));
+    this.sheets = new Map(workbook.worksheets.map((sheet) => [sheet.name, sheet]));
+    const { iterate, iterateCount = 100, iterateDelta = 0.001 } = workbook.calcProperties;
+    this.engine = new FormulaEngine({
+      blankAsZero: true, date1904: this.date1904, ...(iterate ? { iterations: { count: iterateCount, maxChange: iterateDelta } } : {}), ...(options.functions ? { customFunctions: options.functions } : {}),
+      tables: () => formulaTables(workbook), namedRanges: formulaNames(workbook),
+    });
+    const withOwnNames = new Set([...workbook.definedNames].map(({ sheetId }) => sheetId));
     for (const sheet of workbook.worksheets) {
-      this.engine.registerSheet(sheet.name, this.accessor(sheet.name), withOwnNames.has(sheet.id) ? formulasOf(workbook.definedNames.knownOn(sheet)) : undefined);
+      this.engine.registerSheet(sheet.name, this.accessor(sheet.name), withOwnNames.has(sheet.id) ? formulaNames(workbook, sheet) : undefined);
     }
   }
 
@@ -108,7 +114,7 @@ export class Calculator {
 
   /** The sheet if it is open, otherwise one that has the same. */
   private worksheet(name: string): Worksheet {
-    const sheet = this.workbook.getWorksheet(name);
+    const sheet = this.sheets.get(name);
     if (!sheet) throw new FormulaError('#REF!', `No sheet ${name}`);
     if (sheet.opened) return sheet;
     let twin = this.twins.get(name);
@@ -178,7 +184,9 @@ export class Calculator {
       },
       getRowCount: () => Math.max(this.readable(name).rowCount, stateOf(name)?.lastRow ?? 0),
       getColumnCount: () => Math.max(this.readable(name).columnCount, stateOf(name)?.columns.length ?? 0),
+      hasEmptyText: true,
       isRowHidden: (row) => this.readable(name).findRow(row + 1)?.hidden === true,
+      isRowFiltered: (row) => accessor.isRowHidden?.(row) === true && this.readable(name).filteredRanges.some(({ top, bottom }) => row + 1 > top && row < bottom),
     };
     this.accessors.set(name, accessor);
     return accessor;
@@ -233,7 +241,7 @@ export class Calculator {
     while (known.done < known.cells.length) {
       const cells = known.cells.slice(known.done, known.done + BATCH);
       known.done += cells.length;
-      this.hand(name, worksheet, cells);
+      this.hand(name, known, cells);
       yield;
     }
     if (known.isIn) return;
@@ -251,10 +259,10 @@ export class Calculator {
       const block = arrayBlock(cell.stored);
       if (block) arrays.add(block);
     }
-    return { worksheet, arrays, cells, done: 0, isIn: false };
+    return { worksheet, formulas: new FileFormulas(worksheet), arrays, cells, done: 0, isIn: false };
   }
 
-  private hand(sheet: string, worksheet: Worksheet, cells: readonly Cell[]): void {
+  private hand(sheet: string, { worksheet, formulas }: KnownSheet, cells: readonly Cell[]): void {
     const state = this.options.stateOf(sheet);
     const { isStale } = this.options;
     const known: IKnownFormula[] = [];
@@ -262,7 +270,7 @@ export class Calculator {
       const stored = cell.stored as FormulaValue;
       const [col, row] = [cell.col - 1, cell.row - 1];
       if (state?.isChanged(row - state.offset, col)) continue;
-      const formula = normalizeFormula(stored.textAt(cell.row, cell.col));
+      const formula = formulas.read(stored, cell.row, cell.col);
       const result = stored.result === null ? undefined : storedResult(worksheet, stored);
       known.push({ sheet, col, row, formula, result, isStale });
     }

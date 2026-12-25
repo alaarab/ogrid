@@ -156,8 +156,8 @@ describe('an engine with the formulas of several sheets', () => {
     });
     const names = ['Rate', 'Total', 'Share', 'Loop', 'Gone', 'Two'];
     engine.loadFormulas(names.map((name, i) => ({ sheet: 'One', col: 1 + i, row: 0, formula: `=${name}` })));
-    expect(names.map((_, i) => String(engine.getValue(1 + i, 0, 'One')))).toEqual(['0.5', '6', '3', '#NAME?', '#REF!', '#NAME?']);
-    expect(names.map((name) => engine.canCalculate(name, 'One'))).toEqual([true, true, true, false, true, false]);
+    expect(names.map((_, i) => String(engine.getValue(1 + i, 0, 'One')))).toEqual(['0.5', '6', '3', '#NAME?', '#REF!', '#VALUE!']);
+    expect(names.map((name) => engine.canCalculate(name, 'One'))).toEqual([true, true, true, false, true, true]);
   });
 
   it('gives up on names that unfold without end', () => {

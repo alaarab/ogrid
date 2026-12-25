@@ -226,3 +226,68 @@ describe('text, rounding and characters', () => {
     ['=PV(0.08/12,240,500)', -59777.145851], ['=NPER(0.01,-100,1000)', 10.588644], ['=NPER(0,-100,1000)', 10], ['=RATE(48,-200,8000)*12', 0.092418], ['=SLN(30000,7500,10)', 2250], ['=SLN(1,1,0)', '#DIV/0!'],
   ].map(([formula, expected]) => [`=ROUND(${String(formula).slice(1)},6)`, expected] as const)));
 });
+
+describe('lookups in values that are out of order', () => {
+  // 9700, text, text, 160726, 204100
+  const rates = () => sheet([[9700, 'a'], ['xyz', 'b'], ['xyz', 'c'], [160726, 'd'], [204100, 'e'], [1, 'f']]);
+  it('look where a binary search looks', () => check([
+    ['=XLOOKUP(46523,A1:A6,B1:B6,"none",1,2)', 'b'], ['=XLOOKUP(46523,A1:A6,B1:B6,"none",-1,2)', 'a'], ['=XLOOKUP(204100,A1:A5,B1:B5,"none",0,2)', 'e'], ['=XLOOKUP(5,A1:A6,B1:B6,"none",0,2)', 'none'],
+    ['=XMATCH(2,{3;2;1},0,-2)', 2], ['=XMATCH(2.5,{3;2;1},-1,-2)', 2], ['=XMATCH(2.5,{3;2;1},1,-2)', 1], ['=XLOOKUP("x*",A1:A6,B1:B6,"none",2,2)', '#VALUE!'],
+    ['=MATCH(200000,A1:A5)', 4], ['=MATCH(9700,A1:A5)', 1], ['=MATCH("xyz",A1:A5)', 3], ['=LOOKUP(2,1/(A1:A6<5),B1:B6)', 'f'], ['=MATCH(5,{1,2,2,9,9},1)', 3], ['=MATCH(5,{9,7,5,5,1},-1)', 4],
+  ], rates));
+});
+
+describe('ranges and cells that hold something else', () => {
+  it('count for what they are', () => {
+    const { calc, engine, accessor } = sheet([[1, 'text'], [2, null], [3, '']]);
+    engine.setFormula(2, 0, '=1/0', accessor);
+    engine.setFormula(2, 1, '=""', accessor);
+    expect(['=COUNTIF(C1:C3,1/0)', '=COUNTIF(C1:C3,"#DIV/0!")', '=SUMIF(C1:C3,1/0,A1:A3)', '=COUNTA(B1:C3)', '=COUNTBLANK(B1:C3)', '=ISBLANK(C2)', '=ISBLANK(B3)', '=+B1', '=T(B1:B3)', '=N(A2:A3)', '=RANK(2,(A1,A2:A3))', '=C2+1', '=B3+1'].map(calc))
+      .toEqual([1, 1, 1, 3, 4, false, true, 'text', 'text', 2, 2, '#VALUE!', 1]);
+  });
+  it('are not numbers for a matrix', () => check([
+    ['=MDETERM(A1:B2)', '#VALUE!'], ['=MMULT(B1:B2,{1,2})', [[10, 20], [20, 40]]], ['=MMULT(C2:C3,{1,2})', '#VALUE!'], ['=MINVERSE({1,2;3,TRUE})', '#VALUE!'],
+  ]));
+  it('names of other sheets go with a sheet in front', () => {
+    const { calc, engine, accessor } = sheet([[1]]);
+    engine.registerSheet('Data', accessor, { Rate: '0.25' });
+    expect([calc('=Data!Rate*4'), calc('=Rate*4')]).toEqual([1, '#NAME?']);
+  });
+  it('SUBTOTAL leaves out what a filter hides, and with 101 to 111 all that is hidden', () => {
+    const { engine, accessor } = sheet([[1], [2], [4], [8]]);
+    const filtered: IGridDataAccessor = { ...accessor, isRowHidden: (row) => row === 1 || row === 2, isRowFiltered: (row) => row === 1 };
+    const calc = (formula: string) => { engine.setFormula(3, 9, formula, filtered); return engine.getValue(3, 9); };
+    expect([calc('=SUBTOTAL(9,A1:A4)'), calc('=SUBTOTAL(109,A1:A4)'), calc('=SUM(A1:A4)')]).toEqual([13, 9, 15]);
+  });
+});
+
+describe('formulas that depend on themselves', () => {
+  const NO_DATA: IGridDataAccessor = { getCellValue: () => null, getRowCount: () => 9, getColumnCount: () => 9 };
+  it('come closer each time, when that is asked for', () => {
+    const engine = new FormulaEngine({ iterations: { count: 100, maxChange: 1e-9 } });
+    engine.setFormula(0, 0, '=0.1*(6+A2)', NO_DATA);
+    engine.setFormula(0, 1, '=6+A1', NO_DATA);
+    engine.setFormula(0, 2, '=A2*2', NO_DATA);
+    expect([0, 1, 2].map((row) => Math.round((engine.getValue(0, row) as number) * 1e6) / 1e6)).toEqual([1.333333, 7.333333, 14.666667]);
+  });
+  it('stop after so many times, and go on from there', () => {
+    const engine = new FormulaEngine({ iterations: { count: 3, maxChange: 0.001 } });
+    engine.setFormula(0, 0, '=A1+1', NO_DATA);
+    expect(engine.getValue(0, 0)).toBe(3);
+    engine.recalcAll(NO_DATA);
+    expect(engine.getValue(0, 0)).toBe(6);
+  });
+  it('are an error otherwise', () => {
+    const engine = new FormulaEngine();
+    engine.setFormula(0, 0, '=A1+1', NO_DATA);
+    expect(engine.getValue(0, 0)).toMatchObject({ type: '#CIRC!' });
+  });
+});
+
+it('INDIRECT in one formula does not make the others calculate twice', () => {
+  const { engine, accessor } = sheet([[1], [2]]);
+  let calls = 0;
+  engine.registerFunction('TICK', { minArgs: 1, maxArgs: 1, evaluate: (args, context, evaluator) => { calls++; return evaluator.evaluate(args[0] as never, context); } });
+  engine.loadFormulas([{ col: 2, row: 0, formula: '=TICK(A1)' }, { col: 3, row: 0, formula: '=INDIRECT("C1")+1' }, { col: 4, row: 0, formula: '=C1+D1' }], accessor);
+  expect([engine.getValue(4, 0), calls]).toEqual([3, 1]);
+});

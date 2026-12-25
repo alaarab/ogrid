@@ -237,7 +237,7 @@ const placed = new WeakMap<PackageBuilder, Map<StoredImage, string>>();
 
 /** Table ids are unique in a workbook, sheets that aren't open included. */
 function tableNumbers(workbook: Workbook, file: WorkbookFile | undefined): (table: Table) => number {
-  const known = new Map(file ? workbook.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : file.tables(sheet.part).map(({ part, id }) => [part, id] as const)) : []);
+  const known = new Map(file ? workbook.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : file.tableIds(sheet.part).map(({ part, id }) => [part, id] as const)) : []);
   let last = Math.max(0, ...known.values());
   return (table) => (table.source && known.get(table.source.part)) ?? ++last;
 }
@@ -286,7 +286,10 @@ function workbookXml(workbook: Workbook, file: WorkbookFile | undefined, rels: R
     name, comment, ...attrs, localSheetId: sheetId === undefined ? undefined : tabs.findIndex((tab) => tab.id === sheetId), hidden: hidden || undefined,
   }, escapeText(formula))).join('')) : '');
 
-  out.set('calcPr', tag('calcPr', { calcId: 191029, ...child(node, 'calcPr')?.attrs, fullCalcOnLoad: calcProperties.fullCalcOnLoad || unsolved || undefined }));
+  out.set('calcPr', tag('calcPr', {
+    calcId: 191029, ...child(node, 'calcPr')?.attrs, iterate: calcProperties.iterate || undefined, iterateCount: calcProperties.iterateCount, iterateDelta: calcProperties.iterateDelta,
+    fullCalcOnLoad: calcProperties.fullCalcOnLoad || unsolved || undefined,
+  }));
   const caches = child(node, 'pivotCaches');
   if (caches) {
     const inner = kids(caches).filter((item) => rels.items.some((rel) => rel.id === relIdOf(item))).map(xmlOf).join('');

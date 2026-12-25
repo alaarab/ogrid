@@ -88,6 +88,9 @@ export function registerLogicalFunctions(registry: Map<string, IFormulaFunction>
   registry.set('OR', define(1, -1, (args) => logicalValues(args).some(Boolean)));
   registry.set('XOR', define(1, -1, (args) => logicalValues(args).filter(Boolean).length % 2 === 1));
 
+  registry.set('TRUE', define(0, 0, () => true));
+  registry.set('FALSE', define(0, 0, () => false));
+
   registry.set('NOT', {
     minArgs: 1,
     maxArgs: 1,

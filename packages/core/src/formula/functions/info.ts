@@ -2,6 +2,7 @@ import { resolveReference } from '../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../types';
 import { FormulaError } from '../types';
 import { toNumber, evalArg, serialValue } from '../evaluator';
+import { define } from '../arguments';
 
 export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('ISBLANK', {
@@ -9,8 +10,7 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     maxArgs: 1,
     evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
       const val = evalArg(evaluator, args[0], context);
-      // A grid cell cleared to '' is empty; the literal ISBLANK("") is not.
-      return val === null || val === undefined || (val === '' && args[0]?.kind === 'cellRef');
+      return val === null || val === undefined;
     },
   });
 
@@ -74,6 +74,8 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
       return val instanceof FormulaError && val.type === '#N/A';
     },
   });
+
+  registry.set('NA', define(0, 0, () => new FormulaError('#N/A', 'No value is available')));
 
   registry.set('TYPE', {
     minArgs: 1,
@@ -159,7 +161,7 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
       // In formula engine context: TRUE if the argument is a cell or range reference node
       const arg = resolveReference(args[0], context);
-      return arg !== undefined && (arg.kind === 'cellRef' || arg.kind === 'range');
+      return arg !== undefined && (arg.kind === 'cellRef' || arg.kind === 'range' || arg.kind === 'areas');
     },
   });
 }

@@ -433,6 +433,7 @@ export type {
   IDetachedEvaluationOptions,
   IFormulaCellChange,
   IKnownFormula,
+  IFormulaTable,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,

@@ -55,7 +55,7 @@ describe('dynamic arrays in real XLSX files', () => {
     const source = new Workbook();
     const ws = source.addWorksheet('Arrays');
     ws.getCell('A1').value = 5;
-    ws.getCell('B1').value = { formula: axis === 'row' ? '_xlfn.SEQUENCE(A1)' : '_xlfn.SEQUENCE(1,A1)', result: 1 };
+    ws.getCell('B1').value = { formula: axis === 'row' ? '_xlfn.SEQUENCE(A1)' : '_xlfn.SEQUENCE(1,A1)', result: 1, shareType: 'array', dynamic: true, ref: 'B1' };
     const obstruction = axis === 'row' ? 'B5' : 'F1';
     if (kind === 'text') ws.getCell(obstruction).value = 'secret';
     if (kind === 'formula') ws.getCell(obstruction).value = { formula: '1-1', result: 0 };
@@ -213,7 +213,8 @@ describe('dynamic arrays in real XLSX files', () => {
   });
 
   test.each([
-    ['=@SEQUENCE(3)', '_xlfn.SINGLE(_xlfn.SEQUENCE(3))'],
+    // A plain formula in a file has one value, so there it needs no `@`.
+    ['=@SEQUENCE(3)', '_xlfn.SEQUENCE(3)'],
     ['=SUM(@(SEQUENCE(3)+1),@ABS(SEQUENCE(2)))', 'SUM(_xlfn.SINGLE((_xlfn.SEQUENCE(3)+1)),_xlfn.SINGLE(ABS(_xlfn.SEQUENCE(2))))'],
     ['=@IF(TRUE,SEQUENCE(3),"@SINGLE(foo)")', '_xlfn.SINGLE(IF(TRUE,_xlfn.SEQUENCE(3),"@SINGLE(foo)"))'],
     ['=@1e+3+@#N/A', '_xlfn.SINGLE(1e+3)+_xlfn.SINGLE(#N/A)'],

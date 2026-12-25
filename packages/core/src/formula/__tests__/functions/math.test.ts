@@ -138,8 +138,8 @@ describe('Math functions', () => {
       expect(evalFormula('=COUNTA(1,"hello",TRUE)')).toBe(3);
     });
 
-    it('should not count empty strings', () => {
-      expect(evalFormula('=COUNTA("",1)')).toBe(1);
+    it('counts empty text, as it is not a blank cell', () => {
+      expect(evalFormula('=COUNTA("",1)')).toBe(2);
     });
 
     it('should not count null cells', () => {

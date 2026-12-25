@@ -237,7 +237,8 @@ describe('cellAddressUtils', () => {
     });
 
     it('rejects an unsupported translation when the caller requires strict expansion', () => {
-      expect(() => adjustFormulaReferences('=SUM(Table1[Amount])+A1', 0, 1, { strict: true })).toThrow();
+      expect(() => adjustFormulaReferences('=[1]Other!B2+A1', 0, 1, { strict: true })).toThrow();
+      expect(adjustFormulaReferences('=SUM(Table1[Amount], [@A1])+A1', 0, 1, { strict: true })).toBe('=SUM(Table1[Amount], [@A1])+A2');
     });
 
     // The previous implementation regex-replaced the raw string, so anything

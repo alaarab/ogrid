@@ -17,6 +17,7 @@ import {
 } from './types';
 import type { DefinedName } from './definedNames';
 import type { Workbook } from './workbook';
+import { kids, type XmlElement } from './xml';
 
 type RangeArguments = [RangeInput] | [string, string] | [number, number, number, number];
 export type RowInput = readonly CellInput[] | { readonly [key: string]: CellInput };
@@ -145,6 +146,12 @@ export class Worksheet {
     // Criteria belong to the columns they were picked for.
     if (text === undefined || !content.autoFilter || decodeRange(text).left !== decodeRange(content.autoFilter).left) content.filterNode = undefined;
     content.autoFilter = text;
+  }
+  /** @internal Ranges, headers included, with a filter that is on. The rows it hides are like others in a file. */
+  get filteredRanges(): Range[] {
+    const { autoFilter, filterNode, tables } = this.content;
+    const isOn = (filter: XmlElement | undefined) => kids(filter, 'filterColumn').some((column) => kids(column).length > 0);
+    return [...(autoFilter && isOn(filterNode) ? [toRange([autoFilter])] : []), ...tables.filter((table) => isOn(table.filterNode)).map(({ range }) => range)];
   }
 
   // ---- Rows ---------------------------------------------------------------------

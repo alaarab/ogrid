@@ -4,6 +4,7 @@
 
 import { triggerBlobDownload, type CsvColumn, type ISpillRange } from '@alaarab/ogrid-core';
 import { cellInput, formulaResult } from './cellValues';
+import { FileFormulas } from './fileFormulas';
 import { saveXlsx, Workbook } from './workbook';
 import { encodeRange } from './workbook/address';
 import { isFormula } from './workbook/formulaSyntax';
@@ -43,6 +44,7 @@ export function workbookFromGridData<T>(
 
   // From a place in the grid, which counts from zero, to one in the sheet, which has the names in row 1.
   const down = 2 - firstRowNumber;
+  const formulasInFile = new FileFormulas(sheet);
   for (const { col, row, formula } of formulas) {
     const column = columns[col];
     const item = items[row + 1 - firstRowNumber];
@@ -52,7 +54,7 @@ export function workbookFromGridData<T>(
     const spill = spillRanges?.find((range) => range.anchorCol === col && range.anchorRow === row);
     const [top, left] = [row + 1 + down, col + 1];
     sheet.getCell(top, left).value = {
-      formula: down ? shiftReferences(formula.replace(/^=/, ''), '', '', 'row', 1, down) : formula,
+      ...formulasInFile.write(down ? shiftReferences(formula.replace(/^=/, ''), '', '', 'row', 1, down) : formula, top, left),
       result: formulaResult(getValue(item, column.columnId)),
       ...(spill ? { shareType: 'array', dynamic: true, ref: encodeRange({ top, left, bottom: spill.endRow + 1 + down, right: spill.endCol + 1 }) } : {}),
     };

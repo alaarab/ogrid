@@ -1,4 +1,5 @@
-import { define, orThrow, type Args } from '../../arguments';
+import { define, type Args } from '../../arguments';
+import { mapArrays } from '../../arrays';
 import { serialValue, toNumber, toText } from '../../evaluator';
 import { MAX_TEXT_LENGTH } from '../../limits';
 import { FormulaError, type IFormulaFunction } from '../../types';
@@ -15,7 +16,8 @@ function fixed(args: Args, hasCommas: boolean): string {
   const digits = args.whole(1, 2);
   if (digits > 100) throw new FormulaError('#VALUE!', 'Too many decimals');
   const text = Math.abs(roundTo(args.number(0), digits)).toFixed(Math.max(digits, 0));
-  return hasCommas ? text.replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ',') : text;
+  // Not after the point. A lookbehind would say so too, but older versions of Safari can't read one.
+  return hasCommas ? text.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ',')) : text;
 }
 
 /** TEXTJOIN(delimiter, ignore_empty, text1, ...) */
@@ -39,6 +41,13 @@ function textJoin(args: Args): string {
   }
   return parts.join(delimiter);
 }
+
+/** Of a range, T and N only look at the first cell. */
+const ofFirst = (convert: (value: unknown) => unknown) => (args: Args): unknown => {
+  const area = args.area(0);
+  const raw = area ? args.context.getCellValue(area.start) : args.raw(0);
+  return mapArrays([raw], args.context, ([value]) => value instanceof FormulaError ? value : convert(serialValue(value)));
+};
 
 /** NUMBERVALUE(text, [decimal="."], [group=","]) */
 function numberValue(args: Args): number {
@@ -87,7 +96,7 @@ export function registerTextFormatFunctions(registry: Map<string, IFormulaFuncti
     if (format.length > 255) return new FormulaError('#VALUE!', 'TEXT format too long');
     const number = typeof raw === 'boolean' ? raw : toNumber(raw);
     const value = number instanceof FormulaError ? toText(raw) : number;
-    if (typeof value === 'number' && (value < 0 || value >= MAX_DATE_SERIAL) && isDateFormat(format)) return new FormulaError('#VALUE!', 'Not a date');
+    if (typeof value === 'number' && (value < 0 && !/\[[hms]+\]/i.test(format) || value >= MAX_DATE_SERIAL) && isDateFormat(format)) return new FormulaError('#VALUE!', 'Not a date');
     return format === '' ? '' : formatWithNumFmt(value, format, dayShift() > 0)?.text ?? toText(raw);
   }));
 
@@ -102,14 +111,8 @@ export function registerTextFormatFunctions(registry: Map<string, IFormulaFuncti
   registry.set('DOLLAR', define(1, 2, (args) => args.number(0) < 0 ? `($${fixed(args, true)})` : `$${fixed(args, true)}`));
   registry.set('FIXED', define(1, 3, (args) => (args.number(0) < 0 ? '-' : '') + fixed(args, !args.flag(2))));
 
-  registry.set('T', define(1, 1, (args) => {
-    const value = args.value(0);
-    return typeof value === 'string' ? value : '';
-  }));
-  registry.set('N', define(1, 1, (args) => {
-    const value = serialValue(args.value(0));
-    return typeof value === 'number' || typeof value === 'boolean' ? orThrow(toNumber(value)) : 0;
-  }));
+  registry.set('T', define(1, 1, ofFirst((value) => typeof value === 'string' ? value : '')));
+  registry.set('N', define(1, 1, ofFirst((value) => typeof value === 'number' || typeof value === 'boolean' ? toNumber(value) : 0)));
 
   registry.set('FORMULATEXT', define(1, 1, (args) => {
     const area = args.area(0);

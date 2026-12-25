@@ -201,7 +201,7 @@ describe('taking in the formulas of a large workbook', () => {
 });
 
 test('an array on another sheet makes way there', async () => {
-  const document = new XlsxWorkbookDocument(fileOf({ One: [[3]], Two: [[f('SEQUENCE(One!A1)'), 'x'], [null, 'x'], [null, 'x'], [null, 'x']] }), NO_HEADER);
+  const document = new XlsxWorkbookDocument(fileOf({ One: [[3]], Two: [[{ ...f('SEQUENCE(One!A1)'), shareType: 'array', dynamic: true, ref: 'A1' }, 'x'], [null, 'x'], [null, 'x'], [null, 'x']] }), NO_HEADER);
   const column = () => [0, 1, 2, 3].map((row) => document.getValue('Two', row, 'A') || null);
   document.sheet('Two');
   expect(column()).toEqual([1, 2, 3, null]);
@@ -217,4 +217,99 @@ test('an array on another sheet makes way there', async () => {
   document.undo('Two');
   document.undo('Two');
   expect(column()).toEqual([1, 2, 3, 4]);
+});
+
+describe('tables in formulas', () => {
+  const withTable = () => fileOf({
+    Data: [[null, null, null, null, 'E']],
+    Report: [[f('SUM(Sales[Net])', 6), f('SUM(Sales[[#Totals],[Net]],Sales[[#Headers],[Net]])', 6), 'C'], [f('Missing[Net]', 7), f('SUM(Sales[Gone])', 8)]],
+  }, (workbook) => {
+    const data = workbook.getWorksheet('Data');
+    data?.addTable({ name: 'Sales', ref: 'B2', totalsRow: true, columns: [{ name: 'Item' }, { name: 'Net', totalsRowFunction: 'sum' }, { name: 'Twice' }], rows: [['a', 1, null], ['b', 2, null], ['c', 3, null]] });
+    for (const row of [3, 4, 5]) if (data) data.getCell(row, 4).value = f('Sales[[#This Row],[Net]]*2', (row - 2) * 2);
+  });
+
+  test('are read for a sheet that nobody opened', () => {
+    const document = new XlsxWorkbookDocument(withTable(), NO_HEADER);
+    document.sheet('Report');
+    set(document, 'Data', 'C', 2, 10);
+    expect([document.getValue('Report', 0, 'A'), document.getValue('Report', 0, 'B'), document.getValue('Data', 2, 'D')]).toEqual([15, 15, 20]);
+    // A table that isn't there, and a column that isn't.
+    set(document, 'Report', 'C', 0, '=1');
+    expect([document.getValue('Report', 1, 'A'), document.getValue('Report', 1, 'B')]).toEqual([7, '#REF!']);
+  });
+
+  test('can be named in a formula that somebody types', async () => {
+    const document = new XlsxWorkbookDocument(withTable(), NO_HEADER);
+    set(document, 'Data', 'E', 2, '=Sales[@Net]+1');
+    set(document, 'Data', 'D', 3, '=[@Net]*3');
+    set(document, 'Report', 'C', 0, '=MAX(Sales[Net])');
+    expect([document.getValue('Data', 2, 'E'), document.getValue('Data', 3, 'D'), document.getValue('Report', 0, 'C')]).toEqual([2, 6, 3]);
+    const workbook = await saved(document);
+    // Files have the long way to say "this row".
+    expect(workbook.getWorksheet('Data')?.getCell('E3').formula).toBe('Sales[[#This Row],[Net]]+1');
+    expect(workbook.getWorksheet('Data')?.getCell('D4').formula).toBe('Sales[[#This Row],[Net]]*3');
+  });
+
+  test('are followed when they move', () => {
+    const document = new XlsxWorkbookDocument(withTable(), NO_HEADER);
+    document.insertRows('Data', 0);
+    set(document, 'Data', 'C', 3, 10);
+    expect([document.getValue('Report', 0, 'A'), document.getValue('Data', 3, 'D')]).toEqual([15, 20]);
+  });
+});
+
+describe('a plain formula', () => {
+  const column = () => fileOf({ Data: [[1, 10, 'c', 'd', 'e'], [2, 20, f('A:A*2', 4)], [3, 30], [f('SUM(A1:A3*2)', new Error().name)]] });
+
+  test('takes one cell of a range, which the grid shows', () => {
+    const document = new XlsxWorkbookDocument(column(), NO_HEADER);
+    const sheet = document.sheet('Data');
+    expect([sheet?.rows[1]?.C, sheet?.rows[3]?.A]).toEqual(['=@A:A*2', '=SUM(@A1:A3*2)']);
+    set(document, 'Data', 'A', 1, 5);
+    expect([document.getValue('Data', 1, 'C'), document.getValue('Data', 3, 'A')]).toEqual([10, '#VALUE!']);
+  });
+
+  test('is only written where Excel reads it the same', async () => {
+    const document = new XlsxWorkbookDocument(column(), NO_HEADER);
+    const typed = { D1: '=@B:B', D2: '=SUM(B1:B3*2)', D3: '=SUM(B1:B3)', D4: '=SUM(@B4:B6)', E1: '=B1:B2' };
+    const [d, e] = ['D', 'E'];
+    Object.values(typed).forEach((formula, i) => { set(document, 'Data', i < 4 ? d : e, i < 4 ? i : 0, formula); });
+    const workbook = await saved(document);
+    const cells = Object.keys(typed).map((address) => workbook.getWorksheet('Data')?.getCell(address).value);
+    expect(cells).toEqual([
+      { formula: 'B:B', result: 10 },
+      { formula: 'SUM(B1:B3*2)', shareType: 'array', dynamic: true, ref: 'D2', result: 120 },
+      { formula: 'SUM(B1:B3)', result: 60 },
+      { formula: 'SUM(_xlfn.SINGLE(B4:B6))', shareType: 'array', dynamic: true, ref: 'D4', result: 0 },
+      { formula: 'B1:B2', shareType: 'array', dynamic: true, ref: 'E1:E2', result: 10 },
+    ]);
+    const again = new XlsxWorkbookDocument(workbook, NO_HEADER).sheet('Data');
+    expect([...[0, 1, 2, 3].map((row) => again?.rows[row]?.D), again?.rows[0]?.E]).toEqual(Object.values(typed));
+  });
+});
+
+test('formulas that depend on themselves are calculated again and again when the file says so', async () => {
+  const circle = (iterate: boolean) => fileOf({ Loop: [[f('0.1*(6+A2)', 0), 1], [f('6+A1', 6)]] }, (workbook) => { if (iterate) workbook.calcProperties = { iterate, iterateCount: 50, iterateDelta: 1e-7, fullCalcOnLoad: true }; });
+  const document = new XlsxWorkbookDocument(circle(true), NO_HEADER);
+  expect(document.getValue('Loop', 1, 'A')).toBeCloseTo(7.3333333, 5);
+  set(document, 'Loop', 'B', 0, 2);
+  expect((await saved(document)).calcProperties).toMatchObject({ iterate: true, iterateCount: 50, iterateDelta: 1e-7 });
+  const strict = new XlsxWorkbookDocument(circle(false), NO_HEADER);
+  set(strict, 'Loop', 'A', 0, '=0.1*(7+A2)');
+  expect(strict.getValue('Loop', 1, 'A')).toBe('#CIRC!');
+});
+
+test('SUBTOTAL knows rows that a filter hides from those that somebody hid', () => {
+  const file = fileOf({ Data: [['n'], [1], [2], [4], [f('SUBTOTAL(9,A2:A4)', 7), f('SUBTOTAL(109,A2:A4)', 7)]] }, (workbook) => {
+    const sheet = workbook.getWorksheet('Data');
+    if (!sheet) return;
+    sheet.getRow(3).hidden = true;
+    sheet.autoFilter = 'A1:A4';
+    workbook.calcProperties.fullCalcOnLoad = true;
+  });
+  const both = (workbook: Workbook) => { const document = new XlsxWorkbookDocument(workbook, NO_HEADER); return ['A', 'B'].map((column) => document.getValue('Data', 4, column)); };
+  expect(both(file)).toEqual([7, 5]);
+  const filtered = patch(writeXlsx(file), { 'xl/worksheets/sheet1.xml': (xml) => xml.replace(/<autoFilter ref="A1:A4"\/>/, '<autoFilter ref="A1:A4"><filterColumn colId="0"><filters><filter val="1"/><filter val="4"/></filters></filterColumn></autoFilter>') });
+  expect(both(readXlsx(filtered))).toEqual([5, 5]);
 });

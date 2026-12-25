@@ -38,6 +38,39 @@ describe('formatWithNumFmt', () => {
     [0, 'yyyy-mm-dd', '1900-01-00'],
     [60, 'd mmmm yyyy', '29 February 1900'],
     [1, 'dddd', 'Sunday'],
+    // Places without a digit keep their width where the format has a ?.
+    [42, '????', '  42'],
+    [1234567, '?,?????????', '    1,234,567'],
+    [1.1, '??.??', ' 1.1 '],
+    [1234567, ',#', ',1234567'],
+    [1234567, '#,.#,', '1.2'],
+    // Conditions, and which of their sections shows a sign.
+    [11, '[<10]#" Wow"', '11'],
+    [9, '[<10]#" Wow"', '9 Wow'],
+    [-9, '[>-10]#" Big"', '-9 Big'],
+    [-11, '[=-10]#" Wow"', '-11'],
+    [10, '[<      10]#" Wow"', '10'],
+    [5, '[>=100]"high";[>=10]"middle";"low"', 'low'],
+    // Literals and the sign of the exponent are where the format has them.
+    [123456.789, '#.#e+#', '1.2e+5'],
+    [123456.789, '|#.#|e-|#|', '|1.2|e|5|'],
+    [123456.789, '0000.0000E+0', '0012.3457E+4'],
+    [0.0000123456789, '???????.????E+?', '    123.4568E-7'],
+    [0, '#.#E+#', '0.E+0'],
+    [1.2345678e142, '#.#e+?????', '1.2e+  142'],
+    // Fractions.
+    [0.75, '#\\:#/#', '3/4'],
+    [23.75, '#\\:#=/=#', '23:3=/=4'],
+    [3.75, '#_#/#', '15 /4'],
+    [1, '#\\:#=/=?', '1      '],
+    [0, '# ?/?', '0    '],
+    // Time that goes past a day.
+    [3.14159, '[h]:m:s.000', '75:23:53.376'],
+    [3.14159, 's:m" @ hour "[hh]', '53:23 @ hour 75'],
+    [3.14159, '"It was "[h]" [yes, "h"] hours and "mm:ss', 'It was 75 [yes, 75] hours and 23:53'],
+    [-3.14159, '[h]:mm:ss', '-75:23:53'],
+    [true, ';;;"is "@', 'is TRUE'],
+    [false, '0', 'FALSE'],
     [45000, 'dddd', 'Wednesday'],
   ])('%p with %p → %p', (value, numFmt, expected) => {
     expect(fmt(value, numFmt)).toBe(expected);

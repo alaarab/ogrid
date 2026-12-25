@@ -8,18 +8,9 @@
  * whose arity matches the registry's minArgs/maxArgs.
  */
 
-import type { IFormulaFunction } from './types';
+import type { FormulaFunctionCategory, IFormulaFunction } from './types';
 
-export type FormulaFunctionCategory =
-  | 'Math'
-  | 'Logical'
-  | 'Lookup'
-  | 'Text'
-  | 'Date'
-  | 'Statistical'
-  | 'Information'
-  | 'Financial'
-  | 'Custom';
+export type { FormulaFunctionCategory } from './types';
 
 export interface IFormulaFunctionArg {
   name: string;
@@ -114,6 +105,8 @@ const BUILT_INS: Record<string, Entry> = {
   HARMEAN: [S, 'number1, [number2], ...', 'Returns the harmonic mean.'],
   HLOOKUP: [R, 'lookup_value, table_array, row_index_num, [range_lookup]', 'Looks up a value in the top row of a table and returns a value from a given row.'],
   HOUR: [D, 'serial_number', 'Returns the hour (0 to 23) of a time.'],
+  TRUE: [L, '', 'Returns TRUE.'],
+  FALSE: [L, '', 'Returns FALSE.'],
   IF: [L, 'logical_test, value_if_true, [value_if_false]', 'Returns one value if a condition is TRUE and another if it is FALSE.'],
   IFERROR: [L, 'value, value_if_error', 'Returns value_if_error if the value is an error, otherwise the value.'],
   IFNA: [L, 'value, value_if_na', 'Returns value_if_na if the value is #N/A, otherwise the value.'],
@@ -128,6 +121,7 @@ const BUILT_INS: Record<string, Entry> = {
   ISEVEN: [I, 'number', 'Returns TRUE if the number is even.'],
   ISFORMULA: [I, 'reference', 'Returns TRUE if the cell contains a formula.'],
   ISLOGICAL: [I, 'value', 'Returns TRUE if the value is a logical value.'],
+  NA: [I, '', 'Returns the #N/A error, for a value that is missing.'],
   ISNA: [I, 'value', 'Returns TRUE if the value is the #N/A error.'],
   ISNONTEXT: [I, 'value', 'Returns TRUE if the value is not text.'],
   ISNUMBER: [I, 'value', 'Returns TRUE if the value is a number.'],
@@ -327,7 +321,7 @@ function builtIns(): Map<string, IFormulaFunctionMetadata> {
 type CustomFunctions = Record<string, IFormulaFunction> | undefined;
 
 function customMetadata(name: string, fn: IFormulaFunction): IFormulaFunctionMetadata {
-  return buildMetadata(name, 'Custom', fn.signature ?? fallbackArgText(fn), fn.description ?? 'Custom function.');
+  return buildMetadata(name, fn.category ?? 'Custom', fn.signature ?? fallbackArgText(fn), fn.description ?? 'Custom function.');
 }
 
 /**

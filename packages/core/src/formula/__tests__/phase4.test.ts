@@ -57,7 +57,7 @@ describe('Named Ranges', () => {
     it('resolves named range to cell ref', () => {
       const namedRanges = new Map([['PRICE', 'A1']]);
       const tokens = tokenize('PRICE');
-      const ast = parse(tokens, namedRanges);
+      const ast = parse(tokens, { names: namedRanges });
       expect(ast.kind).toBe('cellRef');
       if (ast.kind === 'cellRef') {
         expect(ast.address.col).toBe(0);
@@ -68,7 +68,7 @@ describe('Named Ranges', () => {
     it('resolves named range to range ref', () => {
       const namedRanges = new Map([['DATA', 'A1:B5']]);
       const tokens = tokenize('DATA');
-      const ast = parse(tokens, namedRanges);
+      const ast = parse(tokens, { names: namedRanges });
       expect(ast.kind).toBe('range');
       if (ast.kind === 'range') {
         expect(ast.start.col).toBe(0);
@@ -90,14 +90,14 @@ describe('Named Ranges', () => {
     it('resolves named range case-insensitively', () => {
       const namedRanges = new Map([['REVENUE', 'A1:A10']]);
       const tokens = tokenize('revenue');
-      const ast = parse(tokens, namedRanges);
+      const ast = parse(tokens, { names: namedRanges });
       expect(ast.kind).toBe('range');
     });
 
     it('works inside a function call: SUM(Revenue)', () => {
       const namedRanges = new Map([['REVENUE', 'A1:A3']]);
       const tokens = tokenize('SUM(Revenue)');
-      const ast = parse(tokens, namedRanges);
+      const ast = parse(tokens, { names: namedRanges });
       expect(ast.kind).toBe('functionCall');
       if (ast.kind === 'functionCall') {
         expect(ast.name).toBe('SUM');

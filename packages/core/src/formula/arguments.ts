@@ -1,5 +1,5 @@
 import { toNumber, toText, logicalValue, serialValue } from './evaluator';
-import { isLeftOut, resolveReference, valueNode } from './references';
+import { areasOf, isLeftOut, resolveReference, valueNode } from './references';
 import { FormulaError, type ASTNode, type ICellRange, type IEvaluator, type IFormulaContext, type IFormulaFunction } from './types';
 
 /** Cells an argument refers to. `start` is the upper left one. */
@@ -7,10 +7,6 @@ export interface ICellArea extends ICellRange { rows: number; cols: number }
 
 /** An argument as rows of values. For a reference, `values` stops where the sheet's data does; `rows` and `cols` don't. */
 export interface ITable { values: unknown[][]; rows: number; cols: number; area?: ICellArea }
-
-export function areaNode({ start, end }: ICellRange): ASTNode {
-  return start.row === end.row && start.col === end.col ? { kind: 'cellRef', address: start, raw: '' } : { kind: 'range', start, end, raw: '' };
-}
 
 /** Reads the arguments of one call. An argument that is an error, or can't be what it has to be, throws a FormulaError. The evaluator returns that. */
 export class Args {
@@ -74,11 +70,13 @@ export class Args {
   /** Every value from argument `first` up to `end`. `isTyped` is false for what cells and arrays hold. */
   each(first: number, end: number, visit: (value: unknown, isTyped: boolean) => void): void {
     for (let i = first; i < Math.min(end, this.count); i++) {
-      const node = this.node(i);
-      const area = areaOf(node);
-      const value = area ? this.context.getRangeValues(area) : this.evaluator.evaluate(node, this.context);
-      if (Array.isArray(value)) for (const row of value as unknown[][]) for (const cell of row) visit(cell, false);
-      else visit(value, true);
+      for (const part of areasOf(this.node(i))) {
+        const node = resolveReference(part, this.context);
+        const area = areaOf(node);
+        const value = area ? this.context.getRangeValues(area) : this.evaluator.evaluate(node, this.context);
+        if (Array.isArray(value)) for (const row of value as unknown[][]) for (const cell of row) visit(cell, false);
+        else visit(value, true);
+      }
     }
   }
 
