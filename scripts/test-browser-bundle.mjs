@@ -54,7 +54,7 @@ try {
   }), true, 'unedited streamed export must preserve original ZIP bytes');
   await page.getByRole('button', { name: 'Enable editing' }).click();
   await page.waitForFunction(() => !!window.doc);
-  assert.equal(await page.evaluate(() => window.doc.sheet(window.doc.sheetNames[0]).rows.length), 299, 'the document must have all rows');
+  assert.equal(await page.evaluate(() => window.doc.sheet(window.doc.sheetNames[0]).rows.findLast((row) => row.A !== undefined && row.A !== null && row.A !== '').A), 300, 'the document must have all rows');
   const bytes = await page.evaluate(async () => {
     const name = window.doc.sheetNames[0];
     window.doc.setCellValues(name, [{ rowId: 0, columnId: 'A', value: 9 }]);
