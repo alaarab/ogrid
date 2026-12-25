@@ -279,8 +279,9 @@ export function useOGrid<T>(
   const chrome = resolveSpreadsheetChrome(props);
   const { showRowNumbers: showRowNumbersResolved, showColumnLetters: showColumnLettersResolved, showNameBox } = chrome;
   const showActiveCellChange = chrome.reportActiveCell;
+  const rowsAbove = Math.max(0, Math.trunc(props.firstRowNumber ?? 1) - 1);
   const { sheetItems, formulaRowMap } = useOGridSheetCoordinates(
-    chrome.spreadsheetMode, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging,
+    chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging, rowsAbove,
   );
   const nameBox = useOGridNameBox(props.namedRanges);
   const { hiddenRowSet } = hiddenRows;
@@ -292,7 +293,7 @@ export function useOGrid<T>(
     };
   }, [hiddenRowSet, props.formulas, sheetItems, getRowId]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
-    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden);
+    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, rowsAbove);
   const formulaRowById = useMemo(() => props.formulas && !isServerSide ? buildSheetRowIndex(sheetItems, getRowId) : null, [sheetItems, getRowId, props.formulas, isServerSide]);
   formulaSort.current = { value: (item, col) => {
     const row = formulaRowById?.get(getRowId(item)) ?? -1;
@@ -326,8 +327,8 @@ export function useOGrid<T>(
       return item !== undefined && column ? (column.valueGetter ? column.valueGetter(item) : (item as Record<string, unknown>)[column.columnId]) : undefined;
     },
     evaluateFormula: formulaEngine.enabled ? (formula: string, anchor: { col: number; row: number }, cell: { col: number; row: number }, proposed?: { value?: unknown; changes?: readonly { col: number; row: number; value: unknown }[] }) =>
-      formulaEngine.createDetachedEvaluator({ preserveArrays: true, sheet: props.validationSheet, changes: proposed?.changes, proposed: proposed && 'value' in proposed ? { ...cell, value: proposed.value } : undefined })?.(formula, anchor, cell) : undefined,
-  }), [validationOn, sheetItems, columns, props.namedRanges, props.sheets, props.validationSourceResolver, props.validationSheet, formulaEngine, dgFormulaProps.formulaVersion]);
+      formulaEngine.createDetachedEvaluator({ preserveArrays: true, sheet: dgFormulaProps.sheetName, changes: proposed?.changes, proposed: proposed && 'value' in proposed ? { ...cell, value: proposed.value } : undefined })?.(formula, anchor, cell) : undefined,
+  }), [validationOn, sheetItems, columns, props.namedRanges, props.sheets, props.validationSourceResolver, dgFormulaProps.sheetName, formulaEngine, dgFormulaProps.formulaVersion]);
 
   // --- Cell API and structure edits (through the table's edit path and undo history) ---
   const gridEditBridgeRef = useRef<IGridEditBridge<T> | null>(null);
@@ -336,7 +337,7 @@ export function useOGrid<T>(
     props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef,
     selection: { selectedRows: effectiveSelectedRows, commit: selection.commitSelection },
     columnOrder, effectiveColumnOrder, setInternalColumnOrder: columnLayout.setInternalColumnOrder, onColumnOrderChange,
-    formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef,
+    formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef, rowsAbove,
   });
   const { structureActions } = structure;
   const dgNoteProps = useOGridCellNotes(props);

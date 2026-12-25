@@ -222,6 +222,10 @@ export class FormulaEvaluator implements IEvaluator {
     this.functions.set(name.toUpperCase(), fn);
   }
 
+  hasFunction(name: string): boolean {
+    return this.functions.has(name.toUpperCase());
+  }
+
   evaluate(node: ASTNode, context: IFormulaContext): unknown {
     if (this.depth === 0) {
       this.steps = 0;

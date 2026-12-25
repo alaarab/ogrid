@@ -122,7 +122,7 @@ export function useOGridFormulas<T>(
   props: Pick<
     IOGridProps<T>,
     'formulas' | 'initialFormulas' | 'onFormulaRecalc' | 'formulaFunctions' | 'namedRanges' | 'formulaLimits' | 'sheets' | 'onUndo' | 'mergedCells' | 'getRowId' | 'formulaDataAccessor'
-    | 'formulaEngine' | 'onCellsMoved' | 'activeSheet' | 'validationSheet' | 'sheetDefs'
+    | 'formulaEngine' | 'onCellsMoved' | 'activeSheet' | 'sheetName' | 'sheetDefs'
   >,
   sheetItems: T[],
   columns: IColumnDef<T>[],
@@ -130,12 +130,13 @@ export function useOGridFormulas<T>(
   nameBox?: Pick<UseOGridNameBoxResult, 'navigate'>,
   /** Whether a sheet row is hidden (SUBTOTAL 101-111). */
   isRowHidden?: (row: number) => boolean,
+  rowsAbove = 0,
 ) {
   const { formulas, initialFormulas, onFormulaRecalc, formulaFunctions, namedRanges, formulaLimits, sheets } = props;
   const { mergedCells, getRowId, formulaEngine: host, onCellsMoved } = props;
   const isCellMerged = useMemo(() => {
     if (!formulas || !mergedCells?.length) return undefined;
-    const rows = new Map(sheetItems.map((item, row) => [getRowId(item), row]));
+    const rows = new Map(sheetItems.flatMap((item, row) => item === undefined ? [] : [[getRowId(item), row] as const]));
     const cols = new Map(columns.map((column, col) => [column.columnId, col]));
     const bounds = mergedCells.map(merge => ({
       row: rows.get(merge.rowId) ?? -1, col: cols.get(merge.columnId) ?? -1,
@@ -164,16 +165,18 @@ export function useOGridFormulas<T>(
     isCellMerged,
     formulaDataAccessor: props.formulaDataAccessor,
     activeSheet: props.activeSheet,
+    rowsAbove,
   });
   const hostEngine = host?.engine;
   const hostAccessor = host?.accessor;
+  const hostSheet = host?.sheet;
   const formulaEngine = useMemo(() => formulas && hostEngine && hostAccessor
-    ? readHostFormulaEngine({ engine: hostEngine, accessor: hostAccessor }, namedRangeNames(namedRanges))
-    : ownEngine, [formulas, hostEngine, hostAccessor, namedRanges, ownEngine]);
+    ? readHostFormulaEngine({ engine: hostEngine, accessor: hostAccessor, sheet: hostSheet }, namedRangeNames(namedRanges))
+    : ownEngine, [formulas, hostEngine, hostAccessor, hostSheet, namedRanges, ownEngine]);
   const sheetItemsRef = useLatestRef(sheetItems);
   const getSheetItem = useCallback((row: number) => sheetItemsRef.current[row], [sheetItemsRef]);
 
-  const sheetName = props.validationSheet?.name ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
+  const sheetName = props.sheetName ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
   const activeCell = useOGridActiveCell();
   const { formulaBarState, formulaCellWriterRef, formulaBarEl } = useOGridFormulaBar(
     formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName,

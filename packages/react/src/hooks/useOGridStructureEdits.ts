@@ -56,6 +56,8 @@ export interface UseOGridStructureEditsParams<T> {
   /** Engine follows formula text in the data (host-owned undo): leave its formulas alone. */
   formulasFollowData: boolean;
   validationRules: { rules: IDataValidationRule<T>[]; change: (rules: IDataValidationRule<T>[]) => void };
+  /** Rows of the sheet above the data, which formulas count. */
+  rowsAbove?: number;
   /** The grid's edit path and undo history (filled by the table). */
   bridgeRef: MutableRefObject<IGridEditBridge<T> | null>;
 }
@@ -84,7 +86,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
   const {
     props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef, selection,
     columnOrder, effectiveColumnOrder, setInternalColumnOrder, onColumnOrderChange,
-    formulaEngine, formulasFollowData, bridgeRef, validationRules,
+    formulaEngine, formulasFollowData, bridgeRef, validationRules, rowsAbove = 0,
   } = params;
   const { allowStructureEdits, createRow } = props;
   const dataControlled = props.data !== undefined;
@@ -129,10 +131,11 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       let rules = before.validations, formulas = before.formulas;
       const columns = flattenColumns(columnsRef.current).map(c => c.columnId);
       for (const shift of shifts) {
-        if (formulas) formulas = shiftFormulaCells(formulas, shift.axis, shift.at, shift.count, { names: engine.names });
+        const at = shift.axis === 'row' ? shift.at + rowsAbove : shift.at;
+        if (formulas) formulas = shiftFormulaCells(formulas, shift.axis, at, shift.count, { names: engine.names });
         // A host whose formulas follow data owns the workbook metadata and
         // structural undo too. It shifts validations in the same transaction.
-        if (!followData) rules = shiftValidationRules(rules, columns, shift.axis, shift.at, shift.count, engine.names);
+        if (!followData) rules = shiftValidationRules(rules, columns, shift.axis, at, shift.count, engine.names);
         if (shift.axis === 'col') {
           if (shift.count < 0) columns.splice(shift.at, -shift.count);
           else columns.splice(shift.at, 0, ...Array.from({ length: shift.count }, (_, i) => `__inserted_${i}`));
@@ -141,7 +144,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       if (formulas) engine.loadFormulas(formulas);
       if (rules !== before.validations) { validationRef.current = rules; validationChangeRef.current(rules); }
       return { before, after: { formulas, validations: rules } };
-    }, [latest, validationRef, validationChangeRef]
+    }, [latest, validationRef, validationChangeRef, rowsAbove]
   );
   const restoreMetadata = useCallback((snapshot: EditSnapshot<T>) => {
     if (snapshot.formulas) latest.current.formulaEngine.loadFormulas(snapshot.formulas);

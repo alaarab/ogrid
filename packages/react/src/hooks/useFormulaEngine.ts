@@ -69,6 +69,8 @@ export interface UseFormulaEngineParams<T> {
   isCellMerged?: (col: number, row: number) => boolean;
   /** The sheet the items are of. Each one has formulas of its own. */
   activeSheet?: string;
+  /** Rows of the sheet above the data, which are holes in `items`. The last one has the column names. */
+  rowsAbove?: number;
 }
 
 export interface UseFormulaEngineResult {
@@ -228,22 +230,24 @@ function changedCells<T>(before: T[], after: T[], columns: IColumnDef<T>[], form
 }
 
 /** Read a formula engine that the host runs. The host changes it, with the edits the grid reports. */
-export function readHostFormulaEngine({ engine, accessor }: Pick<IHostFormulaEngine, 'engine' | 'accessor'>, names?: ReadonlySet<string>): UseFormulaEngineResult {
+export function readHostFormulaEngine({ engine, accessor, sheet }: Pick<IHostFormulaEngine, 'engine' | 'accessor' | 'sheet'>, names?: ReadonlySet<string>): UseFormulaEngineResult {
   return {
     ...NOOP_RESULT,
-    getFormulaValue: (col, row) => engine.getValue(col, row),
-    getSpillRange: (col, row) => engine.getSpillRange(col, row),
-    hasFormula: (col, row) => engine.hasFormula(col, row),
-    getFormula: (col, row) => engine.getFormula(col, row),
-    getPrecedents: (col, row) => engine.getPrecedents(col, row),
-    getDependents: (col, row) => engine.getDependents(col, row),
-    getAuditTrail: (col, row) => engine.getAuditTrail(col, row),
-    getAllFormulas: () => engine.getAllFormulas(),
-    createDetachedEvaluator: (options) => engine.createDetachedEvaluator(accessor, options),
+    getFormulaValue: (col, row) => engine.getValue(col, row, sheet),
+    getSpillRange: (col, row) => engine.getSpillRange(col, row, sheet),
+    hasFormula: (col, row) => engine.hasFormula(col, row, sheet),
+    getFormula: (col, row) => engine.getFormula(col, row, sheet),
+    getPrecedents: (col, row) => engine.getPrecedents(col, row, sheet),
+    getDependents: (col, row) => engine.getDependents(col, row, sheet),
+    getAuditTrail: (col, row) => engine.getAuditTrail(col, row, sheet),
+    getAllFormulas: () => engine.getAllFormulas().filter((formula) => isSameSheet(formula.sheet, sheet)),
+    createDetachedEvaluator: (options) => engine.createDetachedEvaluator(accessor, { ...options, home: sheet }),
     names,
     enabled: true,
   };
 }
+
+const isSameSheet = (a: string | undefined, b: string | undefined) => a?.toUpperCase() === b?.toUpperCase();
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -284,6 +288,7 @@ export function useFormulaEngine<T>(
     isCellMerged,
     formulaDataAccessor,
     activeSheet = '',
+    rowsAbove = 0,
   } = params;
 
   // Refs for stable access in callbacks
@@ -321,8 +326,8 @@ export function useFormulaEngine<T>(
       const full = formulaDataAccessorRef.current;
       return {
         ...accessor,
-        getCellValue: (col, row) => row < itemsRef.current.length && col < flatColumnsRef.current.length
-          ? accessor.getCellValue(col, row) : full?.getCellValue(col, row),
+        getCellValue: (col, row) => row >= rowsAbove && row < itemsRef.current.length && col < flatColumnsRef.current.length
+          ? accessor.getCellValue(col, row) : full ? full.getCellValue(col, row) : row === rowsAbove - 1 ? flatColumnsRef.current[col]?.name : undefined,
         getRowCount: () => Math.max(accessor.getRowCount(), full?.getRowCount() ?? 0),
         getColumnCount: () => Math.max(accessor.getColumnCount(), full?.getColumnCount() ?? 0),
         isCellOccupied: full?.isCellOccupied,
@@ -331,7 +336,7 @@ export function useFormulaEngine<T>(
         isCellMerged: (col, row) => !!(isCellMergedRef.current?.(col, row) || full?.isCellMerged?.(col, row)),
       };
     },
-    [itemsRef, flatColumnsRef, isRowHiddenRef, isCellMergedRef, formulaDataAccessorRef],
+    [itemsRef, flatColumnsRef, isRowHiddenRef, isCellMergedRef, formulaDataAccessorRef, rowsAbove],
   );
 
   const reportedSpillsRef = useRef<ISpillRange[]>([]);

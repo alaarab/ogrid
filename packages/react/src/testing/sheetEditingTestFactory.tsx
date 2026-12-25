@@ -265,6 +265,27 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(text(container, 'r2', 'c')).toBe('');
     });
 
+    it('counts rows from the one above the data when that has the column names', async () => {
+      const { container, host } = renderBook({
+        formulas: true, firstRowNumber: 2, allowStructureEdits: true,
+        initialFormulas: [{ col: 2, row: 1, formula: '=SUM(A2:A4)' }, { col: 2, row: 2, formula: '=A1&ROW()' }],
+        dataValidations: [{ type: 'custom', formula: '=A2>6', columnIds: ['a'], rows: { start: 1, end: 3 }, errorAlert: { style: 'stop', show: true } }],
+        conditionalFormats: [{ type: 'formula', formula: '=A2=7', columnIds: ['a'], rows: { start: 1 }, style: { bold: true } }],
+      });
+      await waitFor(() => expect(text(container, 'r1', 'c')).toBe('21'));
+      expect(text(container, 'r2', 'c')).toBe('A3');
+      expect(Array.from(container.querySelectorAll('tbody tr[data-row-id]')).map((row) => row.querySelector('td')?.textContent)).toEqual(['2', '3', '4']);
+      const isBold = (rowId: string) => container.querySelector(`tr[data-row-id="${rowId}"] td[data-column-id="a"]`)?.innerHTML.includes('font-weight') ?? false;
+      expect(['r1', 'r2', 'r3'].map(isBold)).toEqual([false, true, false]);
+      act(() => host.api().setCellValue('r2', 'a', 1));
+      expect(text(container, 'r2', 'a')).toBe('7');
+      act(() => host.api().setCellValue('r2', 'a', 70));
+      await waitFor(() => expect(text(container, 'r1', 'c')).toBe('84'));
+      act(() => host.api().insertRows(1, [{ id: 'new', a: 6 }]));
+      await waitFor(() => expect(text(container, 'r1', 'c')).toBe('90'));
+      expect(text(container, 'r2', 'c')).toBe('A4');
+    });
+
     it('shows the results of an engine that the host runs', async () => {
       const engine = new FormulaEngine({});
       const accessor = {

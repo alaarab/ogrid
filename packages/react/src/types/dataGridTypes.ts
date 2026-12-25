@@ -164,6 +164,8 @@ export interface IGridFreezeActions {
 /** A formula engine that the host runs, see `formulaEngine`. */
 export interface IHostFormulaEngine {
   engine: FormulaEngine;
+  /** The sheet that the grid shows, in an engine that holds the formulas of several. */
+  sheet?: string;
   /** The data of the sheet, for conditional formats and validation with formulas. */
   accessor: IGridDataAccessor;
   /** Change it when results changed, so that the grid shows them. */
@@ -217,8 +219,6 @@ export interface IDataValidationProps<T> {
   onValidationFail?: OnValidationFail<T>;
   /** Optional external source resolver, primarily for workbook integration. */
   validationSourceResolver?: IDataValidationContext<T>['resolveSource'];
-  /** Workbook coordinates for references qualified with the current sheet name. */
-  validationSheet?: { name: string; rowOffset: number };
 }
 
 interface IOGridBaseProps<T> extends IDataValidationProps<T> {
@@ -272,6 +272,14 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
 
   /** Enable Excel-style cell references: column letter headers (A, B, C...), row number gutter, and a name box showing the active cell (e.g. "A1"). Implies showRowNumbers. */
   cellReferences?: boolean;
+  /**
+   * Number of the first row of `data`, in row numbers, references and formulas.
+   * Pass 2 when row 1 of the sheet holds the column names: formulas then find
+   * the names there, or what `formulaDataAccessor` has. Coordinates of cells and
+   * ranges (`initialFormulas`, conditional formats, validation rules) count from
+   * the first row of the sheet as well. Default: 1.
+   */
+  firstRowNumber?: number;
 
   statusBar?: boolean | IStatusBarProps;
 
@@ -610,6 +618,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   sheetDefs?: ISheetDef[];
   /** Currently active sheet id. */
   activeSheet?: string;
+  /** What formulas call the sheet that the grid shows. Default: the name of the active sheet in `sheetDefs`. */
+  sheetName?: string;
   /** Called when the user switches sheets. */
   onSheetChange?: (sheetId: string) => void;
   /** Called when the user clicks the add-sheet button. */

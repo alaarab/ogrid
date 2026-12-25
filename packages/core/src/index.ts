@@ -431,6 +431,7 @@ export type {
   BinaryOp,
   IFormulaContext,
   IDetachedEvaluationOptions,
+  IFormulaCellChange,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,

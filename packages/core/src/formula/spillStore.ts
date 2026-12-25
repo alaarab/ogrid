@@ -19,8 +19,7 @@ export class SpillStore {
   readonly arrays = new Map<CellKey, unknown[][]>();
   readonly owners = new Map<CellKey, CellKey>();
 
-  getRange(col: number, row: number): ISpillRange | undefined {
-    const key = toCellKey(col, row);
+  getRange(key: CellKey): ISpillRange | undefined {
     return this.ranges.get(this.owners.get(key) ?? key);
   }
 
@@ -37,7 +36,7 @@ export class SpillStore {
     if (!range) return [];
     const children: CellKey[] = [];
     for (let row = range.anchorRow; row <= range.endRow; row++) for (let col = range.anchorCol; col <= range.endCol; col++) {
-      const cell = toCellKey(col, row);
+      const cell = toCellKey(col, row, range.sheet);
       if (cell !== key) children.push(cell);
     }
     return children;
@@ -55,17 +54,16 @@ export class SpillStore {
     const result = new Set<CellKey>();
     for (const key of keys) {
       const { col, row, sheet } = fromCellKey(key);
-      if (sheet) continue;
       for (const [anchor, range] of this.attempts) {
         if (outputsChanged && this.owners.get(key) === anchor) continue;
-        if (key !== anchor && col >= range.anchorCol && col <= range.endCol && row >= range.anchorRow && row <= range.endRow) result.add(anchor);
+        if (key !== anchor && range.sheet === sheet && col >= range.anchorCol && col <= range.endCol && row >= range.anchorRow && row <= range.endRow) result.add(anchor);
       }
     }
     return result;
   }
 
   put(key: CellKey, result: unknown, accessor: IGridDataAccessor, hasFormula: (key: CellKey) => boolean): unknown {
-    const { col, row } = fromCellKey(key);
+    const { col, row, sheet } = fromCellKey(key);
     const block = accessor.getFixedArray?.(col, row);
     const fitted = block ? fitToBlock(result, block) : result;
     if (!Array.isArray(fitted)) return fitted;
@@ -73,11 +71,11 @@ export class SpillStore {
     const width = array[0]?.length ?? 0;
     if (!array.length || !width) return new FormulaError('#CALC!', 'Empty array');
     if (array.some(r => !Array.isArray(r) || r.length !== width)) return new FormulaError('#VALUE!', 'Array must be rectangular');
-    const range = { anchorCol: col, anchorRow: row, endCol: col + width - 1, endRow: row + array.length - 1 };
+    const range: ISpillRange = { anchorCol: col, anchorRow: row, endCol: col + width - 1, endRow: row + array.length - 1, ...(sheet ? { sheet } : {}) };
     this.attempts.set(key, range);
     if (range.endCol >= 16384 || range.endRow >= 1048576) return new FormulaError('#SPILL!', 'Spill exceeds worksheet bounds');
     for (let r = row; r <= range.endRow; r++) for (let c = col; c <= range.endCol; c++) {
-      const child = toCellKey(c, r);
+      const child = toCellKey(c, r, sheet);
       if (accessor.isCellMerged?.(c, r)) return new FormulaError('#SPILL!', 'Spill intersects merged cells');
       if (child === key) continue;
       const raw = c < accessor.getColumnCount() && r < accessor.getRowCount() ? accessor.getCellValue(c, r) : undefined;
@@ -86,7 +84,7 @@ export class SpillStore {
     this.ranges.set(key, range);
     this.arrays.set(key, array);
     for (let r = row; r <= range.endRow; r++) for (let c = col; c <= range.endCol; c++) {
-      const child = toCellKey(c, r);
+      const child = toCellKey(c, r, sheet);
       if (child !== key) this.owners.set(child, key);
     }
     return array[0]?.[0] ?? 0;

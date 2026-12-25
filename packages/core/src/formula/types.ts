@@ -122,6 +122,8 @@ export interface ISpillRange {
   anchorRow: number;
   endCol: number;
   endRow: number;
+  /** Left out for the grid's own cells. */
+  sheet?: string;
 }
 
 export interface NumberLiteral {
@@ -190,10 +192,12 @@ export interface NameNode {
 
 /** Candidate values used without changing the live formula engine. */
 export interface IDetachedEvaluationOptions {
-  /** Worksheet identity for qualified references; rowOffset accounts for promoted headers. */
-  sheet?: { name: string; rowOffset: number };
-  proposed?: { col: number; row: number; value: unknown; alias?: { sheet: string; col: number; row: number } };
-  changes?: readonly { col: number; row: number; value: unknown; alias?: { sheet: string; col: number; row: number } }[];
+  /** The sheet that formulas, anchors and changes are on, in an engine that holds the formulas of several. */
+  home?: string;
+  /** What the grid's own cells go by in references, in an engine that holds their formulas only. */
+  sheet?: string;
+  proposed?: { col: number; row: number; value: unknown };
+  changes?: readonly { col: number; row: number; value: unknown }[];
   preserveArrays?: boolean;
 }
 
@@ -209,7 +213,7 @@ export interface IFormulaContext {
   /** Resolve a spill anchor to a sheet-qualified range, preserving reference geometry. */
   getSpillRange?(address: ICellAddress): ICellRange | FormulaError;
   /** Parse reference text (`A1`, `Sheet2!A1:B9`, a named range), or undefined when it isn't a reference. */
-  parseReference?(text: string): ASTNode | undefined;
+  parseReference?(text: string, currentCell?: ICellAddress): ASTNode | undefined;
   /** The reference a function answers with, or the node itself. Supplied by the evaluator. */
   resolve?(node: ASTNode, context: IFormulaContext): ASTNode;
   /** Address of the formula being evaluated, when supplied by the engine. */
@@ -254,6 +258,8 @@ export interface IRecalcResult {
     cellKey: CellKey;
     col: number;
     row: number;
+    /** Left out for the grid's own cells. */
+    sheet?: string;
     oldValue: unknown;
     newValue: unknown;
   }>;
@@ -270,7 +276,22 @@ export interface IRecalcPlan {
   cyclic: ReadonlySet<CellKey>;
 }
 
-/** Configuration for the FormulaEngine. */
+/** A cell that changed, see `FormulaEngine.update`. */
+export interface IFormulaCellChange {
+  col: number;
+  row: number;
+  /** Left out for the grid's own cells. */
+  sheet?: string;
+  /** The new formula, or null when the cell has none any more. Left out when only its value changed. */
+  formula?: string | null;
+  /**
+   * What the formula comes to, as rows for an array, when that is known. Then it
+   * isn't calculated until something it reads changes, and one that the engine
+   * can't calculate, such as one with a function it doesn't know, keeps it.
+   */
+  result?: unknown;
+}
+
 /**
  * Per-formula resource limits. A formula that exceeds one evaluates to #VALUE!.
  * The defaults suit large grids; lower them for untrusted imported workbooks.
@@ -282,6 +303,7 @@ export interface IFormulaLimits {
   maxWork?: number;
 }
 
+/** Configuration for the FormulaEngine. */
 export interface IFormulaEngineConfig {
   /**
    * @deprecated No longer used. Circular references are now detected exactly by
@@ -294,6 +316,8 @@ export interface IFormulaEngineConfig {
   namedRanges?: Record<string, string>;
   /** Per-formula resource limits (range size, work budget). */
   limits?: IFormulaLimits;
+  /** Whether a formula that comes to a blank cell, such as `=A1`, is 0 as in Excel. Otherwise it is blank, as in Google Sheets. */
+  blankAsZero?: boolean;
 }
 
 /** Grid data accessor  -  bridge between FormulaEngine and the grid's data model. */

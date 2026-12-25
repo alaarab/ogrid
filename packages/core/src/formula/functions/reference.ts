@@ -12,7 +12,7 @@ export function registerReferenceFunctions(registry: Map<string, IFormulaFunctio
   // INDIRECT(text, [a1=true])
   registry.set('INDIRECT', defineReference(1, 2, (args) => {
     const text = args.text(0).trim();
-    const node = args.flag(1, true) ? args.context.parseReference?.(text) ?? parsePlain(text) : parseR1C1(text, args.context.currentCell);
+    const node = args.flag(1, true) ? args.context.parseReference?.(text, args.context.currentCell) ?? parsePlain(text) : parseR1C1(text, args.context.currentCell);
     if (!node) throw new FormulaError('#REF!', `INDIRECT: invalid reference "${text}"`);
     return resolveReference(node, args.context);
   }));
@@ -82,7 +82,7 @@ function parseR1C1(text: string, from: ICellAddress | undefined): ASTNode | unde
     if (!match) return undefined;
     const at = (index: string | undefined, own = 0) => index?.startsWith('[') ? own + Number(index.slice(1, -1)) : index === undefined ? own : Number(index) - 1;
     const row = at(match[1], from?.row), col = at(match[2], from?.col);
-    return row >= 0 && col >= 0 && row < SHEET_ROWS && col < SHEET_COLS ? { row, col, absRow: true, absCol: true } : undefined;
+    return row >= 0 && col >= 0 && row < SHEET_ROWS && col < SHEET_COLS ? { row, col, absRow: true, absCol: true, ...(from?.sheet ? { sheet: from.sheet } : {}) } : undefined;
   });
   const [start, end = start] = ends;
   return start && end && ends.length < 3 && !ends.includes(undefined) ? areaNode({ start, end }) : undefined;

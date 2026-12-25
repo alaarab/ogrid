@@ -31,7 +31,7 @@ import { tokenize } from './tokenizer';
  * @param sheetId - What to call a sheet in the tree. Names that differ only in case are the same sheet.
  * @param namedRanges - Optional map of named ranges (name  to  ref string like "A1:B10").
  */
-export function parse(tokens: Token[], namedRanges?: Map<string, string>, sheetId: (name: string) => string = (name) => name): ASTNode {
+export function parse(tokens: Token[], namedRanges?: ReadonlyMap<string, string>, sheetId: (name: string) => string = (name) => name): ASTNode {
   let pos = 0;
   let depth = 0;
   /** Names bound by enclosing LET calls; they shadow named ranges. */

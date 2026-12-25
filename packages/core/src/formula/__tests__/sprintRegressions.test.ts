@@ -312,7 +312,7 @@ describe('T4 resource bounds', () => {
   it('F08: small range reads never scan unrelated formula row sets', () => {
     const { engine, accessor } = grid([[1], [2]]);
     engine.setFormula(0, 1000, '=9', accessor);
-    const index = (engine as unknown as { formulaRowsByCol: Map<number, Set<number>> }).formulaRowsByCol;
+    const index = (engine as unknown as { formulaCells: Map<string, { byCol: Map<number, Set<number>> }> }).formulaCells.get('')!.byCol;
     const rows = index.get(0)!;
     rows[Symbol.iterator] = () => { throw new Error('scanned unrelated formula rows'); };
     engine.setFormula(10, 0, '=SUM(A1:A2)', accessor);
