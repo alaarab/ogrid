@@ -163,7 +163,7 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(ref.current!.getSelectedRows()).toEqual([]);
     act(() => ref.current!.setSelectedRows(['r1', 'r3']));
-    expect(selection.mock.calls.at(-1)?.[0].selectedItems).toEqual([sheetTwo[0]]);
+    expect(selection.mock.calls[selection.mock.calls.length - 1]?.[0].selectedItems).toEqual([sheetTwo[0]]);
   });
 
   it('discards a pending warning and its paste when switching sheets', async () => {
