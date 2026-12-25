@@ -8,7 +8,7 @@ import { readSheetNotes } from './cellNotes';
 import type { XlsxCellStyle } from './cellStyles';
 import { isBlank, isFormulaText } from './cellValues';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
-import { cellKey, isDefaultStyle, type SheetGridData, type SheetRow } from './sheetMapper';
+import { cellKey, isDefaultStyle, usedExtent, type SheetGridData, type SheetRow, type SheetSize } from './sheetMapper';
 import type { Worksheet } from './workbook';
 import type { Range } from './workbook/address';
 import { isFormula } from './workbook/formulaSyntax';
@@ -130,6 +130,14 @@ export class SheetState implements XlsxSheetState {
 
   // ---- Cells --------------------------------------------------------------------
 
+  /** How far there are values, by rows and columns of the sheet. Never less than before. */
+  get filled(): SheetSize { return this.used ??= usedExtent(this.worksheet); }
+  private used: SheetSize | undefined;
+  markFilled(row: number, col: number): void {
+    const { rowCount, columnCount } = this.filled;
+    this.used = { rowCount: Math.max(rowCount, row + 1 + this.offset), columnCount: Math.max(columnCount, col + 1) };
+  }
+
   rowIndexOf(rowId: RowId): number {
     const index = Number(rowId);
     return this.rows[index] ? index : -1;
@@ -207,8 +215,23 @@ export class SheetState implements XlsxSheetState {
     const { source } = this;
     Object.assign(this, whole, { source: { ...source, dataValidations: opened.dataValidations, formatting: { ...source.formatting, merges: opened.merges } } });
     if (rows.size) this.rows = this.rows.slice();
-    for (const [index, row] of rows) this.rows[index] = row;
+    for (const [index, row] of rows) {
+      this.rows[index] = { ...this.rows[index], ...row };
+      this.columns.forEach(({ columnId }, col) => { if (!isBlank(row[columnId])) this.markFilled(index, col); });
+    }
     for (const [key, style] of styles) setOrDelete(this.styles, key, style);
+  }
+  /** Go on from the same sheet with fewer blank rows and columns. Lists that nobody edited have more in them now. */
+  extend(from: SheetState): void {
+    const { opened, whole, ...edits } = from.edits();
+    const { merges, dataValidations, notes, initialNotes } = this;
+    this.redo({ ...edits, opened: { merges, dataValidations }, whole: {
+      ...whole,
+      ...(whole.merges === opened.merges ? { merges } : {}),
+      ...(whole.dataValidations === opened.dataValidations ? { dataValidations } : {}),
+      ...(whole.notes === whole.initialNotes ? { notes, initialNotes } : {}),
+    } });
+    this.layout = from.layout;
   }
   styleAt(rowId: RowId, columnId: string): XlsxCellStyle | undefined {
     return this.styles.get(cellKey(rowId, columnId)) ?? this.inheritedStyle(rowId, columnId);

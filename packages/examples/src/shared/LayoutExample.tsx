@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ElementType } from 'react';
-import type { IColumnDef, ICellValueChangedEvent } from '@alaarab/ogrid-react';
+import type { IColumnDef, IColumnGroupDef, ICellValueChangedEvent } from '@alaarab/ogrid-react';
 import { DatePickerEditor, DateTimePickerEditor, SliderEditor } from '@alaarab/ogrid-react-inputs';
 
 const params = new URLSearchParams(window.location.search);
@@ -24,9 +24,12 @@ const columns: IColumnDef<Row>[] = [
   column('total', 'Total', { type: 'numeric', pinned: 'right' }),
 ];
 
+const grouped: (IColumnDef<Row> | IColumnGroupDef<Row>)[] = [...columns.slice(0, 6), { headerName: 'Values', children: columns.slice(6, 14) }, ...columns.slice(14)];
+
 /**
  * The grid of e2e/layout.spec.ts, for what only a browser can check. The page
- * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>.
+ * address chooses: ?layout, &dialog (inside a modal <dialog>), &rtl, &virtual=<row height>,
+ * &groups (column letters and a row of column groups above the names).
  */
 export function LayoutExample({ Grid }: { Grid: ElementType }) {
   const rowHeight = Number(params.get('virtual'));
@@ -37,7 +40,7 @@ export function LayoutExample({ Grid }: { Grid: ElementType }) {
     if (!dialogRef.current?.open) dialogRef.current?.showModal();
   }, []);
   const grid = (
-    <Grid columns={columns} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser cellNotesEditable
+    <Grid columns={params.has('groups') ? grouped : columns} cellReferences={params.has('groups')} data={data} getRowId={(row: Row) => row.id} editable rowSelection="multiple" showRowNumbers columnChooser cellNotesEditable
       virtualScroll={rowHeight ? { enabled: true, paginate: false, rowHeight } : undefined}
       onCellValueChanged={(e: ICellValueChangedEvent<Row>) => setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)))} />
   );

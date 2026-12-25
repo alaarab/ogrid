@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { captureCutSource, copyCells, resolveCutClear, resolveCutMoves, tilePastedRows, formatTsvAsHtmlTable } from '@alaarab/ogrid-core';
-import type { IMovedCell } from '@alaarab/ogrid-core';
+import type { ICutSource, IMovedCell } from '@alaarab/ogrid-core';
 import { formatSelectionAsTsv, parseTsvClipboard, applyPastedValues } from '../utils';
 import { normalizeSelectionRange } from '../types';
-import type { ISelectionRange, IActiveCell, ICellValueChangedEvent, IColumnDef, RowId } from '../types';
+import type { ISelectionRange, IActiveCell, ICellValueChangedEvent, IColumnDef, IPasteOverflowEvent, RowId } from '../types';
 import { useLatestRef } from './useLatestRef';
 import { copyOf, getPastedText, lastCopiedText, rememberCopy, useClipboardMarks } from './useClipboardMarks';
 
@@ -30,6 +30,8 @@ export interface UseClipboardParams<T> {
   onCellsCopied?: (cells: ICopiedPlace[], sheet?: string) => void;
   /** See `IOGridDataGridProps.copyOwner`. */
   copyOwner?: object | undefined;
+  /** Asked for more rows and columns before cells are pasted past the end. */
+  onPasteOverflow?: ((event: IPasteOverflowEvent) => void | Promise<void>) | undefined;
   /** The name of the sheet that the items are of. */
   sheetName?: string | undefined;
   /** Prospective source erasure for validation; actual clearing follows accepted writes. */
@@ -173,6 +175,9 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
   } = params;
   const thisGrid = useRef({}).current;
   const originRef = useLatestRef({ owner: params.copyOwner ?? thisGrid, sheetName: params.sheetName, onCellsCopied: params.onCellsCopied });
+  const onPasteOverflowRef = useLatestRef(params.onPasteOverflow);
+  /** A paste that waits for the rows and columns it needs to be there. */
+  const [waiting, setWaiting] = useState<{ text: string; valuesOnly: boolean; cut: ICutSource | null } | null>(null);
 
   // Volatile values accessed via refs  -  keeps callbacks stable
   const itemsRef = useLatestRef(params.items);
@@ -298,7 +303,7 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
    * relative references to the paste position; with `valuesOnly` they paste
    * as their computed values and nothing becomes a formula.
    */
-  const pasteText = useCallback((text: string, valuesOnly = false) => {
+  const pasteText = useCallback((text: string, valuesOnly = false, resumed?: { cut: ICutSource | null }) => {
     const onCellValueChanged = onCellValueChangedRef.current;
     if (onCellValueChanged == null) return;
     if (!text) return;
@@ -312,9 +317,20 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     // Copied in a grid on this page: its cells, and not just the text of them.
     const copy = copyOf(text);
     // Taken up front: a cut moves its block once, never repeated over the selection.
-    const cut = takePendingCut();
+    const cut = resumed ? resumed.cut : takePendingCut();
     const block = parseTsvClipboard(valuesOnly && copy ? copy.valuesText : text);
     const parsedRows = norm && !cut ? tilePastedRows(block, norm) : block;
+    const missing = {
+      rows: Math.max(0, anchorRow + parsedRows.length - items.length),
+      columns: Math.max(0, anchorCol + parsedRows.reduce((most, cells) => Math.max(most, cells.length), 0) - visibleCols.length),
+    };
+    if (!resumed && onPasteOverflowRef.current && (missing.rows || missing.columns)) {
+      const resume = () => { if (isMountedRef.current) setWaiting({ text, valuesOnly, cut }); };
+      const isAdding = onPasteOverflowRef.current(missing);
+      if (isAdding) isAdding.then(resume, resume);
+      else resume();
+      return;
+    }
     // Cells that received a pasted formula (they produce no value event).
     const pastedFormulaKeys: string[] = [];
     const plannedFormulaKeys: { row: number; columnId: string }[] = [];
@@ -371,7 +387,13 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     } finally {
       endBatch?.();
     }
-  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef]);
+  }, [getEffectiveRange, activeCellRef, itemsRef, visibleColsRef, onCellValueChangedRef, beginBatch, endBatch, formulasRef, flatColumnsRef, setFormulaRef, formulaRowRef, formulaNamesRef, colOffset, rowKeyOf, takePendingCut, isCoveredCellRef, afterBatch, onCutClear, onCellsMoved, previewCutClears, originRef, onPasteOverflowRef]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    setWaiting(null);
+    pasteText(waiting.text, waiting.valuesOnly, waiting);
+  }, [waiting, pasteText]);
 
   /** Read the clipboard for a programmatic paste (context menu), or null when the read failed. */
   const readClipboardText = useCallback(async (): Promise<string | null> => {

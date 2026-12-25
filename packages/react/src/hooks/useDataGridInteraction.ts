@@ -102,6 +102,8 @@ export interface UseDataGridInteractionParams<T> {
   onCellsMoved?: IOGridDataGridProps<T>['onCellsMoved'];
   onCellsCopied?: IOGridDataGridProps<T>['onCellsCopied'];
   copyOwner?: IOGridDataGridProps<T>['copyOwner'];
+  isSpreadsheet?: boolean | undefined;
+  onPasteOverflow?: IOGridDataGridProps<T>['onPasteOverflow'];
   /** Called when a cell is clicked during formula editing to insert a cell reference. */
   onFormulaInsertReference?: (reference: string) => boolean;
   /** Formula engine column of a column id (flat index), or -1. Defaults to the flat column lookup. */
@@ -487,6 +489,7 @@ export function useDataGridInteraction<T>(
     onCellsMoved,
     onCellsCopied: params.onCellsCopied && onCellsCopied,
     copyOwner: params.copyOwner,
+    onPasteOverflow: params.onPasteOverflow,
     sheetName: params.sheetName,
     previewCutClears: read => validationBatchRef.current?.previewClears(read),
     visibleCols,
@@ -681,7 +684,7 @@ export function useDataGridInteraction<T>(
   });
 
   const { handleGridKeyDown, handleGridPaste, handleGridCopy, handleGridCut } = useKeyboardNavigation({
-    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout },
+    data: { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, isSpreadsheet: params.isSpreadsheet },
     state: { activeCell, selectionRange, editingCell, selectedRowIds },
     handlers: { setActiveCell, setSelectionRange, setEditingCell, handleRowCheckboxChange, handleCopyEvent, handleCutEvent, handlePasteEvent, armPasteValues, setContextMenu: setContextMenuPosition, onUndo: undo, onRedo: redo, clearClipboardRanges, beginBatch, endBatch, setPendingEditorValue: params.setPendingEditorValue },
     features: { editable, onCellValueChanged, rowSelection: rowSelection ?? 'none', wrapperRef, scrollToIndexRef, onKeyDown, onRowReorderKeyDown: params.onRowReorderKeyDown, fillDown, fillRight },

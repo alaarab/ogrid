@@ -25,6 +25,8 @@ import { TEXT_ENTRY_SELECTOR } from './useClipboardMarks';
 
 export interface UseKeyboardNavigationParams<T> {
   data: {
+    /** Whether blank rows and columns at the end are no more than room to type in. */
+    isSpreadsheet?: boolean | undefined;
     items: T[];
     visibleCols: IColumnDef<T>[];
     colOffset: number;
@@ -187,7 +189,7 @@ export function useKeyboardNavigation<T>(
   const handleGridKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       const { data, state, handlers, features } = paramsRef.current;
-      const { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout } = data;
+      const { items, visibleCols, colOffset, hasCheckboxCol, visibleColumnCount, getRowId, mergeLayout, isSpreadsheet } = data;
       const { activeCell, selectionRange, editingCell, selectedRowIds } = state;
       const { setActiveCell, setSelectionRange, setEditingCell, handleRowCheckboxChange, setContextMenu, onUndo, onRedo, clearClipboardRanges, beginBatch, endBatch, setPendingEditorValue } = handlers;
       const { editable, onCellValueChanged, rowSelection, wrapperRef, scrollToIndexRef, onKeyDown, fillDown, fillRight } = features;
@@ -347,6 +349,18 @@ export function useKeyboardNavigation<T>(
         return v == null || v === '';
       };
 
+      /** Where Ctrl+End goes: in a spreadsheet the corner of what is filled in. */
+      const lastUsedCell = (): { row: number; col: number } => {
+        const lastCol = visibleColumnCount - 1;
+        if (!isSpreadsheet) return { row: maxRowIndex, col: lastCol };
+        const isEmptyRow = (r: number) => visibleCols.every((_, c) => isEmptyAt(r, c));
+        let row = maxRowIndex;
+        while (row > 0 && isEmptyRow(row)) row--;
+        let col = lastCol;
+        while (col > 0 && items.every((_, r) => isEmptyAt(r, col))) col--;
+        return row === 0 && isEmptyRow(0) ? { row: maxRowIndex, col: lastCol } : { row, col };
+      };
+
       const activeItem = items[rowIndex];
       const activeCol = dataColIndex >= 0 ? visibleCols[dataColIndex] : undefined;
       const canEditActive =
@@ -499,8 +513,9 @@ export function useKeyboardNavigation<T>(
             // Shift+Home/End extend from the active cell (the anchor) to the row's
             // first/last column; with Ctrl, to the grid's first/last cell.
             const extent = getOppositeCorner(selectionRange, rowIndex, dataColIndex);
-            const endRow = ctrlHome ? (toEnd ? maxRowIndex : 0) : extent.row;
-            const endCol = toEnd ? visibleColumnCount - 1 : 0;
+            const last = ctrlHome && toEnd ? lastUsedCell() : { row: extent.row, col: visibleColumnCount - 1 };
+            const endRow = ctrlHome && !toEnd ? 0 : last.row;
+            const endCol = toEnd ? last.col : 0;
             setSelectionRange(normalizeSelectionRange({ startRow: rowIndex, startCol: dataColIndex, endRow, endCol }));
             if (wrapperRef.current) scrollCellIntoView(wrapperRef.current, endRow, endCol + colOffset, scrollToIndexRef?.current);
             break;
@@ -516,14 +531,8 @@ export function useKeyboardNavigation<T>(
             setActiveCell({ rowIndex: newRowHome, columnIndex: colOffset });
             break;
           }
-          const newRowEnd = ctrlHome ? maxRowIndex : rowIndex;
-          setSelectionRange({
-            startRow: newRowEnd,
-            startCol: visibleColumnCount - 1,
-            endRow: newRowEnd,
-            endCol: visibleColumnCount - 1,
-          });
-          setActiveCell({ rowIndex: newRowEnd, columnIndex: maxColIndex });
+          const last = ctrlHome ? lastUsedCell() : { row: rowIndex, col: visibleColumnCount - 1 };
+          moveToDataCell(last.row, last.col);
           break;
         }
         case 'PageDown':
@@ -660,7 +669,11 @@ export function useKeyboardNavigation<T>(
           if (e.ctrlKey || e.metaKey) {
             if (editingCell != null) break; // let the input handle select-all
             e.preventDefault();
-            const all = getSelectAllRange(items.length, visibleColumnCount);
+            const everything = getSelectAllRange(items.length, visibleColumnCount);
+            const { row: endRow, col: endCol } = lastUsedCell();
+            const used = { startRow: 0, startCol: 0, endRow, endCol };
+            // What is filled in, and all the blank cells too the second time.
+            const all = everything && !(selectionRange && rangesEqual(selectionRange, used)) ? used : everything;
             if (all) {
               setSelectionRange(all);
               setActiveCell({ rowIndex: 0, columnIndex: colOffset });

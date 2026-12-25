@@ -9,7 +9,7 @@ import { readDataValidations } from './dataValidation';
 import { FileFormulas } from './fileFormulas';
 import type { IMergedCell } from './gridAdapter';
 import type { Workbook, Worksheet } from './workbook';
-import { encodeRange } from './workbook/address';
+import { encodeRange, MAX_COLUMN, MAX_ROW } from './workbook/address';
 import { FormulaValue, type Stored } from './workbook/cells';
 import { runThrough, type Steps } from './workbook/steps';
 import { columnPixels, DEFAULT_COLUMN_WIDTH_CHARS, DEFAULT_ROW_HEIGHT_PT } from './workbook/units';
@@ -128,6 +128,21 @@ export function loadedExtent({ rowCount, columnCount }: { rowCount: number; colu
   return { rowCount: columns ? Math.min(rowCount, limitOf(options.maxRows, DEFAULT_MAX_ROWS), Math.floor(maxCells / columns)) : 0, columnCount: columns };
 }
 
+export interface SheetSize { rowCount: number; columnCount: number }
+
+/**
+ * The size to give a sheet so that there is room to type after what it has:
+ * some blank rows and columns, and at least a screen full. Undefined when the
+ * limits already cut the sheet.
+ */
+export function sizeWithRoom({ rowCount, columnCount }: SheetSize, options: SheetToGridDataOptions): SheetSize | undefined {
+  const rows = Math.min(MAX_ROW, Math.max(rowCount + 20 + (rowCount >> 6), 100));
+  // On a long sheet every column costs memory.
+  const columns = Math.min(MAX_COLUMN, Math.max(columnCount + 3, rows > 5_000 ? 0 : 26));
+  const size = loadedExtent({ rowCount: rows, columnCount: columns }, options);
+  return size.rowCount < rowCount || size.columnCount < columnCount ? undefined : size;
+}
+
 /** Makes rows that all have the same shape, which browsers store far more compactly than objects filled in one key at a time. */
 export function rowFactory(letters: readonly string[]): (index: number) => SheetRow {
   const blank = JSON.parse(`{${['"__rowIdx":0', ...letters.map((letter) => `"${letter}":""`)].join()}}`) as SheetRow;
@@ -164,10 +179,11 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
   const empty = { columns: [], rows: [], firstRowNumber: 1 as const, initialFormulas: [], dataValidations: [] };
   if (!sheet) return { ...empty, formatting: emptyFormatting() };
   const used = usedExtent(sheet);
+  // Blank rows and columns that are wanted besides are no loss.
+  const full = sheet.fullSize ?? used;
   const wanted = { rowCount: Math.max(used.rowCount, extent?.rowCount ?? 0), columnCount: Math.max(used.columnCount, extent?.columnCount ?? 0) };
   if (!wanted.columnCount) return { ...empty, formatting: emptyFormatting(sheet) };
   const { rowCount, columnCount } = loadedExtent(wanted, options);
-  const full = sheet.fullSize ?? wanted;
 
   const letters = Array.from({ length: columnCount }, (_, c) => indexToColumnLetter(c));
   const newRow = rowFactory(letters);
@@ -193,7 +209,7 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
     if (r % ROWS_PER_STEP === 0) yield;
   }
 
-  const { promoted, names, types } = describeColumns(mapped, letters, options.headerRow);
+  const { promoted, names, types } = describeColumns(mapped, letters, options.headerRow, used.rowCount);
   const rows = promoted ? mapped.slice(1) : mapped;
   const firstRowNumber = promoted ? 2 : 1;
   if (promoted) rows.forEach((row, index) => { row.__rowIdx = index; });
@@ -210,7 +226,7 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
 }
 
 /** How far the sheet has values. Cells that only have a look don't count, and what a file says about its own size is not to be trusted. */
-function usedExtent({ content }: Worksheet): { rowCount: number; columnCount: number } {
+export function usedExtent({ content }: Worksheet): SheetSize {
   let rowCount = 0;
   let columnCount = 0;
   for (const { cells, number } of content.rows.list()) {
@@ -253,9 +269,9 @@ export function gridColumns({ content }: Worksheet, letters: readonly string[], 
 }
 
 /** Names and types of the columns, from the first rows of a sheet. */
-export function describeColumns(rows: readonly SheetRow[], letters: readonly string[], headerRow: SheetToGridDataOptions['headerRow'] = 'auto'): { promoted: boolean; names: string[]; types: ColumnType[] } {
+export function describeColumns(rows: readonly SheetRow[], letters: readonly string[], headerRow: SheetToGridDataOptions['headerRow'] = 'auto', rowCount = rows.length): { promoted: boolean; names: string[]; types: ColumnType[] } {
   const first = letters.map((letter) => rows[0]?.[letter] ?? '');
-  const promoted = headerRow === 'header' || (headerRow === 'auto' && rows.length > 1 && looksLikeHeaderRow(first));
+  const promoted = headerRow === 'header' || (headerRow === 'auto' && rowCount > 1 && looksLikeHeaderRow(first));
   // The header's own text says nothing about what is below it.
   const sample = rows.slice(promoted ? 1 : 0, SAMPLE_SIZE + (promoted ? 1 : 0));
   return {

@@ -424,6 +424,12 @@
   }
 }
 
+// Text on its own. A flex row would cut it off without the ellipsis.
+.cellContent.plainText {
+  display: block;
+  align-content: center;
+}
+
 // Pinned columns need contain: none because contain breaks position: sticky
 .pinnedColLeft .cellContent,
 .pinnedColRight .cellContent {

@@ -50,6 +50,8 @@ const EDITOR_MARKER_PROPS = { [CELL_EDITOR_ATTR]: '' };
  * prop carries (editability, formula accessors) are listed as deps instead, so
  * a change to them gives a new function and repaints every row.
  */
+/** Text that doesn't fit ends in "…". */
+const STYLED_TEXT: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
 export function useRenderCellContent<T>(
   o: UseDataGridTableOrchestrationResult<T>,
   styles: DataGridStyles,
@@ -114,6 +116,7 @@ export function useRenderCellContent<T>(
         });
       } else {
         let displayNode: React.ReactNode;
+        let isPlainText = false;
         if (descriptor.columnType === 'boolean') {
           const boolVal = !!(booleanParser({ newValue: descriptor.displayValue, oldValue: descriptor.displayValue, data: item, column: col }) ?? descriptor.displayValue);
           displayNode = renderBooleanCell({
@@ -135,13 +138,18 @@ export function useRenderCellContent<T>(
         } else {
           const displayContent = resolveCellDisplayContent(col, item, descriptor.displayValue) as React.ReactNode;
           const cellStyle = cf ? withConditionalFormat(resolveCellStyle(col, item, descriptor.displayValue), cf) : resolveCellStyle(col, item, descriptor.displayValue);
-          displayNode = cellStyle ? <span style={cellStyle}>{displayContent}</span> : displayContent;
-          if (cf?.icon) displayNode = <>{renderConditionalIcon(cf.icon)}{displayNode}</>;
+          isPlainText = typeof displayContent === 'string' || typeof displayContent === 'number';
+          displayNode = cellStyle ? <span style={isPlainText ? { ...STYLED_TEXT, ...cellStyle } : cellStyle}>{displayContent}</span> : displayContent;
+          if (cellStyle) isPlainText = false;
+          if (cf?.icon) {
+            displayNode = <>{renderConditionalIcon(cf.icon)}{isPlainText ? <span style={STYLED_TEXT}>{displayNode}</span> : displayNode}</>;
+            isPlainText = false;
+          }
         }
 
         // Wrap Text: wraps at the column width, keeps line breaks, top-aligned.
         const wrapped = descriptor.columnType !== 'boolean' && isCellWrapped(col, item);
-        const cellClassNames = `${styles.cellContent}${wrapped && styles.wrapText ? ` ${styles.wrapText}` : ''}${descriptor.isActive ? ` ${styles.activeCellContent}` : ''}${descriptor.isActive && descriptor.isInRange ? ` ${styles.inRange}` : ''}${descriptor.isInRange && !descriptor.isActive ? ` ${styles.cellInRange}` : ''}${descriptor.isInCutRange ? ` ${styles.cellCut}` : ''}${descriptor.isInCopyRange ? ` ${styles.cellCopied}` : ''}`;
+        const cellClassNames = `${styles.cellContent}${wrapped && styles.wrapText ? ` ${styles.wrapText}` : isPlainText && styles.plainText ? ` ${styles.plainText}` : ''}${descriptor.isActive ? ` ${styles.activeCellContent}` : ''}${descriptor.isActive && descriptor.isInRange ? ` ${styles.inRange}` : ''}${descriptor.isInRange && !descriptor.isActive ? ` ${styles.cellInRange}` : ''}${descriptor.isInCutRange ? ` ${styles.cellCut}` : ''}${descriptor.isInCopyRange ? ` ${styles.cellCopied}` : ''}`;
 
         const interactionProps = getCellInteractionProps(
           descriptor,

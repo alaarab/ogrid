@@ -74,6 +74,7 @@ export type {
   IHostFormulaEngine,
   ICellsCopiedEvent,
   ICellsMovedEvent,
+  IPasteOverflowEvent,
 } from '@alaarab/ogrid-react';
 // Types that the ones above refer to
 export type {

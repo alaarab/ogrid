@@ -132,9 +132,10 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
     const { signal } = controller;
     // The grid says so when the sheet is damaged. The other sheets, and what was changed on them, are still there.
     const show = () => { if (!signal.aborted) setRead({ doc, sheet: active }); };
+    if (editable) doc.keepRoom();
     doc.loadSheet(active, signal).then(show, show);
     return () => controller.abort();
-  }, [doc, active]);
+  }, [doc, active, editable]);
 
   if (error) {
     return <div style={errorStyle}>Could not parse workbook: {error}</div>;

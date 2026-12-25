@@ -4,8 +4,8 @@
 // styles, merges, undo) lives in an XlsxWorkbookDocument so it survives
 // sheet switches and can be exported.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { OGrid, type IOGridProps, type ICellsCopiedEvent, type ICellsMovedEvent, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { OGrid, type IOGridProps, type ICellsCopiedEvent, type ICellsMovedEvent, type ICellValueChangedEvent, type IColumnsChangeEvent, type IPasteOverflowEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
 import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent, type IValueParserParams } from '@alaarab/ogrid-core';
 import { isBlank, isFormulaText } from './cellValues';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
@@ -225,7 +225,16 @@ export function XlsxGrid({
   );
   const doc = (documentProp ?? ownDocument) as XlsxWorkbookDocument;
   useSyncExternalStore(doc.subscribe, doc.getVersion, doc.getVersion);
+  if (editable) doc.keepRoom();
   const { state, error } = openSheet(doc, sheetName);
+  // Before the browser paints, so that there is always something to go on in after the last cell.
+  useLayoutEffect(() => {
+    if (editable && state) doc.makeRoom(sheetName);
+  });
+  const onPasteOverflow = useCallback(({ rows: below, columns: beyond }: IPasteOverflowEvent) => {
+    const sheet = doc.sheet(sheetName);
+    if (sheet) doc.makeRoom(sheetName, { rowCount: sheet.rows.length + sheet.source.firstRowNumber - 1 + below, columnCount: sheet.columns.length + beyond });
+  }, [doc, sheetName]);
   const onTruncatedRef = useRef(onTruncated);
   onTruncatedRef.current = onTruncated;
   const sourceForNotice = state?.source;
@@ -345,7 +354,8 @@ export function XlsxGrid({
   // thousands of rows long, so the grid runs fully virtualized.
   // `enabled: true` turns on row virtualization; `paginate: false` makes
   // it span the whole sheet instead of a 25-row page, giving continuous
-  // scroll over the entire dataset. `rowHeight` is the default row
+  // scroll over the entire dataset. Blank rows after the data are no reason to
+  // draw them, hence the low `threshold`. `rowHeight` is the default row
   // height; rows with a sheet height (`rowHeights`) differ from it. Past ~931k
   // rows the core scaled-spacer engages automatically to beat the browser
   // element-height cap. statusBar gives an Excel-style row-count footer.
@@ -368,7 +378,7 @@ export function XlsxGrid({
     allowStructureEdits: editable,
     rangeMove: editable,
     cellDrop: editable,
-    ...(editable ? { onCellValueChanged, onCellsMoved, onCellsCopied, onRowsChange, onColumnsChange, createRow } : {}),
+    ...(editable ? { onCellValueChanged, onCellsMoved, onCellsCopied, onPasteOverflow, onRowsChange, onColumnsChange, createRow } : {}),
     onUndo,
     onRedo,
     canUndo: doc.canUndo(sheetName),
@@ -395,7 +405,7 @@ export function XlsxGrid({
     // spreadsheet preview reads top-to-bottom as authored. Columns stay
     // click-to-sort.
     defaultSortBy: '',
-    virtualScroll: { enabled: true, paginate: false, rowHeight, columns: columns.length > 100 },
+    virtualScroll: { enabled: true, paginate: false, threshold: 40, rowHeight, columns: columns.length > 100 },
     rowHeight,
     density,
     statusBar: true,

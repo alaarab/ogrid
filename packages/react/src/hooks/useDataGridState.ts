@@ -570,6 +570,8 @@ export function useDataGridState<T>(
     onCellsMoved: props.onCellsMoved,
     onCellsCopied: props.onCellsCopied,
     copyOwner: props.copyOwner,
+    isSpreadsheet: props.showColumnLetters,
+    onPasteOverflow: props.onPasteOverflow,
     onFormulaInsertReference: props.onFormulaInsertReference,
     formulaCol,
     formulaRow,

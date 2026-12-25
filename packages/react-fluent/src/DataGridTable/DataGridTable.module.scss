@@ -119,6 +119,7 @@
 
 .dataTable :global(.fui-TableCell) {
   padding: 0;
+  text-align: start; // Fluent says left, also from right to left
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -305,19 +306,21 @@
 
 // ---- Fluent-specific: sticky header ----
 
+// All of its rows stick as one; cells that stuck by themselves would end up on
+// top of each other.
 .stickyHeader {
-  z-index: var(--ogrid-z-thead, 8);
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--ogrid-z-frozen-pinned, 9) + 1);
   background-color: var(--colorSubtleBackgroundSelected, var(--ogrid-header-bg, #f3f2f1));
 }
 
 .stickyHeader :global(.fui-TableHeaderCell) {
   position: sticky;
-  top: 0;
 }
 
 .stickyHeader .pinnedColLeft,
 .stickyHeader .pinnedColRight {
-  top: 0;
   z-index: var(--ogrid-z-pinned-header, 10);
 }
 

@@ -177,6 +177,9 @@ export interface ICellsMovedEvent {
   cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
 }
 
+/** How much is missing for cells that are being pasted past the end of the grid. */
+export interface IPasteOverflowEvent { rows: number; columns: number }
+
 /** Cells that got what others have, by column in `columns` and row in `data`. */
 export interface ICellsCopiedEvent {
   cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
@@ -567,6 +570,13 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
    * it count as one.
    */
   onCellsCopied?: (event: ICellsCopiedEvent) => void;
+  /**
+   * Called before cells are pasted that don't fit below or right of where they
+   * go. Add rows or columns at the end, and return a promise if that takes
+   * time: the paste goes on afterwards. Without this handler, and for what
+   * still doesn't fit, the cells past the end are left out.
+   */
+  onPasteOverflow?: (event: IPasteOverflowEvent) => void | Promise<void>;
 
   /**
    * Spreadsheet-style structure editing from the UI: the cell context menu gets
@@ -942,6 +952,7 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */
   onCellsMoved?: (event: ICellsMovedEvent) => void;
   onCellsCopied?: (event: ICellsCopiedEvent) => void;
+  onPasteOverflow?: IOGridProps<T>['onPasteOverflow'];
   /** What copies come from: grids with the same one share what cells have besides values. */
   copyOwner?: object;
   /** Get all cells that a cell depends on (deep, transitive). */

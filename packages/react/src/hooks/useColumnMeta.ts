@@ -90,7 +90,7 @@ export function useColumnMeta<T>(params: UseColumnMetaParams<T>): ColumnMetaResu
         minWidth: effectiveMinWidth,
         width: autoWidth,
         maxWidth: autoMaxWidth,
-        textAlign: col.type === 'numeric' ? 'right' : col.type === 'boolean' ? 'center' : undefined,
+        textAlign: col.type === 'numeric' ? 'end' : col.type === 'boolean' ? 'center' : undefined,
         // The cell content is a flex row, so text-align alone moves neither plain
         // text nor a custom renderer's box; this right-aligns both as one unit.
         ...(col.type === 'numeric' ? NUMERIC_JUSTIFY : undefined),

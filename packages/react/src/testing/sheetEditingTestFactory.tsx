@@ -7,7 +7,7 @@
 import * as React from 'react';
 import { render, fireEvent, waitFor, act, screen } from '@testing-library/react';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
-import type { ICellsCopiedEvent, ICellsMovedEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
+import type { ICellsCopiedEvent, ICellsMovedEvent, IPasteOverflowEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
 
 interface Row {
   id: string;
@@ -225,6 +225,31 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(onCellsCopied.mock.calls.pop()?.[0]).toEqual({ sheet: 'One', cells: [{ from: { col: 0, row: 0 }, to: { col: 1, row: 1 } }, { from: { col: 1, row: 0 }, to: { col: 2, row: 1 } }] });
       clipboardEvent(container, 'paste', { 'text/plain': 'from elsewhere' });
       expect(onCellsCopied.mock.calls).toEqual([]);
+    });
+
+    const blankRows = (count: number): Row[] => Array.from({ length: count }, (_, i) => ({ id: `new${i}` }) as Row);
+    it('onPasteOverflow is asked for the rows and columns that a paste lacks, and the paste waits for them', async () => {
+      const onPasteOverflow = jest.fn<Promise<void>, [IPasteOverflowEvent]>(async ({ rows }) => {
+        await Promise.resolve();
+        host.setRows([...host.rows(), ...blankRows(rows)]);
+      });
+      const { container, host } = renderBook({ onPasteOverflow });
+      select(container, ['r3', 'c']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'p\tq\nr\ts\nt' });
+      expect(onPasteOverflow.mock.calls).toEqual([[{ rows: 2, columns: 1 }]]);
+      await waitFor(() => expect(host.rows().slice(2).map(({ c }) => c)).toEqual(['p', 'r', 't']));
+    });
+
+    it('Ctrl+End and Ctrl+A stop at the last cell that has something in it', () => {
+      const { container, host } = renderBook({ cellReferences: true });
+      host.setRows([...host.rows(), ...blankRows(3)]);
+      select(container, ['r1', 'a']);
+      key(container, { key: 'End', ctrlKey: true });
+      expect(activeCell(container)).toBe('r3/b');
+      key(container, { key: 'a', ctrlKey: true });
+      expect(selected(container)).toHaveLength(6);
+      key(container, { key: 'a', ctrlKey: true });
+      expect(selected(container)).toHaveLength(18);
     });
 
     it('Delete and Ctrl+D leave the hidden values under a merged cell alone', () => {

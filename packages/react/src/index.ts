@@ -76,6 +76,7 @@ export type {
   IHostFormulaEngine,
   ICellsCopiedEvent,
   ICellsMovedEvent,
+  IPasteOverflowEvent,
   IRowsChangeEvent,
   IColumnsChangeEvent,
   IGridStructureActions,

@@ -44,28 +44,28 @@
   background: var(--ogrid-header-bg, #f5f5f5);
 }
 
-/* Sticky header */
+/* Sticky header. All of its rows stick as one; cells that stuck by themselves
+   would end up on top of each other. */
 .dataTable thead.stickyHeader {
-  z-index: var(--ogrid-z-thead, 8);
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--ogrid-z-frozen-pinned, 9) + 1);
   background: var(--ogrid-header-bg, #f5f5f5);
 }
 
 .dataTable thead.stickyHeader th {
   position: sticky;
-  top: 0;
   background: var(--ogrid-header-bg, #f5f5f5);
 }
 
-/* Pinned header cells need top: 0 + highest z-index */
+/* Pinned header cells go over the ones that scroll sideways */
 .dataTable thead.stickyHeader .pinnedColLeft,
 .dataTable thead.stickyHeader .pinnedColRight {
-  top: 0;
   z-index: var(--ogrid-z-pinned-header, 10);
 }
 
-/* Checkbox header cell in sticky header: highest z-index (sticky both axes) */
+/* Checkbox header cell in sticky header: highest z-index */
 .dataTable thead.stickyHeader .selectionHeaderCell {
-  top: 0;
   z-index: var(--ogrid-z-selection-header-pinned, 12);
 }
 

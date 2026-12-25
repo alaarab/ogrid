@@ -40,7 +40,8 @@ test.each(['Insert 2 columns left', 'Insert 2 columns right', 'Delete 2 columns'
   const cell = container.querySelector('[data-row-index="0"][data-col-index="2"]') as HTMLElement;
   fireEvent.contextMenu(cell);
   fireEvent.click(await screen.findByText(label));
-  const length = label.startsWith('Delete') ? 2 : 6;
+  // The sheet's own 4 columns have blank ones after them.
+  const length = label.startsWith('Delete') ? 24 : 28;
   await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(length));
   if (!doc) throw new Error('Missing document');
   const values = async () => (await workbookFromBlob(await doc!.toBlob())).getWorksheet('Data')?.getRow(2).values;
@@ -48,7 +49,7 @@ test.each(['Insert 2 columns left', 'Insert 2 columns right', 'Delete 2 columns'
     ? [undefined, 'one', undefined, undefined, 2, 3, 6] : [undefined, 'one', 2, 3, undefined, undefined, 6];
   expect(await values()).toEqual(changed);
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(4));
+  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(26));
   expect(await values()).toEqual([undefined, 'one', 2, 3, 6]);
   fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
   await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(length));
@@ -70,15 +71,15 @@ test('editable XLSX menus persist structure changes, and Undo restores the works
   await screen.findByText('two');
   await menu('two');
   fireEvent.click(screen.getByText('Insert row above'));
-  await waitFor(() => expect(doc?.sheet('Data')?.rows).toHaveLength(3));
+  await waitFor(() => expect(doc?.sheet('Data')?.rows).toHaveLength(100));
   await menu('two');
   fireEvent.click(screen.getByText('Insert column left'));
-  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(3));
+  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(27));
   if (!doc) throw new Error('Missing document');
   const out = await workbookFromBlob(await doc.toBlob());
   expect(out.getWorksheet('Data')?.getCell('B4').value).toBe('two');
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(2));
+  await waitFor(() => expect(doc?.sheet('Data')?.columns).toHaveLength(26));
   await menu('two');
   fireEvent.click(screen.getByText('Delete row'));
   await waitFor(() => expect(screen.queryByText('two')).not.toBeInTheDocument());

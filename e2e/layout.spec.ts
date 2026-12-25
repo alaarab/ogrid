@@ -203,3 +203,35 @@ test.describe('Touch', () => {
     await expect(thumb).toHaveCount(0);
   });
 });
+
+test('all rows of the header stay in view, below each other', async ({ page }) => {
+  await open(page, '&groups&virtual=28');
+  const rows = page.locator('thead tr');
+  await expect(rows).toHaveCount(3);
+  const tops = () => rows.evaluateAll((all) => all.map((row) => Math.round((row.lastElementChild as HTMLElement).getBoundingClientRect().top)));
+  const before = await tops();
+  expect(new Set(before).size).toBe(3);
+  const scroller = page.locator('[data-ogrid-scroll-container]');
+  await scroller.evaluate((el) => { el.scrollTop = 1500; el.scrollLeft = 300; });
+  await expect(page.getByText('Row 55', { exact: true })).toBeVisible();
+  expect(await tops()).toEqual(before);
+  expect(await shows(rows.nth(0).locator('th').nth(6))).toBe(true);
+  // Cells of the pinned column go below the header too.
+  expect(await shows(page.locator('thead th[data-column-id="name"]'))).toBe(true);
+});
+
+test('text and numbers that do not fit end in an ellipsis', async ({ page }) => {
+  await open(page, '&groups');
+  for (const columnId of ['c0', 'total']) {
+    const content = cell(page, 0, columnId);
+    const style = await content.evaluate((el) => {
+      const { display, textOverflow, textAlign } = getComputedStyle(el);
+      const middle = (box: DOMRect) => box.top + box.height / 2;
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return { display, textOverflow, textAlign, offCentre: Math.abs(middle(text.getBoundingClientRect()) - middle(el.getBoundingClientRect())) };
+    });
+    expect(style).toMatchObject({ display: 'block', textOverflow: 'ellipsis', textAlign: columnId === 'total' ? 'end' : 'start' });
+    expect(style.offCentre).toBeLessThan(2);
+  }
+});

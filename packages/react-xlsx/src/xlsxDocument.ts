@@ -15,7 +15,7 @@ import { cellInput, isBlank } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
-import { cellKey, mapSheet, sheetToGridData, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
+import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type SheetRow, type SheetSize, type SheetToGridDataOptions } from './sheetMapper';
 import { sameValue, SheetState, type SheetEdits, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
 import { encodeAddress, intersects, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
@@ -111,6 +111,7 @@ export class XlsxWorkbookDocument {
   /** The last structure edit in it, unless nothing was inserted or deleted. */
   private lastStep: StructureStep | undefined;
   private readonly history = new UndoRedoStack<HistoryEntry>(HISTORY);
+  private hasRoom = false;
   private batchOpen = false;
   private batchToken = 0;
 
@@ -241,7 +242,35 @@ export class XlsxWorkbookDocument {
   }
 
   private *opening(worksheet: Worksheet): Steps<SheetState> {
-    return yield* SheetState.open(worksheet, yield* mapSheet(worksheet, this.options, this.extents.get(worksheet.name)));
+    return yield* SheetState.open(worksheet, yield* mapSheet(worksheet, this.options, this.sizeFor(worksheet)));
+  }
+  private sizeFor(worksheet: Worksheet): SheetSize | undefined {
+    return this.extents.get(worksheet.name) ?? (this.hasRoom ? sizeWithRoom(usedExtent(worksheet), this.options) : undefined);
+  }
+
+  /** From now on, open sheets with blank rows and columns after their data, for people to type in. */
+  keepRoom(): void { this.hasRoom = true; }
+
+  /**
+   * Add blank rows and columns at the end of a sheet if few are left there, or
+   * so many that it has the `wanted` size. Not an edit: they are only saved
+   * once they have something in them. Returns whether any were added.
+   */
+  makeRoom(sheetName: string, wanted: Partial<SheetSize> = {}): boolean {
+    const state = this.state(sheetName);
+    if (!state || state.source.truncated) return false;
+    const { filled, lastRow, columns } = state;
+    const now = { rowCount: lastRow, columnCount: columns.length };
+    const needed = { rowCount: Math.max(filled.rowCount, wanted.rowCount ?? 0), columnCount: Math.max(filled.columnCount, wanted.columnCount ?? 0) };
+    if (now.rowCount >= needed.rowCount + 5 && now.columnCount > needed.columnCount) return false;
+    const size = sizeWithRoom(needed, this.options);
+    if (!size || (size.rowCount <= now.rowCount && size.columnCount <= now.columnCount)) return false;
+    this.extents.set(sheetName, { rowCount: Math.max(size.rowCount, now.rowCount), columnCount: Math.max(size.columnCount, now.columnCount) });
+    const next = this.reopen(sheetName, state.source.formatting.headerPromoted);
+    next.extend(state);
+    this.sheets.set(sheetName, next);
+    this.emit();
+    return true;
   }
 
   // ---- Edits ------------------------------------------------------------------
@@ -271,6 +300,7 @@ export class XlsxWorkbookDocument {
       case 'cell': {
         const row = state.rows[op.rowId];
         if (row) state.rows[op.rowId] = { ...row, [op.columnId]: op[direction] };
+        if (!isBlank(op[direction])) state.markFilled(op.rowId, state.columnIndex.get(op.columnId) ?? 0);
         break;
       }
       case 'style': {
@@ -601,7 +631,7 @@ export class XlsxWorkbookDocument {
   /** The first row stays the column names, or stays data, whatever it now looks like. */
   private reopen(name: string, headerPromoted: boolean): SheetState {
     const sheet = this.current.getWorksheet(name) as Worksheet;
-    return runThrough(SheetState.open(sheet, sheetToGridData(sheet, { ...this.options, headerRow: headerPromoted ? 'header' : 'none' }, this.extents.get(name))));
+    return runThrough(SheetState.open(sheet, sheetToGridData(sheet, { ...this.options, headerRow: headerPromoted ? 'header' : 'none' }, this.sizeFor(sheet))));
   }
 
   private perform({ sheetName, change, after }: StructureStep): void {
@@ -689,10 +719,18 @@ export class XlsxWorkbookDocument {
     if (this.sheets.has(sheetName)) this.replay(this.history.redo(), 'after');
   }
 
+  /** After undoing an insert the sheet is as short as it was then, and what follows can have been typed further down. */
+  private makeRoomFor(sheetName: string, rowId: number, columnId: string): void {
+    const state = this.sheets.get(sheetName);
+    if (state && (rowId >= state.rows.length || !state.columnIndex.has(columnId))) {
+      this.makeRoom(sheetName, { rowCount: rowId + state.offset + 1, columnCount: columnLetterToIndex(columnId) + 1 });
+    }
+  }
   private replay(entries: readonly HistoryEntry[] | null | undefined, direction: 'before' | 'after'): void {
     if (!entries) return;
     const copied = new Set<SheetState>();
     for (const { sheetName, op } of entries) {
+      if (op.t === 'cell') this.makeRoomFor(sheetName, op.rowId, op.columnId);
       const state = this.sheets.get(sheetName);
       if (!state) continue;
       if (!copied.has(state)) {
