@@ -168,31 +168,39 @@ const BULK_ADOPT_THRESHOLD = 32;
  */
 function adoptDataFormulas<T>(
   engine: GridFormulaEngine,
+  owned: Map<number, Set<number>>,
   prevItems: T[] | null,
   items: T[],
   flatColumns: IColumnDef<T>[],
   accessor: IGridDataAccessor,
 ): IRecalcResult {
   const set: Array<{ col: number; row: number; formula: string | null }> = [];
+  // Rows can disappear entirely, and a new set of columns cannot read the
+  // old row's fields. Only retire formulas that came from host data.
+  for (const [row, columns] of owned) {
+    if (items[row] !== undefined) continue;
+    for (const col of columns) if (engine.hasFormula(col, row)) set.push({ col, row, formula: null });
+    owned.delete(row);
+  }
   for (let row = 0; row < items.length; row++) {
     const item = items[row];
-    if (item === undefined) continue;
-    const prevItem = prevItems ? prevItems[row] : undefined;
-    if (prevItems && prevItem === item) continue;
+    if (item === undefined || prevItems?.[row] === item) continue;
+    const previous = owned.get(row);
+    let next: Set<number> | undefined;
     for (let col = 0; col < flatColumns.length; col++) {
       const colDef = flatColumns[col];
       if (colDef === undefined) continue;
       const value = getCellValue(item, colDef);
       if (isFormulaText(value)) {
+        previous?.delete(col);
+        next ??= new Set();
+        next.add(col);
         if (engine.getFormula(col, row) !== value) set.push({ col, row, formula: value });
-      } else if (
-        prevItem !== undefined &&
-        isFormulaText(getCellValue(prevItem, colDef)) &&
-        engine.hasFormula(col, row)
-      ) {
-        set.push({ col, row, formula: null });
       }
     }
+    if (previous) for (const col of previous) if (engine.hasFormula(col, row)) set.push({ col, row, formula: null });
+    if (next) owned.set(row, next);
+    else if (previous) owned.delete(row);
   }
   if (set.length === 0) return { updatedCells: [] };
   if (set.length > BULK_ADOPT_THRESHOLD) {
@@ -278,6 +286,7 @@ interface SheetEngine {
   /** Whether it had its turn to load the initial formulas, and which those were. */
   isLoaded: boolean;
   initial?: string;
+  dataFormulas?: Map<number, Set<number>>;
 }
 
 /** The names of ranges as formulas are searched for them. */
@@ -504,7 +513,10 @@ export function useFormulaEngine<T>(
       const fresh = dataFormulasEngineRef.current !== current;
       dataFormulasEngineRef.current = current;
       if (fresh || dataChanged) {
-        adopted = adoptDataFormulas(current, fresh || columnsChanged ? null : prevItems, items, flatColumns, createAccessor());
+        const sheet = currentRef.current;
+        if (!sheet) return;
+        sheet.dataFormulas ??= new Map();
+        adopted = adoptDataFormulas(current, sheet.dataFormulas, fresh || columnsChanged ? null : prevItems, items, flatColumns, createAccessor());
         if (!dataChanged) report(adopted);
       }
     } else {
