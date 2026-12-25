@@ -386,9 +386,10 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     it('skips spill children on the next page', async () => {
       const { container, host } = renderBook({
         formulas: true, defaultPageSize: 2, pageSizeOptions: [2, 10],
-        initialFormulas: [{ col: 0, row: 2, formula: '=SEQUENCE(1,2)' }],
+        initialFormulas: [{ col: 0, row: 2, formula: '=SEQUENCE(1,2,9)' }],
       }, [sheetOne[0]!, sheetOne[1]!, { id: 'r3' }]);
-      await waitFor(() => expect(host.api().getCellValue('r3', 'b')).toBe(2));
+      // Rows are sorted by A, so the 9 keeps this row on the second page.
+      await waitFor(() => expect(host.api().getCellValue('r3', 'b')).toBe(10));
       select(container, ['r2', 'b']);
       clipboardEvent(container, 'paste', { 'text/plain': 'p\nq' });
       expect(host.rows()[1]?.b).toBe('p');
