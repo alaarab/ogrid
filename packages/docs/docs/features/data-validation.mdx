@@ -88,7 +88,7 @@ With `allowValidationEditing`, select cells and choose **Data validation…** fr
 
 `circleInvalidData` also works on `XlsxGrid`, `XlsxWorkbookGrid`, and the browser `mount()` options.
 
-Warning decisions for one paste or fill finish together before the accepted changes are applied. A cut clears only the source cells whose destinations were accepted, and one undo restores the operation. Range moves cancel the whole move when a destination fails validation. Spill children remain read-only; `circleInvalidData` also checks their computed values.
+One paste or fill shows a single Stop alert with the number of rejected cells. `onValidationFail` still runs for each failure. For multiple warnings, **Cancel remaining** rejects all undecided warnings from that operation. Valid cells and warnings you already accepted are applied together. A cut clears only the source cells whose destinations were accepted, and one undo restores the operation. Range moves cancel the whole move when a destination fails validation. Spill children remain read-only; `circleInvalidData` also checks their computed values.
 
 Row and column insertion or deletion shifts validation targets, anchors and formula references, with undo restoring the previous rules. Candidate formulas are evaluated against a temporary overlay of the formula graph, so circular references are rejected before the write.
 
