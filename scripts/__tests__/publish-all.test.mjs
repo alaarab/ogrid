@@ -12,7 +12,7 @@ const dirs = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 /** Run the publisher with a stand-in npm: `registry` maps package names to the commit they were published from. */
-function publish(registry) {
+function publish(registry, latest = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ogrid-publish-'));
   dirs.push(dir);
   writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}');
@@ -23,6 +23,11 @@ const registry = ${JSON.stringify(registry)};
 const [command, spec] = process.argv.slice(2);
 if (command === 'view') {
   const name = spec.slice(0, spec.lastIndexOf('@'));
+  const latest = ${JSON.stringify(latest)};
+  if (spec.endsWith('@latest') && name in latest) {
+    console.log(JSON.stringify(latest[name]));
+    process.exit(0);
+  }
   if (!(name in registry)) {
     console.error('npm error code E404');
     process.exit(1);
@@ -48,6 +53,15 @@ test('publishes every package of a new version', () => {
   const { status, published } = publish({});
   expect(status).toBe(0);
   expect(published).toHaveLength(9);
+});
+
+test('a partial retry after a newer stable release publishes nothing', () => {
+  const newer = `${Number(version.split('.')[0]) + 10}.0.0`;
+  const { status, published, output } = publish({ '@alaarab/ogrid-core': head }, { '@alaarab/ogrid-mcp': newer });
+  expect(status).toBe(1);
+  expect(published).toEqual([]);
+  expect(output).toContain(`@alaarab/ogrid-mcp@${newer}`);
+  expect(output).toContain('latest');
 });
 
 test('a retry from the same commit publishes only what is missing', () => {

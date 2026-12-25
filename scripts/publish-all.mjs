@@ -63,13 +63,29 @@ function registryRecord(name, version) {
     const parsed = JSON.parse(out);
     // With one matching field npm prints the bare value instead of an object.
     const record = typeof parsed === 'string' ? { version: parsed } : parsed;
-    return record.version === version ? { commit: record.gitHead ?? null } : null;
+    if (version !== 'latest' && record.version !== version) return null;
+    return { version: record.version, commit: record.gitHead ?? null };
   } catch (error) {
     const output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
     if (/\bE404\b/.test(output)) return null;
     console.error(`! Nothing published. Could not look up ${name}@${version} on the registry:\n${output || error.message}`);
     process.exit(1);
   }
+}
+
+/** Stable releases compare by major, minor and patch. A prerelease of the
+ * same version is earlier than the stable one. No dependencies in this job. */
+function newerThanStable(current, requested) {
+  const parts = current.split(/[-+]/)[0].split('.').map(Number);
+  const target = requested.split(/[-+]/)[0].split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (parts[i] !== target[i]) return parts[i] > target[i];
+  }
+  return false;
+}
+
+function tagFor(pkg) {
+  return explicitTag ?? (pkg.version.includes('-') ? 'next' : 'latest');
 }
 
 /** Internal (@alaarab/ogrid-*) runtime dependencies of a package. */
@@ -84,10 +100,19 @@ const registry = new Map();
 if (!dryRun) {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const mismatched = [];
+  const newer = [];
   for (const { pkg } of packages) {
     const record = registryRecord(pkg.name, pkg.version);
     registry.set(pkg.name, record);
+    if (tagFor(pkg) === 'latest' && !pkg.version.includes('-')) {
+      const latest = registryRecord(pkg.name, 'latest');
+      if (latest && newerThanStable(latest.version, pkg.version)) newer.push(`${pkg.name}@${latest.version}`);
+    }
     if (record && record.commit !== head) mismatched.push(`${pkg.name}@${pkg.version} (built from ${record.commit ?? 'an unknown commit'})`);
+  }
+  if (newer.length > 0) {
+    console.error(`! Nothing published. A newer version is already tagged latest:\n  ${newer.join('\n  ')}`);
+    process.exit(1);
   }
   if (mismatched.length > 0) {
     console.error(`! Nothing published. This run builds ${head}, but the registry already has:\n  ${mismatched.join('\n  ')}`);
@@ -105,7 +130,7 @@ const unavailable = new Set();
 
 for (const { dir, pkg } of packages) {
   const label = `${pkg.name}@${pkg.version}`;
-  const tag = explicitTag ?? (pkg.version.includes('-') ? 'next' : 'latest');
+  const tag = tagFor(pkg);
 
   if (dryRun) {
     // Validate what would be packed (files list, missing dist, etc.) even if
