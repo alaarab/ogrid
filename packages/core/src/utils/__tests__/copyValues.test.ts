@@ -69,7 +69,7 @@ describe('copy and paste in the grid', () => {
   it('copies a date as the grid shows it', () => {
     const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
     expect(formatSelectionAsTsv([{ at: '2024-03-04' }], [column('at', { type: 'date' })], range)).not.toContain('T00:00');
-    expect(formatSelectionAsTsv([{ at: new Date(2024, 2, 4) }], [column('at', { type: 'date' })], range)).toBe('2024-03-04');
+    expect(formatSelectionAsTsv([{ at: new Date(Date.UTC(2024, 2, 4)) }], [column('at', { type: 'date' })], range)).toBe('2024-03-04');
   });
 
   it('keeps blank rows at the end', () => {
