@@ -284,12 +284,19 @@ export interface IFormulaCellChange {
   sheet?: string;
   /** The new formula, or null when the cell has none any more. Left out when only its value changed. */
   formula?: string | null;
-  /**
-   * What the formula comes to, as rows for an array, when that is known. Then it
-   * isn't calculated until something it reads changes, and one that the engine
-   * can't calculate, such as one with a function it doesn't know, keeps it.
-   */
+}
+
+/** A formula with what it came to before, for example when a file was saved. */
+export interface IKnownFormula {
+  col: number;
+  row: number;
+  /** Left out for the grid's own cells. */
+  sheet?: string;
+  formula: string;
+  /** Its value, or rows of values for an array. Left out when it isn't known. */
   result?: unknown;
+  /** Calculate the formula all the same. Then the result only stays if the engine can't do that. */
+  isStale?: boolean;
 }
 
 /**
@@ -312,12 +319,14 @@ export interface IFormulaEngineConfig {
    */
   maxChainLength?: number;
   customFunctions?: Record<string, IFormulaFunction>;
-  /** Named ranges: name  to  cell/range reference string (e.g. "A1:B10"). */
+  /** Names and what they stand for: a cell or a range ("A1:B10"), or any formula ("0.21", "SUM(A:A)"). */
   namedRanges?: Record<string, string>;
   /** Per-formula resource limits (range size, work budget). */
   limits?: IFormulaLimits;
   /** Whether a formula that comes to a blank cell, such as `=A1`, is 0 as in Excel. Otherwise it is blank, as in Google Sheets. */
   blankAsZero?: boolean;
+  /** Whether the numbers of dates count from 1904, as in the files of old Macs. */
+  date1904?: boolean;
 }
 
 /** Grid data accessor  -  bridge between FormulaEngine and the grid's data model. */

@@ -37,9 +37,9 @@ test('dynamic arrays keep their results outside the loaded rows, and stay dynami
   const state = doc.sheet('Arrays')!;
   expect(state.rows[0]!.B).toBe('=SEQUENCE(A1)');
   expect(state.rows[1]!.B).toBe('');
-  expect(state.formulaResults.get('1:B')).toBe(2);
-  const accessor = doc.formulaDataAccessor('Arrays');
-  expect(accessor.getCellValue(1, 2)).toBe('');
+  expect(doc.getValue('Arrays', 1, 'B')).toBe(2);
+  const { engine, accessor } = doc.formulaEngine('Arrays')!;
+  expect([engine.getValue(1, 2, 'Arrays'), accessor.getCellValue(1, 2)]).toEqual([3, null]);
   doc.insertColumns('Arrays', 0);
   const exported = await diskRoundTrip(await doc.toBlob());
   const reread = await workbookFromBlob(exported);

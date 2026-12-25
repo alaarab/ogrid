@@ -26,6 +26,7 @@ export type {
   IFormulaContext,
   IDetachedEvaluationOptions,
   IFormulaCellChange,
+  IKnownFormula,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,

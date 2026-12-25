@@ -1,4 +1,5 @@
 import { orThrow, type Args } from '../../arguments';
+import { dayShift } from '../../dateSystem';
 import { textToNumber } from '../../textNumbers';
 import { FormulaError } from '../../types';
 
@@ -12,7 +13,7 @@ export function dateToSerial(date: Date): number | FormulaError {
   const leapDay = leapDayDates.get(date);
   if (leapDay !== undefined) return leapDay;
   const days = (date.getTime() - EPOCH) / DAY_MS;
-  const serial = days >= 60 ? days + 1 : days;
+  const serial = (days >= 60 ? days + 1 : days) - dayShift();
   return Number.isFinite(serial) && serial >= 0 && serial < MAX_DATE_SERIAL
     ? serial : new FormulaError('#NUM!', 'Date outside Excel date range');
 }
@@ -51,8 +52,9 @@ export function toDate(val: unknown): Date | FormulaError {
   }
   if (typeof val !== 'number') return new FormulaError('#VALUE!', 'Cannot convert value to date');
   if (!Number.isFinite(val) || val < 0 || val >= MAX_DATE_SERIAL) return new FormulaError('#NUM!', 'Invalid serial date');
-  const date = new Date(EPOCH + Math.round((val >= 60 ? val - 1 : val) * DAY_MS));
-  if (Math.floor(val) === 60) leapDayDates.set(date, val);
+  const day = val + dayShift();
+  const date = new Date(EPOCH + Math.round((day >= 60 ? day - 1 : day) * DAY_MS));
+  if (Math.floor(day) === 60) leapDayDates.set(date, day);
   return checked(date);
 }
 
@@ -88,7 +90,7 @@ export function serialDay(val: unknown): number | FormulaError {
 
 /** Monday=0 through Sunday=6, including Excel's pre-March-1900 weekday convention. */
 export function weekday(serial: number): number {
-  return ((Math.floor(serial) + 5) % 7 + 7) % 7;
+  return ((Math.floor(serial) + dayShift() + 5) % 7 + 7) % 7;
 }
 
 /** Determine if a year is a leap year. */

@@ -96,6 +96,15 @@ export class WorkbookFile implements WorkbookSource {
   tableNames(part: string): string[] {
     return this.tables(part).map(({ name }) => name);
   }
+  *hasFormulas(part: string): Steps<boolean> {
+    let end = '';
+    for (const piece of this.pkg.zip.pieces(part)) {
+      if (/<(?:[\w.-]+:)?f[\s/>]/.test(end + piece)) return true;
+      end = piece.slice(-40);
+      yield;
+    }
+    return false;
+  }
 }
 
 const TABLE = openingTag('table');

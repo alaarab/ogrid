@@ -141,8 +141,7 @@ describe('XlsxWorkbookGrid formatting', () => {
       if (!el) throw new Error('editor not open');
       return el as HTMLInputElement;
     });
-    // Grid references count rows under the promoted header: B1 is sheet cell B2.
-    fireEvent.change(input, { target: { value: '=B1*2' } });
+    fireEvent.change(input, { target: { value: '=B2*2' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('2469')).toBeInTheDocument());
     if (!doc) throw new Error('document not reported');

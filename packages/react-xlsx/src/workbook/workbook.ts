@@ -16,6 +16,8 @@ export interface WorkbookSource {
   tabColor(worksheet: Worksheet): ColorValue | undefined;
   /** Names of the tables on each sheet part. */
   tableNames(part: string): string[];
+  /** Whether a sheet part has a formula, found without reading the sheet. */
+  hasFormulas(part: string): Steps<boolean>;
 }
 
 /** A tab that isn't a worksheet, such as a chart that fills a sheet. It is carried along. */
@@ -209,11 +211,10 @@ export class Workbook implements DocumentProperties {
     definedNames.entries = this.definedNames.entries.map((entry) => ({ ...entry }));
     const tabs = this.tabs.map((sheet) => {
       if (!(sheet instanceof Worksheet)) return sheet;
-      const next = new Worksheet(copy, sheet.id, sheet.name, sheet.part);
+      const next = sheet.twin(copy);
       next.state = sheet.state;
       next.fullSize = sheet.fullSize;
       next.builtInNames = [...sheet.builtInNames];
-      next.movesSeen = sheet.movesSeen;
       next.opened = sheet.opened?.copyTo(next);
       return next;
     });

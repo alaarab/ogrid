@@ -56,6 +56,7 @@ describe('exportToXlsx round-trip', () => {
       ).worksheets[0], { headerRow });
       const wb = workbookFromGridData(imported.rows, imported.columns, (item, id) => item[id], {
         formulas: imported.initialFormulas,
+        firstRowNumber: imported.firstRowNumber,
       });
       const parsed = await workbookFromBlob(await saveXlsx(wb));
       const cell = parsed.worksheets[0].getCell(headerRow === 'none' ? 'B3' : 'B2');
@@ -140,8 +141,8 @@ describe('exportToXlsx round-trip', () => {
     const out = await roundTrip(wb);
 
     expect(out.initialFormulas).toEqual([
-      { col: 2, row: 0, formula: '=A1+B1' },
       { col: 2, row: 1, formula: '=A2+B2' },
+      { col: 2, row: 2, formula: '=A3+B3' },
     ]);
     // Cached results render on reimport before any recalculation.
     expect(out.rows[0].C).toBe(30);

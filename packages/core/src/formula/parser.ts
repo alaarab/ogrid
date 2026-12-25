@@ -29,9 +29,17 @@ import { tokenize } from './tokenizer';
  *
  * @param tokens - The token array from the tokenizer.
  * @param sheetId - What to call a sheet in the tree. Names that differ only in case are the same sheet.
- * @param namedRanges - Optional map of named ranges (name  to  ref string like "A1:B10").
+ * @param namedRanges - What names stand for: a reference like "A1:B10", or a formula.
  */
 export function parse(tokens: Token[], namedRanges?: ReadonlyMap<string, string>, sheetId: (name: string) => string = (name) => name): ASTNode {
+  return parseTokens(tokens, namedRanges, sheetId, { open: new Set(), tokensLeft: MAX_NAME_TOKENS });
+}
+
+/** Names can use names, each of them more than once. This is how much of that one formula can have. */
+const MAX_NAME_TOKENS = 20_000;
+interface NameScope { open: Set<string>; tokensLeft: number }
+
+function parseTokens(tokens: Token[], namedRanges: ReadonlyMap<string, string> | undefined, sheetId: (name: string) => string, names: NameScope): ASTNode {
   let pos = 0;
   let depth = 0;
   /** Names bound by enclosing LET calls; they shadow named ranges. */
@@ -399,15 +407,19 @@ export function parse(tokens: Token[], namedRanges?: ReadonlyMap<string, string>
       return { kind: 'error', error: new FormulaError('#NAME?', `Unknown name: ${nameToken.value}`) };
     }
 
-    if (ref.length > 32767) return { kind: 'error', error: new FormulaError('#VALUE!', 'Named range reference too long') };
-
-    // Use the ordinary reference parser so workbook names retain sheet qualifiers.
+    const unknown = (reason: string): ASTNode => ({ kind: 'error', error: new FormulaError('#NAME?', reason) });
+    if (ref.length > 32767) return unknown('Name stands for too long a formula');
+    if (names.open.has(name)) return unknown(`${nameToken.value} stands for itself`);
+    names.open.add(name);
     try {
-      const node = parse(tokenize(ref), undefined, sheetId);
-      if (node.kind === 'range' || node.kind === 'cellRef') return node;
-    } catch { /* Invalid workbook references become #REF!, as below. */ }
-
-    return { kind: 'error', error: new FormulaError('#REF!', `Invalid named range reference: ${ref}`) };
+      const inner = tokenize(ref.replace(/^=/, ''));
+      names.tokensLeft -= inner.length;
+      if (names.tokensLeft < 0) return unknown('Names stand for too long a formula');
+      const node = parseTokens(inner, namedRanges, sheetId, names);
+      return node.kind === 'error' && node.error.type === '#ERROR!' ? unknown(`Cannot read what ${nameToken.value} stands for: ${ref}`) : node;
+    } catch {
+      return unknown(`Cannot read what ${nameToken.value} stands for: ${ref}`);
+    } finally { names.open.delete(name); }
   }
 
   function sheetRef(sheetToken: Token): ASTNode {

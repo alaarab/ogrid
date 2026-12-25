@@ -3,6 +3,7 @@ import { serialValue, toNumber, toText } from '../../evaluator';
 import { MAX_TEXT_LENGTH } from '../../limits';
 import { FormulaError, type IFormulaFunction } from '../../types';
 import { formatWithNumFmt, isDateFormat } from '../../../numberFormat';
+import { dayShift } from '../../dateSystem';
 import { MAX_DATE_SERIAL } from '../date/shared';
 import { roundTo } from '../math/rounding';
 
@@ -87,7 +88,7 @@ export function registerTextFormatFunctions(registry: Map<string, IFormulaFuncti
     const number = typeof raw === 'boolean' ? raw : toNumber(raw);
     const value = number instanceof FormulaError ? toText(raw) : number;
     if (typeof value === 'number' && (value < 0 || value >= MAX_DATE_SERIAL) && isDateFormat(format)) return new FormulaError('#VALUE!', 'Not a date');
-    return format === '' ? '' : formatWithNumFmt(value, format)?.text ?? toText(raw);
+    return format === '' ? '' : formatWithNumFmt(value, format, dayShift() > 0)?.text ?? toText(raw);
   }));
 
   registry.set('VALUE', define(1, 1, (args) => {

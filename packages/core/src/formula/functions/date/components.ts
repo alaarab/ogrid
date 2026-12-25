@@ -1,4 +1,5 @@
 import { define, orThrow, type Args } from '../../arguments';
+import { dayShift } from '../../dateSystem';
 import { textToTime } from '../../textNumbers';
 import { FormulaError, type IFormulaFunction } from '../../types';
 import { dateArg, dateToSerial, dayArg, serialDay, serialToDate, toDate, utcDate, weekday } from './shared';
@@ -24,10 +25,11 @@ export function registerDateComponentFunctions(registry: Map<string, IFormulaFun
   }));
 
   // Excel counts from "January 0, 1900", which is also what a blank cell is.
-  registry.set('YEAR', define(1, 1, (args) => dayArg(args, 0) === 0 ? 1900 : dateArg(args, 0).getUTCFullYear()));
-  registry.set('MONTH', define(1, 1, (args) => dayArg(args, 0) === 0 ? 1 : dateArg(args, 0).getUTCMonth() + 1));
+  const dayOf = (args: Args) => dayArg(args, 0) + dayShift();
+  registry.set('YEAR', define(1, 1, (args) => dayOf(args) === 0 ? 1900 : dateArg(args, 0).getUTCFullYear()));
+  registry.set('MONTH', define(1, 1, (args) => dayOf(args) === 0 ? 1 : dateArg(args, 0).getUTCMonth() + 1));
   registry.set('DAY', define(1, 1, (args) => {
-    const serial = dayArg(args, 0);
+    const serial = dayOf(args);
     return serial === 0 ? 0 : serial === 60 ? 29 : dateArg(args, 0).getUTCDate();
   }));
   registry.set('HOUR', define(1, 1, (args) => dateArg(args, 0).getUTCHours()));

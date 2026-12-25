@@ -14,6 +14,7 @@ import type {
 import { FormulaError } from './types';
 import { asArray, mapArrays } from './arrays';
 import { isLeftOut, resolveReference, valueNode } from './references';
+import { countDaysFrom1904 } from './dateSystem';
 import { dateToSerial } from './functions/date/shared';
 import { textToNumber } from './textNumbers';
 import { MAX_FORMULA_DEPTH, MAX_FORMULA_STEPS, MAX_RANGE_CELLS, MAX_TEXT_LENGTH } from './limits';
@@ -212,7 +213,7 @@ export class FormulaEvaluator implements IEvaluator {
   private readonly maxRangeCells: number;
   private readonly maxWork: number;
 
-  constructor(builtInFunctions: Map<string, IFormulaFunction>, limits?: IFormulaLimits) {
+  constructor(builtInFunctions: Map<string, IFormulaFunction>, limits?: IFormulaLimits, private readonly date1904 = false) {
     this.functions = new Map(builtInFunctions);
     this.maxRangeCells = limits?.maxRangeCells ?? MAX_RANGE_CELLS;
     this.maxWork = limits?.maxWork ?? MAX_FORMULA_STEPS;
@@ -227,7 +228,8 @@ export class FormulaEvaluator implements IEvaluator {
   }
 
   evaluate(node: ASTNode, context: IFormulaContext): unknown {
-    if (this.depth === 0) {
+    const isFirst = this.depth === 0;
+    if (isFirst) {
       this.steps = 0;
       let rangeCells = 0;
       let work = 0;
@@ -285,6 +287,7 @@ export class FormulaEvaluator implements IEvaluator {
     }
     if (this.depth >= MAX_FORMULA_DEPTH || ++this.steps > this.maxWork) return new FormulaError('#VALUE!', 'Formula evaluation limit exceeded');
     this.depth++;
+    if (isFirst) countDaysFrom1904(this.date1904);
     try {
       const result = this.evaluateNode(node, context);
       if (typeof result === 'number' && !Number.isFinite(result)) return new FormulaError('#NUM!', 'Non-finite result');
@@ -293,7 +296,10 @@ export class FormulaEvaluator implements IEvaluator {
     } catch (error) {
       if (error instanceof FormulaError) return error;
       throw error;
-    } finally { this.depth--; }
+    } finally {
+      this.depth--;
+      if (isFirst) countDaysFrom1904(false);
+    }
   }
 
   private evaluateNode(node: ASTNode, context: IFormulaContext): unknown {

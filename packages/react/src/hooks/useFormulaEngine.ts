@@ -457,10 +457,9 @@ export function useFormulaEngine<T>(
   useLayoutEffect(() => {
     const prevItems = syncedItemsRef.current;
     const columnsChanged = syncedColumnsRef.current !== flatColumns;
-    // Hidden rows changing re-evaluates SUBTOTAL 101-111 like a data change.
     const hiddenChanged = syncedHiddenRef.current !== isRowHidden;
-    const layoutChanged = columnsChanged || hiddenChanged || syncedMergedRef.current !== isCellMerged || (syncedEngineRef.current !== null && syncedEngineRef.current !== engineRef.current);
-    const dataChanged = prevItems !== items || layoutChanged;
+    const layoutChanged = columnsChanged || syncedMergedRef.current !== isCellMerged || (syncedEngineRef.current !== null && syncedEngineRef.current !== engineRef.current);
+    const dataChanged = prevItems !== items || layoutChanged || hiddenChanged;
     syncedItemsRef.current = items;
     syncedColumnsRef.current = flatColumns;
     syncedHiddenRef.current = isRowHidden;
@@ -483,9 +482,16 @@ export function useFormulaEngine<T>(
     }
     if (dataChanged) {
       const changed = layoutChanged ? undefined : changedCells(prevItems, items, flatColumns, current.formulaCount);
-      const result = changed ? current.onCellsChanged([...pending, ...changed], createAccessor()) : current.recalcAll(createAccessor());
+      const accessor = createAccessor();
+      const updatedCells = [...adopted.updatedCells];
+      const add = (result: IRecalcResult) => {
+        for (const cell of result.updatedCells) if (!sameValue(cell.oldValue, cell.newValue)) updatedCells.push(cell);
+        return result;
+      };
+      let result = add(changed ? current.onCellsChanged([...pending, ...changed], accessor) : current.recalcAll(accessor));
+      if (changed && hiddenChanged) result = { ...result, ...add(current.onRowVisibilityChanged(accessor)) };
       // Adopted formulas already changed their values, so the recalc alone would not report them.
-      report({ ...result, updatedCells: [...adopted.updatedCells, ...result.updatedCells.filter((c) => !sameValue(c.oldValue, c.newValue))] });
+      report({ ...result, updatedCells });
     } else if (pending.length > 0) {
       report(current.onCellsChanged(pending, createAccessor()));
     }

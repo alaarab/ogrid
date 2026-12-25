@@ -54,9 +54,10 @@ export function serialToDate(serial: number, date1904 = false): Date {
 /**
  * Format a cell value with an Excel numFmt. Returns null when the format
  * does not apply (e.g. text in a numeric-only format), so callers can fall
- * back to their default display.
+ * back to their default display. `date1904` is for the numbers of files that
+ * count days from 1904.
  */
-export function formatWithNumFmt(value: unknown, numFmt: string | undefined): FormattedValue | null {
+export function formatWithNumFmt(value: unknown, numFmt: string | undefined, date1904 = false): FormattedValue | null {
   const fmt = numFmt && numFmt !== 'General' ? numFmt : 'General';
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'boolean') return { text: value ? 'TRUE' : 'FALSE' };
@@ -69,7 +70,7 @@ export function formatWithNumFmt(value: unknown, numFmt: string | undefined): Fo
   let num: number;
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return null;
-    num = dateToSerial(value);
+    num = dateToSerial(value, date1904);
   } else if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null;
     num = value;
@@ -77,7 +78,7 @@ export function formatWithNumFmt(value: unknown, numFmt: string | undefined): Fo
     return null;
   }
   if (fmt === 'General') {
-    return value instanceof Date ? { text: formatDateTokens(num, tokenize('yyyy-mm-dd')) } : { text: formatGeneral(num) };
+    return value instanceof Date ? { text: formatDateTokens(num, tokenize('yyyy-mm-dd'), date1904) } : { text: formatGeneral(num) };
   }
   const { section, negativeHandled } = pickSection(splitSections(fmt), num);
   const tokens = tokenize(section.body);
@@ -85,7 +86,7 @@ export function formatWithNumFmt(value: unknown, numFmt: string | undefined): Fo
   const isDate = tokens.some((t) => t.kind === 'date' || t.kind === 'elapsed' || t.kind === 'ampm');
   let text: string;
   if (isDate) {
-    text = num < 0 ? '#'.repeat(10) : formatDateTokens(num, tokens);
+    text = num < 0 ? '#'.repeat(10) : formatDateTokens(num, tokens, date1904);
   } else if (tokens.some((t) => t.kind === 'digit')) {
     text = formatNumberTokens(negativeHandled ? Math.abs(num) : num, tokens);
   } else if (tokens.some((t) => t.kind === 'general')) {
@@ -444,13 +445,14 @@ function formatNumberTokens(num: number, tokens: Token[]): string {
 
 // ---- Dates ------------------------------------------------------------------
 
-function formatDateTokens(serial: number, tokens: Token[]): string {
+function formatDateTokens(serial: number, tokens: Token[], date1904: boolean): string {
   const hasAmPm = tokens.some((t) => t.kind === 'ampm');
   const fracWidth = Math.max(0, ...tokens.map((t) => t.kind === 'fraction' ? t.width : 0));
   // Round to the displayed precision so 23:59:59.6 shows as the next second.
   const steps = 86400 * 10 ** fracWidth;
   const roundedSerial = Math.round(serial * steps) / steps;
-  const date = serialToDate(Math.floor(roundedSerial));
+  const day = Math.floor(roundedSerial) + (date1904 ? DATE_1904 : 0);
+  const date = serialToDate(day);
   const timeSeconds = Math.round((roundedSerial - Math.floor(roundedSerial)) * 86400 * 10 ** fracWidth) / 10 ** fracWidth;
   const hours = Math.floor(timeSeconds / 3600);
   const minutes = Math.floor((timeSeconds % 3600) / 60);
@@ -458,7 +460,6 @@ function formatDateTokens(serial: number, tokens: Token[]): string {
   const fraction = timeSeconds - Math.floor(timeSeconds);
   const pad = (n: number, w: number) => String(n).padStart(w, '0');
   // Excel's calendar has 1900-01-00 and 1900-02-29.
-  const day = Math.floor(roundedSerial);
   const [year, monthOfYear, dayOfMonth] = day === 0 ? [1900, 1, 0] : [date.getUTCFullYear(), day === 60 ? 2 : date.getUTCMonth() + 1, day === 60 ? 29 : date.getUTCDate()];
 
   const out: string[] = [];

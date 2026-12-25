@@ -143,7 +143,7 @@ describe('sheetToGridData', () => {
     expect(out.rows[1].C).toBe(7);
   });
 
-  test('promoted header re-indexes initialFormulas down by one and drops header-row formulas', () => {
+  test('formulas count the rows of the sheet, and one in the header row is dropped', () => {
     const wb = new Workbook();
     const ws = wb.addWorksheet('s');
     ws.addRow(['name', 'a', 'b', 'sum']);   // row 1 (header) — promoted away
@@ -155,9 +155,10 @@ describe('sheetToGridData', () => {
     const out = sheetToGridData(ws);
     expect(out.columns.map((c) => c.name)).toEqual(['name', 'a', 'b', 'sum']);
     expect(out.initialFormulas).toEqual([
-      { col: 3, row: 0, formula: '=B1+C1' },
       { col: 3, row: 1, formula: '=B2+C2' },
+      { col: 3, row: 2, formula: '=B3+C3' },
     ]);
+    expect(out.firstRowNumber).toBe(2);
     expect(out.rows[0].D).toBe(30);
     expect(out.rows[1].D).toBe(7);
   });

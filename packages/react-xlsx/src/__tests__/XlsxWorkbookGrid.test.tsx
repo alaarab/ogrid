@@ -61,6 +61,7 @@ describe('XlsxGrid', () => {
     ]);
     wb.addWorksheet('Sheet2').addRow([42]);
     wb.addWorksheet('My Sheet').addRow([43]);
+    wb.calcProperties.fullCalcOnLoad = true;
     const parsed = await workbookFromBlob(await saveXlsx(wb));
     render(<XlsxGrid workbook={parsed} sheetName="Calc" height={400} />);
     for (const value of ['42', '43', 'ab', '123', '456', '124']) {
@@ -69,11 +70,11 @@ describe('XlsxGrid', () => {
     expect(screen.queryByText('#REF!')).not.toBeInTheDocument();
   });
 
-  test('formulas over a promoted header row keep their cached results', async () => {
+  test('formulas read the header row too', async () => {
     const wb = new Workbook();
     wb.addWorksheet('Calc').addRows([
       ['Name', 'Qty', 'Count'],
-      ['a', 1, { formula: 'COUNTA(A1:A4)*100', result: 400 }],
+      ['a', 1, { formula: 'COUNTA(A1:A4)*100' }],
       ['b', 2],
       ['c', 3],
     ]);
@@ -99,6 +100,7 @@ describe('XlsxWorkbookGrid', () => {
     const wb = new Workbook();
     wb.addWorksheet('One').addRow([1, { formula: 'A1*10', result: 111 }]);
     wb.addWorksheet('Two').addRows([[5], [6, { formula: 'A2*1000', result: 666 }]]);
+    wb.calcProperties.fullCalcOnLoad = true;
     const parsed = await workbookFromBlob(await saveXlsx(wb));
     render(<XlsxWorkbookGrid workbook={parsed} headerRow="none" height={400} />);
     await waitFor(() => expect(screen.getByText('10')).toBeInTheDocument());
@@ -115,6 +117,7 @@ describe('XlsxWorkbookGrid', () => {
     const book = async (formula: string) => {
       const wb = new Workbook();
       wb.addWorksheet('Sheet1').addRow([2, { formula, result: 999 }]);
+      wb.calcProperties.fullCalcOnLoad = true;
       return workbookFromBlob(await saveXlsx(wb));
     };
     const { rerender } = render(<XlsxWorkbookGrid workbook={await book('A1*10')} headerRow="none" height={400} />);
@@ -253,15 +256,14 @@ describe('a workbook with a damaged sheet', () => {
   test('formulas that read it keep their results, and rows can still go', () => {
     const doc = new XlsxWorkbookDocument(readXlsx(damaged()));
     const read = spyOn(doc.workbook.source!, 'read');
-    const { Summary } = doc.sheetAccessors();
-    for (let i = 0; i < 3; i++) expect(() => Summary!.getRowCount()).toThrow(expect.objectContaining({ type: '#REF!' }));
+    for (let i = 0; i < 3; i++) expect(() => doc.sheet('Summary')).toThrow();
     expect(read).toHaveBeenCalledTimes(1);
     doc.setCellValues('Orders', [{ rowId: 0, columnId: 'B', value: 77 }]);
-    doc.recordFormulaResults('Orders', { updatedCells: [{ col: 1, row: 2, oldValue: 6, newValue: '#REF!' }] } as never);
+    expect(doc.getValue('Orders', 2, 'B')).toBe(6);
     expect(doc.toWorkbook().getWorksheet('Orders')!.getCell('B4').value).toEqual({ formula: 'Summary!B2*3', result: 6 });
     doc.deleteRows('Orders', 0);
     const saved = readXlsx(writeXlsx(doc.toWorkbook()));
-    expect(saved.getWorksheet('Orders')!.getCell('B3').formula).toBe('Summary!B2*3');
+    expect(saved.getWorksheet('Orders')!.getCell('B3').value).toEqual({ formula: 'Summary!B2*3', result: 6 });
   });
 });
 

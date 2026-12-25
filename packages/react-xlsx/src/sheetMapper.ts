@@ -6,7 +6,7 @@ import { parseRange } from '@alaarab/ogrid-core/formula';
 import { colorToCss, themePaletteOf, type XlsxCellStyle } from './cellStyles';
 import { gridValue } from './cellValues';
 import { readDataValidations } from './dataValidation';
-import { normalizeFormula, rebaseFormulaRows } from './formulaReferences';
+import { normalizeFormula } from './formulaReferences';
 import type { IMergedCell } from './gridAdapter';
 import type { Workbook, Worksheet } from './workbook';
 import { encodeRange } from './workbook/address';
@@ -14,26 +14,24 @@ import { FormulaValue, type Stored } from './workbook/cells';
 import { runThrough, type Steps } from './workbook/steps';
 import { columnPixels, DEFAULT_COLUMN_WIDTH_CHARS, DEFAULT_ROW_HEIGHT_PT } from './workbook/units';
 
-/** A formula of the sheet, by its place in the grid. */
+/** A formula of the sheet. Its place counts from zero, in the rows of the sheet, as do the rows in it. */
 export interface SheetFormula {
   col: number;
   row: number;
-  /** With a leading "=". Rows count from the first data row. */
+  /** With a leading "=". */
   formula: string;
-  /**
-   * The formula looks at the row that became the column names, which the grid
-   * has no row for. Its result would come out different, so the file's is kept.
-   */
-  readsHeader?: boolean;
 }
 
 /**
  * Output of sheetToGridData. Feeds straight into <OGrid> as
- * `columns={data.columns}` `data={data.rows}` `initialFormulas={data.initialFormulas}`.
+ * `columns={data.columns}` `data={data.rows}` `initialFormulas={data.initialFormulas}`
+ * `firstRowNumber={data.firstRowNumber}`.
  */
 export interface SheetGridData {
   columns: IColumnDef<SheetRow>[];
   rows: SheetRow[];
+  /** Number of the first data row in the sheet: 2 when row 1 became the column names. */
+  firstRowNumber: 1 | 2;
   /** Per-cell rules; pass to OGrid alongside rows and columns. */
   dataValidations: IDataValidationRule<SheetRow>[];
   initialFormulas: SheetFormula[];
@@ -98,8 +96,7 @@ export interface SheetToGridDataOptions {
    * - `'none'`: column names stay as A/B/C and row 1 is the first data row.
    *
    * `columnId` is always the column letter so the `cellReferences`
-   * strip retains the worksheet's column coordinates. Promoted headers
-   * shift local formula row references into grid data coordinates.
+   * strip retains the worksheet's column coordinates.
    */
   headerRow?: 'auto' | 'header' | 'none';
   /** Maximum worksheet rows to load (default 1,048,576, Excel's own limit). */
@@ -164,7 +161,7 @@ export function sheetToGridData(
 }
 
 export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToGridDataOptions, extent?: { rowCount: number; columnCount: number }): Steps<SheetGridData> {
-  const empty = { columns: [], rows: [], initialFormulas: [], dataValidations: [] };
+  const empty = { columns: [], rows: [], firstRowNumber: 1 as const, initialFormulas: [], dataValidations: [] };
   if (!sheet) return { ...empty, formatting: emptyFormatting() };
   const used = usedExtent(sheet);
   const wanted = { rowCount: Math.max(used.rowCount, extent?.rowCount ?? 0), columnCount: Math.max(used.columnCount, extent?.columnCount ?? 0) };
@@ -197,23 +194,18 @@ export function* mapSheet(sheet: Worksheet | null | undefined, options: SheetToG
 
   const { promoted, names, types } = describeColumns(mapped, letters, options.headerRow);
   const rows = promoted ? mapped.slice(1) : mapped;
+  const firstRowNumber = promoted ? 2 : 1;
   if (promoted) rows.forEach((row, index) => { row.__rowIdx = index; });
   return {
     columns: gridColumns(sheet, letters, names, types),
     rows,
+    firstRowNumber,
     formatting: yield* readFormatting(sheet, promoted, rows.length, letters),
-    // Formulas of the header row are gone with it; the others, and what they refer to, move up by one.
-    initialFormulas: promoted ? formulas.filter(({ row }) => row > 0).map(belowHeader) : formulas,
-    dataValidations: readDataValidations(sheet, { headerPromoted: promoted, rowCount: rows.length, columnCount }),
-    ...(arrays.length ? { arrayRanges: promoted ? arrays.filter((range) => range.anchorRow > 0).map((range) => ({ ...range, anchorRow: range.anchorRow - 1, endRow: range.endRow - 1 })) : arrays } : {}),
+    initialFormulas: promoted ? formulas.filter(({ row }) => row > 0) : formulas,
+    dataValidations: readDataValidations(sheet, { firstRowNumber, rowCount: rows.length, columnCount }),
+    ...(arrays.length ? { arrayRanges: promoted ? arrays.filter((range) => range.anchorRow > 0) : arrays } : {}),
     ...(rowCount < full.rowCount || columnCount < full.columnCount ? { truncated: full } : {}),
   };
-}
-
-function belowHeader({ col, row, formula }: SheetFormula): SheetFormula {
-  let readsHeader = false;
-  const moved = rebaseFormulaRows(formula, -1, () => { readsHeader = true; });
-  return { col, row: row - 1, formula: moved, ...(readsHeader ? { readsHeader } : {}) };
 }
 
 /** How far the sheet has values. Cells that only have a look don't count, and what a file says about its own size is not to be trusted. */

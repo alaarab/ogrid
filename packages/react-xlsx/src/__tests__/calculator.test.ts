@@ -1,0 +1,220 @@
+/** Formulas of a whole workbook: what an edit does on other sheets, open or not, and what is saved then. */
+import { describe, expect, spyOn, test } from 'bun:test';
+import { readXlsx, Workbook, writeXlsx } from '../workbook';
+import { partsOf, patch } from '../workbook/__tests__/helpers';
+import { XlsxWorkbookDocument } from '../xlsxDocument';
+
+type Rows = unknown[][];
+const NO_HEADER = { headerRow: 'none' } as const;
+
+/** A workbook as it comes out of a file. */
+function fileOf(sheets: Record<string, Rows>, change?: (workbook: Workbook) => void): Workbook {
+  const workbook = new Workbook();
+  for (const [name, rows] of Object.entries(sheets)) workbook.addWorksheet(name).addRows(rows as never);
+  change?.(workbook);
+  return readXlsx(writeXlsx(workbook));
+}
+const f = (formula: string, result?: unknown) => ({ formula, ...(result === undefined ? {} : { result }) });
+const set = (document: XlsxWorkbookDocument, sheet: string, columnId: string, rowId: number, value: unknown) => document.setCellValues(sheet, [{ rowId, columnId, value }]);
+const saved = async (document: XlsxWorkbookDocument) => readXlsx(await (await document.toBlob()).arrayBuffer());
+const resultsOf = (workbook: Workbook, sheet: string, column = 1) => workbook.getWorksheet(sheet)?.getColumn(column).values.slice(1).map((value) => (value as { result?: unknown } | null)?.result ?? value);
+
+const books = (): Record<string, Rows> => ({
+  Input: [[1], [2]],
+  Middle: [[f('Input!A1*10', 10)], [f('SUM(Input!A:A)', 3)]],
+  Output: [[f('Middle!A1+Middle!A2', 13)], ['text'], [f('1+1', 2)]],
+});
+
+describe('an edit on one sheet', () => {
+  test('goes through formulas on sheets that nobody opened', async () => {
+    const document = new XlsxWorkbookDocument(fileOf(books()), NO_HEADER);
+    set(document, 'Input', 'A', 0, 5);
+    const workbook = await saved(document);
+    expect([resultsOf(workbook, 'Middle'), resultsOf(workbook, 'Output')]).toEqual([[50, 7], [57, 'text', 2]]);
+  });
+
+  test('shows on a sheet opened before it, and on one opened after it', () => {
+    const document = new XlsxWorkbookDocument(fileOf(books()), NO_HEADER);
+    document.sheet('Output');
+    expect(document.getValue('Output', 0, 'A')).toBe(13);
+    set(document, 'Input', 'A', 0, 5);
+    expect(document.getValue('Output', 0, 'A')).toBe(57);
+    document.sheet('Middle');
+    expect([document.getValue('Middle', 0, 'A'), document.getValue('Middle', 1, 'A')]).toEqual([50, 7]);
+    document.undo('Input');
+    expect([document.getValue('Middle', 0, 'A'), document.getValue('Output', 0, 'A')]).toEqual([10, 13]);
+  });
+
+  test('tells the grids of the other sheets', () => {
+    const document = new XlsxWorkbookDocument(fileOf(books()), NO_HEADER);
+    document.sheet('Output');
+    const before = document.formulaEngine('Output');
+    set(document, 'Input', 'A', 1, 20);
+    const after = document.formulaEngine('Output');
+    expect(after?.version).not.toBe(before?.version as number);
+    expect([after?.engine, after?.accessor]).toEqual([before?.engine, before?.accessor] as never);
+  });
+
+  test('leaves sheets that it does not reach as they are in the file', async () => {
+    const source = fileOf({ ...books(), Alone: [[f('1+2', 'kept')]] });
+    const document = new XlsxWorkbookDocument(source, NO_HEADER);
+    const before = partsOf(source);
+    set(document, 'Input', 'A', 0, 5);
+    const after = partsOf(document.toWorkbook());
+    expect(after['xl/worksheets/sheet4.xml']).toBe(before['xl/worksheets/sheet4.xml'] as string);
+    expect(after['xl/worksheets/sheet2.xml']).not.toBe(before['xl/worksheets/sheet2.xml'] as string);
+    expect(source.getWorksheet('Alone')?.opened).toBeUndefined();
+    expect(resultsOf(await saved(document), 'Alone')).toEqual(['kept']);
+  });
+
+  test('can give a formula to another sheet, or take the last one away', async () => {
+    const document = new XlsxWorkbookDocument(fileOf(books()), NO_HEADER);
+    set(document, 'Input', 'B', 0, '=Output!A1*2');
+    // The new column was not in the sheet.
+    expect(document.sheet('Input')?.columns.map(({ columnId }) => columnId)).toEqual(['A']);
+    set(document, 'Input', 'A', 1, '=Output!A3*2');
+    expect(document.getValue('Input', 1, 'A')).toBe(4);
+    expect(resultsOf(await saved(document), 'Output')).toEqual([15, 'text', 2]);
+    set(document, 'Middle', 'A', 0, 100);
+    expect(document.getValue('Output', 0, 'A')).toBe(105);
+  });
+});
+
+describe('results in the file', () => {
+  test('stay while nothing changes, also when Excel would come to others', async () => {
+    const document = new XlsxWorkbookDocument(fileOf({ Data: [[1, f('A1*2', 99), f('B1+1', 100)]] }), NO_HEADER);
+    expect([document.getValue('Data', 0, 'B'), document.getValue('Data', 0, 'C')]).toEqual([99, 100]);
+    set(document, 'Data', 'A', 0, 2);
+    expect([document.getValue('Data', 0, 'B'), document.getValue('Data', 0, 'C')]).toEqual([4, 5]);
+  });
+
+  test('are calculated when they are missing, or when the file asks for it', () => {
+    const missing = new XlsxWorkbookDocument(fileOf({ Data: [[1, f('A1*2'), f('B1+1', 100)]] }), NO_HEADER);
+    expect([missing.getValue('Data', 0, 'B'), missing.getValue('Data', 0, 'C')]).toEqual([2, 3]);
+    const asked = new XlsxWorkbookDocument(fileOf({ Data: [[1, f('A1*2', 99), f('B1+1', 100)]] }, (workbook) => { workbook.calcProperties.fullCalcOnLoad = true; }), NO_HEADER);
+    expect([asked.getValue('Data', 0, 'B'), asked.getValue('Data', 0, 'C')]).toEqual([2, 3]);
+  });
+
+  test('of today’s date are not from the day it was saved', () => {
+    const document = new XlsxWorkbookDocument(fileOf({ Data: [[f('YEAR(TODAY())', 1999), f('A1+1', 2000)]] }), NO_HEADER);
+    expect(document.getValue('Data', 0, 'B')).toBeGreaterThan(2020);
+  });
+});
+
+test('names stand for cells, numbers and formulas, and a sheet can have its own', () => {
+  const document = new XlsxWorkbookDocument(fileOf({
+    One: [[2, f('Rate*A1', 0), f('Total', 0), f('Local', 0)]],
+    Two: [[3, f('Rate*A1', 0), f('Total', 0), f('Local', 0)]],
+  }, (workbook) => {
+    workbook.definedNames.set('Rate', '0.5');
+    workbook.definedNames.set('Total', 'SUM(One!$A$1,Two!$A$1)');
+    workbook.definedNames.set('Local', '"book"');
+    workbook.definedNames.set('Local', 'Two!$A$1', 'Two');
+    workbook.calcProperties.fullCalcOnLoad = true;
+  }), NO_HEADER);
+  const row = (sheet: string) => ['B', 'C', 'D'].map((column) => document.getValue(sheet, 0, column));
+  expect([row('One'), row('Two')]).toEqual([[1, 5, 'book'], [1.5, 5, 3]]);
+  set(document, 'Two', 'A', 0, 10);
+  expect([row('One'), row('Two')]).toEqual([[1, 12, 'book'], [5, 12, 10]]);
+});
+
+test('formulas count days as the file does', async () => {
+  const workbook = new Workbook();
+  workbook.properties.date1904 = true;
+  workbook.addWorksheet('Data').addRow([new Date(Date.UTC(2020, 0, 2)), f('YEAR(A1)', 2020), f('A1+0', 42370), f('TEXT(A1,"yyyy-mm-dd")', '')]);
+  const document = new XlsxWorkbookDocument(readXlsx(writeXlsx(workbook)), NO_HEADER);
+  set(document, 'Data', 'A', 0, new Date(Date.UTC(2021, 0, 2)));
+  expect(['B', 'C', 'D'].map((column) => document.getValue('Data', 0, column))).toEqual([2021, 42371 + 365, '2021-01-02']);
+  expect((await saved(document)).getWorksheet('Data')?.getCell('C1').value).toEqual({ formula: 'A1+0', result: 42736 });
+});
+
+describe('rows that come and go', () => {
+  test('on one sheet move the formulas of the others along, and undo brings back what they came to', async () => {
+    const document = new XlsxWorkbookDocument(fileOf(books()), NO_HEADER);
+    document.sheet('Output');
+    document.insertRows('Input', 0, 2);
+    expect(document.getValue('Output', 0, 'A')).toBe(13);
+    set(document, 'Input', 'A', 2, 7);
+    expect(document.getValue('Output', 0, 'A')).toBe(79);
+    document.deleteRows('Input', 2, 1);
+    expect([document.getValue('Middle', 0, 'A'), document.getValue('Middle', 1, 'A')]).toEqual(['#REF!', 2]);
+    document.undo('Input');
+    expect(document.getValue('Output', 0, 'A')).toBe(79);
+    document.undo('Input');
+    document.undo('Input');
+    expect(resultsOf(await saved(document), 'Middle')).toEqual([10, 3]);
+  });
+
+  test('do not lose a result that only Excel can come to', async () => {
+    const document = new XlsxWorkbookDocument(fileOf({ Data: [[1], [2, f('CUBEVALUE("x",A2)', 7), f('B2+A2', 9)]] }), NO_HEADER);
+    document.insertRows('Data', 0);
+    set(document, 'Data', 'A', 2, 3);
+    expect((await saved(document)).getWorksheet('Data')?.getRow(3).values.slice(1)).toEqual([3, { formula: 'CUBEVALUE("x",A3)', result: 7 }, { formula: 'B3+A3', result: 10 }]);
+  });
+});
+
+describe('a damaged sheet', () => {
+  const damaged = () => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('Data').addRows([[1, f('Broken!A1+A1', 8), f('B1*2', 16), f('A1*3', 3)]] as never);
+    workbook.addWorksheet('Broken').addRow([7]);
+    return readXlsx(patch(writeXlsx(workbook), { 'xl/worksheets/sheet2.xml': (text) => text.replace('</sheetData>', '</oops>') }));
+  };
+
+  test('does not stop the others, and what is read from it stays', async () => {
+    const document = new XlsxWorkbookDocument(damaged(), NO_HEADER);
+    set(document, 'Data', 'A', 0, 2);
+    expect(['B', 'C', 'D'].map((column) => document.getValue('Data', 0, column))).toEqual([8, 16, 6]);
+    expect(partsOf(document.toWorkbook())['xl/worksheets/sheet2.xml']).toContain('</oops>');
+  });
+});
+
+describe('taking in the formulas of a large workbook', () => {
+  const large = () => fileOf({
+    Data: Array.from({ length: 3000 }, (_, i) => [i, f(`A${i + 1}*2`, i * 2)]),
+    Sum: [[f('SUM(Data!B1:B3000)', 1)]],
+  });
+
+  test('can stop halfway, and an edit goes on from there', async () => {
+    const document = new XlsxWorkbookDocument(large(), NO_HEADER);
+    document.sheet('Sum');
+    const controller = new AbortController();
+    const waiting = document.prepareFormulas(controller.signal);
+    controller.abort();
+    await expect(waiting).rejects.toThrow();
+    set(document, 'Data', 'A', 2999, 0);
+    expect(document.getValue('Sum', 0, 'A')).toBe(2998 * 2999);
+    await document.prepareFormulas();
+    expect(document.getValue('Sum', 0, 'A')).toBe(2998 * 2999);
+  });
+
+  test('reads no sheet twice', async () => {
+    const source = large();
+    const read = spyOn(source.source as NonNullable<typeof source.source>, 'read');
+    const document = new XlsxWorkbookDocument(source, NO_HEADER);
+    set(document, 'Data', 'A', 0, 1);
+    await document.toBlob();
+    document.sheet('Sum');
+    await document.toBlob();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+test('an array on another sheet makes way there', async () => {
+  const document = new XlsxWorkbookDocument(fileOf({ One: [[3]], Two: [[f('SEQUENCE(One!A1)'), 'x'], [null, 'x'], [null, 'x'], [null, 'x']] }), NO_HEADER);
+  const column = () => [0, 1, 2, 3].map((row) => document.getValue('Two', row, 'A') || null);
+  document.sheet('Two');
+  expect(column()).toEqual([1, 2, 3, null]);
+  set(document, 'One', 'A', 0, 4);
+  expect(column()).toEqual([1, 2, 3, 4]);
+  // Edits of one moment are undone together.
+  await Promise.resolve();
+  set(document, 'Two', 'A', 3, 'mine');
+  expect(column()).toEqual(['#SPILL!', null, null, 'mine']);
+  await Promise.resolve();
+  document.mergeCells('Two', { rowIds: [2, 3], columnIds: ['A'] });
+  expect(document.getValue('Two', 0, 'A')).toBe('#SPILL!');
+  document.undo('Two');
+  document.undo('Two');
+  expect(column()).toEqual([1, 2, 3, 4]);
+});

@@ -79,7 +79,7 @@ describe('import maps formatting into grid terms', () => {
     expect(formatting.styles.has('3:F')).toBe(false);
     expect(formatting.frozen).toEqual({ rows: 1, columns: 1 });
     expect(formatting.merges).toEqual([{ rowId: 3, columnId: 'A', colSpan: 3 }]);
-    expect(sheet.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['E'], rows: { start: 0, end: 3 }, values: ['Open', 'Closed'] })]);
+    expect(sheet.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['E'], rows: { start: 1, end: 4 }, values: ['Open', 'Closed'] })]);
     expect(formatting.rowHeights.get(1)).toBe(30);
     expect(formatting.tabColor).toBe('#FF0000');
 
@@ -127,12 +127,11 @@ describe('export after edits', () => {
   test('values, formulas, styles, merges and widths edited in the grid are written back', async () => {
     const doc = new XlsxWorkbookDocument(await reload(buildSource()));
     doc.sheet('Lookup'); // opened but unedited: stays as read
-    // Grid formula text uses data-row coordinates (row 1 = first row under the promoted header).
     doc.setCellValues('Data', [
       { rowId: 1, columnId: 'B', value: 99 },
-      { rowId: 1, columnId: 'F', value: '=SUM(B1:B3)' },
+      { rowId: 1, columnId: 'F', value: '=SUM(B2:B4)' },
       { rowId: 2, columnId: 'E', value: 'Closed' },
-      { rowId: 0, columnId: 'D', value: '=CONCAT(A1,"!")' },
+      { rowId: 0, columnId: 'D', value: '=CONCAT(A2,"!")' },
     ]);
     doc.applyStyle('Data', { rowIds: [0, 1], columnIds: ['C'] }, { kind: 'bold' });
     doc.applyStyle('Data', { rowIds: [2], columnIds: ['B'] }, { kind: 'fill', argb: 'FF00B050' });
@@ -254,7 +253,7 @@ describe('export after edits', () => {
     const sheet = doc.sheet('S');
     expect(sheet?.source.formatting.unmappedMerges).toEqual(['A1:B1']);
     // The validated cell is the first data row; the row below it has no rule.
-    expect(sheet?.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['C'], rows: { start: 0, end: 0 } })]);
+    expect(sheet?.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['C'], rows: { start: 1, end: 1 } })]);
     doc.setCellValues('S', [{ rowId: 0, columnId: 'A', value: 'z' }]);
     const out = (await exported(doc)).getWorksheet('S') as ExcelJS.Worksheet;
     expect(mergesOf(out)).toEqual(['A1:B1']);

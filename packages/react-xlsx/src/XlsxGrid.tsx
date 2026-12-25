@@ -7,8 +7,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { OGrid, type IOGridProps, type ICellValueChangedEvent, type IColumnsChangeEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
 import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent } from '@alaarab/ogrid-core';
-import type { IRecalcResult } from '@alaarab/ogrid-core/formula';
-import { isFormulaText } from './cellValues';
+import { isBlank, isFormulaText } from './cellValues';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
 import { validationSourceResolver } from './dataValidation';
 import type { IDataValidationRule } from '@alaarab/ogrid-core';
@@ -137,7 +136,7 @@ function openSheet(doc: XlsxWorkbookDocument, name: string): { state?: XlsxSheet
 }
 
 /** Display-layer columns: numFmt formatting + cell styles, read live from the sheet state. */
-function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean): IColumnDef<SheetRow>[] {
+function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | undefined, palette: ThemePalette, editable: boolean): IColumnDef<SheetRow>[] {
   return useMemo(() => {
     if (!state) return [];
     const cssCache = new WeakMap<XlsxCellStyle, Map<string, CssStyle | undefined>>();
@@ -151,12 +150,8 @@ function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalet
     };
     return state.columns.map((col) => {
       const columnId = col.columnId;
-      const cellValueOf = (item: SheetRow) => {
-        const raw = item[columnId];
-        return isFormulaText(raw)
-          ? state.formulaResults.get(cellKey(item.__rowIdx, columnId))
-          : raw;
-      };
+      // An empty cell can show a value of an array formula.
+      const cellValueOf = (item: SheetRow) => isFormulaText(item[columnId]) || isBlank(item[columnId]) ? doc.getValue(state.name, item.__rowIdx, columnId) : item[columnId];
       return {
         ...col,
         editable,
@@ -181,7 +176,7 @@ function useStyledColumns(state: XlsxSheetState | undefined, palette: ThemePalet
         },
       } as IColumnDef<SheetRow>;
     });
-  }, [state, palette, editable]);
+  }, [doc, state, palette, editable]);
 }
 
 /**
@@ -239,30 +234,36 @@ export function XlsxGrid({
     });
   }, [sourceForNotice, sheetName]);
   const palette = useMemo(() => themePaletteOf(workbook), [workbook]);
-  const columns = useStyledColumns(state, palette, editable);
+  const columns = useStyledColumns(doc, state, palette, editable);
   const sheetSource = state?.source;
   const conditionalFormats = useMemo(
     () => sheetSource && conditionalFormatsOf(doc.worksheet(sheetName), {
-      headerPromoted: sheetSource.formatting.headerPromoted,
+      firstRowNumber: sheetSource.firstRowNumber,
       columnCount: sheetSource.columns.length,
       rowCount: sheetSource.rows.length,
     }, palette),
     [doc, sheetName, sheetSource, palette],
   );
   const worksheet = state && doc.worksheet(sheetName);
-  const sheets = useMemo(() => doc.sheetAccessors(), [doc]);
-  const validationResolver = useMemo(() => {
-    const sheet = worksheet;
-    return sheet ? validationSourceResolver(sheet, sheets, sheetSource?.formatting.headerPromoted ? 1 : 0) : undefined;
-  }, [worksheet, sheets, sheetSource]);
+  const formulas = state && doc.formulaEngine(sheetName);
+  const { engine, accessor, version = 0 } = formulas ?? {};
+  const formulaEngine = useMemo(() => engine && accessor && { engine, accessor, sheet: sheetName, version }, [engine, accessor, sheetName, version]);
+  const validationResolver = useMemo(() => formulaEngine && validationSourceResolver(formulaEngine), [formulaEngine]);
+  // Otherwise the first edit has to wait until the sheets are read that formulas depend on.
+  useEffect(() => {
+    if (!editable || !engine) return;
+    const controller = new AbortController();
+    doc.prepareFormulas(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [doc, engine, editable]);
   const onDataValidationsChange = useCallback((rules: IDataValidationRule<SheetRow>[]) => doc.setDataValidations(sheetName, rules), [doc, sheetName]);
   const namedRanges = useMemo(() => worksheet?.workbook.definedNames.rangesOn(worksheet) ?? {}, [worksheet]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<IOGridApi<SheetRow>>(null);
   const hasMedia = !!worksheet && (worksheet.getImages().length > 0 || worksheet.getCharts().length > 0);
   const hiddenRows = useMemo(() => {
-    const offset = sheetSource?.formatting.headerPromoted ? 1 : 0;
-    return state?.rows.filter((row) => worksheet?.findRow(row.__rowIdx + 1 + offset)?.hidden).map((row) => row.__rowIdx) ?? [];
+    const first = sheetSource?.firstRowNumber ?? 1;
+    return state?.rows.filter((row) => worksheet?.findRow(row.__rowIdx + first)?.hidden).map((row) => row.__rowIdx) ?? [];
   }, [state, worksheet, sheetSource]);
   const rowHeight = ROW_HEIGHT_BY_DENSITY[density];
   const { rowHeights, pxToPoints } = useSheetRowHeights(state, rowHeight);
@@ -295,7 +296,6 @@ export function XlsxGrid({
   const onFrozenColumnsChange = useCallback((columns: number) => {
     doc.setFreeze(sheetName, doc.sheet(sheetName)?.frozen.rows ?? 0, columns);
   }, [doc, sheetName]);
-  const onFormulaRecalc = useCallback((r: IRecalcResult) => doc.recordFormulaResults(sheetName, r), [doc, sheetName]);
   const onCellNotesChange = useCallback((notes: ICellNote[]) => doc.setNotes(sheetName, notes), [doc, sheetName]);
   const blankRowId = useRef(-1);
   const createRow = useCallback((): SheetRow => ({ __rowIdx: blankRowId.current-- }), []);
@@ -331,11 +331,9 @@ export function XlsxGrid({
   // cellEditor is `unknown`, while OGrid wants @alaarab/ogrid-react's
   // narrower variant.
   //
-  // Formulas: the sheet state stores engine-evaluable formulas as "=..."
-  // text in the rows. Passing onUndo makes the document the owner of the
-  // history, and in that mode the grid's engine follows formula text in
-  // the data (loads it on mount, re-reads it after edits and undo), while
-  // every formula edit arrives at onCellValueChanged as text to store.
+  // Formulas: the rows have them as "=..." text, and the document calculates
+  // them, for all sheets together. The document also has the history (onUndo),
+  // and every formula edit arrives at onCellValueChanged as text to store.
   //
   // Virtual scrolling: a spreadsheet sheet can be tens or hundreds of
   // thousands of rows long, so the grid runs fully virtualized.
@@ -350,17 +348,16 @@ export function XlsxGrid({
     data: rows,
     getRowId: (row: SheetRow) => row.__rowIdx,
     hiddenRowIds: hiddenRows,
-    formulaDataAccessor: doc.formulaDataAccessor(sheetName),
     cellReferences: true,
     formulas: true,
-    sheets, namedRanges,
+    formulaEngine, sheetName, namedRanges,
+    ...(doc.options.formulaFunctions ? { formulaFunctions: doc.options.formulaFunctions } : {}),
+    firstRowNumber: source.firstRowNumber,
     dataValidations: state.dataValidations,
     validationSourceResolver: validationResolver,
-    validationSheet: { name: sheetName, rowOffset: source.formatting.headerPromoted ? 1 : 0 },
     allowValidationEditing: editable,
     circleInvalidData,
     ...(editable ? { onDataValidationsChange } : {}),
-    onFormulaRecalc,
     editable,
     allowStructureEdits: editable,
     rangeMove: editable,
@@ -416,9 +413,9 @@ export function XlsxGrid({
           {columns.length.toLocaleString()} of {truncated.columnCount.toLocaleString()} columns (sheet too large to load in full).
         </div>
       )}
-      {/* One grid per sheet state: the formula engine loads a sheet's formulas once per OGrid instance. */}
+      {/* A grid keeps the widths columns were dragged to, which belong to other columns once some came or went. */}
       <OGrid<SheetRow> key={gridKeyFor(state)} {...gridProps} ref={apiRef} />
-      {hasMedia && <Suspense fallback={null}><MediaLayer worksheet={worksheet} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.formatting.headerPromoted} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
+      {hasMedia && <Suspense fallback={null}><MediaLayer worksheet={worksheet} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.firstRowNumber === 2} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
     </div>
   );
 }

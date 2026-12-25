@@ -36,7 +36,8 @@ test.each(['Insert 2 columns left', 'Insert 2 columns right', 'Delete 2 columns'
   await screen.findByText('one');
   fireEvent.pointerDown(container.querySelector('thead [data-col-header-index="1"]') as HTMLElement, { button: 0 });
   fireEvent.pointerDown(container.querySelector('thead [data-col-header-index="2"]') as HTMLElement, { button: 0, shiftKey: true });
-  const cell = container.querySelector('[data-row-index="0"][data-col-index="1"]') as HTMLElement;
+  // Column 0 has the row numbers.
+  const cell = container.querySelector('[data-row-index="0"][data-col-index="2"]') as HTMLElement;
   fireEvent.contextMenu(cell);
   fireEvent.click(await screen.findByText(label));
   const length = label.startsWith('Delete') ? 2 : 6;

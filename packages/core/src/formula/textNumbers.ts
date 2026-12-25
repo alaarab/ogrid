@@ -4,6 +4,8 @@
  * with US settings.
  */
 
+import { dayShift } from './dateSystem';
+
 const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
 const NUMBER = /^([+-]?)\s*([$€£¥]?)\s*([+-]?)((?:\d[\d,]*)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*([€£¥]?)\s*(%?)$/i;
 const DATES: ReadonlyArray<[RegExp, (parts: string[]) => [year: string, month: string, day: string]]> = [
@@ -29,7 +31,8 @@ function daySerial(text: string): number | undefined {
     if (year < 1900 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== Number(d)) return undefined;
     // Excel counts a 29th of February in 1900.
     const serial = days + 25_568;
-    return serial >= 60 ? serial + 1 : serial;
+    const day = (serial >= 60 ? serial + 1 : serial) - dayShift();
+    return day < 0 ? undefined : day;
   }
   return undefined;
 }

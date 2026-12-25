@@ -93,13 +93,15 @@ describe('an engine with the formulas of several sheets', () => {
     const engine = new FormulaEngine();
     let value = 1;
     engine.registerSheet('One', { getCellValue: (col, row) => col === 0 && row === 0 ? value : undefined, getRowCount: () => 1, getColumnCount: () => 1 });
-    const loaded = engine.loadFormulas([
+    engine.take([
       { sheet: 'One', col: 1, row: 0, formula: '=A1*2', result: 99 },
       { sheet: 'One', col: 2, row: 0, formula: '=SEQUENCE(2,1,B1)', result: [[99], [100]] },
       { sheet: 'One', col: 3, row: 0, formula: '=SUM(C1:C2)', result: 199 },
       { sheet: 'One', col: 4, row: 0, formula: '=B1+1' },
     ]);
-    expect(loaded.updatedCells.map(({ col }) => col)).toEqual([4]);
+    expect([engine.isWaiting, engine.getValue(4, 0, 'One')]).toEqual([true, undefined]);
+    expect(engine.update([]).updatedCells.map(({ col }) => col)).toEqual([4]);
+    expect(engine.isWaiting).toBe(false);
     const row = () => [1, 2, 3, 4].map((col) => engine.getValue(col, 0, 'One'));
     expect([row(), engine.getValue(2, 1, 'One')]).toEqual([[99, 99, 199, 100], 100]);
     value = 5;
@@ -111,7 +113,7 @@ describe('an engine with the formulas of several sheets', () => {
     const engine = new FormulaEngine();
     let value = 1;
     engine.registerSheet('One', { getCellValue: (col) => col === 0 ? value : undefined, getRowCount: () => 1, getColumnCount: () => 1 });
-    engine.loadFormulas([
+    engine.take([
       { sheet: 'One', col: 1, row: 0, formula: '=CUBEVALUE(A1)', result: 7 },
       { sheet: 'One', col: 2, row: 0, formula: '=B1+A1', result: 8 },
       { sheet: 'One', col: 3, row: 0, formula: '=CUBESET(A1)' },
@@ -123,11 +125,21 @@ describe('an engine with the formulas of several sheets', () => {
     expect(engine.getValue(2, 0, 'One')).toBe(4);
   });
 
+  it('calculates stale results anew, and keeps them where it cannot', () => {
+    const engine = new FormulaEngine();
+    engine.registerSheet('One', { getCellValue: (col) => col === 0 ? 1 : undefined, getRowCount: () => 1, getColumnCount: () => 1 });
+    const stale = (col: number, formula: string, result: unknown) => ({ sheet: 'One', col, row: 0, formula, result, isStale: true });
+    engine.take([stale(1, '=A1*2', 99), stale(2, '=CUBEVALUE(A1)', 7), stale(3, '=C1+B1', 99), stale(4, '=Gone!A1', 5)]);
+    expect([1, 2, 3, 4].map((col) => engine.getValue(col, 0, 'One'))).toEqual([99, 7, 99, 5]);
+    expect(engine.update([]).updatedCells.map(({ col, oldValue, newValue }) => [col, oldValue, newValue])).toEqual([[1, 99, 2], [3, 99, 9]]);
+    expect([1, 2, 3, 4].map((col) => engine.getValue(col, 0, 'One'))).toEqual([2, 7, 9, 5]);
+  });
+
   it('says what depends on what, across sheets', () => {
     const book = workbook({ One: [[1, '=A1']], Two: [['=One!B1']] });
     expect(book.engine.getDependents(1, 0, 'One').map(({ cellKey }) => fromCellKey(cellKey))).toEqual([{ sheet: 'Two', col: 0, row: 0 }]);
     expect(book.engine.getPrecedents(0, 0, 'Two').map(({ cellKey, value }) => [fromCellKey(cellKey).col, value])).toEqual([[1, 1], [0, 1]]);
-    expect(book.engine.getSheetsReadBy('Two')).toEqual(new Set(['One']));
+    expect(book.engine.sheetsRead?.has('One')).toBe(true);
     expect(book.engine.getAllFormulas()).toEqual([{ sheet: 'One', col: 1, row: 0, formula: '=A1' }, { sheet: 'Two', col: 0, row: 0, formula: '=One!B1' }]);
   });
 
@@ -135,6 +147,45 @@ describe('an engine with the formulas of several sheets', () => {
     const { engine } = workbook({ One: [[1]] });
     expect(['=SUM(A1)', '=LET(x,1,x)', '=one!A1', '=1/0'].map((formula) => engine.canCalculate(formula, 'One'))).toEqual([true, true, true, true]);
     expect(['=CUBEVALUE(A1)', '=Other!A1', '=SUM(Other!A:A)', '=Unknown', '=1+', '=IF(1,2,NOPE())'].map((formula) => engine.canCalculate(formula, 'One'))).toEqual(Array(6).fill(false));
+  });
+
+  it('takes names for constants and formulas, and not for themselves', () => {
+    const engine = new FormulaEngine();
+    engine.registerSheet('One', { getCellValue: (col, row) => [[1], [2], [3]][row]?.[col], getRowCount: () => 3, getColumnCount: () => 1 }, {
+      Rate: '0.5', Total: 'SUM(One!$A:$A)', Share: 'Total*Rate', Loop: 'Loop+1', Gone: 'One!#REF!', Two: '(One!$A$1,One!$A$3)',
+    });
+    const names = ['Rate', 'Total', 'Share', 'Loop', 'Gone', 'Two'];
+    engine.loadFormulas(names.map((name, i) => ({ sheet: 'One', col: 1 + i, row: 0, formula: `=${name}` })));
+    expect(names.map((_, i) => String(engine.getValue(1 + i, 0, 'One')))).toEqual(['0.5', '6', '3', '#NAME?', '#REF!', '#NAME?']);
+    expect(names.map((name) => engine.canCalculate(name, 'One'))).toEqual([true, true, true, false, true, false]);
+  });
+
+  it('gives up on names that unfold without end', () => {
+    const names = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`n_${i}`, i ? `n_${i - 1}+n_${i - 1}` : '1']));
+    const engine = new FormulaEngine({ namedRanges: names });
+    expect([engine.canCalculate('=n_5'), engine.canCalculate('=n_59')]).toEqual([true, false]);
+  });
+
+  it('counts days from 1904 for files that do', () => {
+    const day = new Date(Date.UTC(2024, 0, 15));
+    const accessor = { getCellValue: () => day, getRowCount: () => 1, getColumnCount: () => 1 };
+    const results = (date1904: boolean) => {
+      const engine = new FormulaEngine({ date1904 });
+      const formulas = ['=A1*1', '=A1+1', '=DATE(2024,1,15)-A1', '=YEAR(43844)', '=WEEKDAY(A1)', '=TEXT(A1,"yyyy")', '="2024-01-16"-1', '=A1'];
+      engine.loadFormulas(formulas.map((formula, i) => ({ col: 1 + i, row: 0, formula })), accessor);
+      return formulas.map((_, i) => engine.getValue(1 + i, 0));
+    };
+    expect(results(true)).toEqual([43844, 43845, 0, 2024, 2, '2024', 43844, day]);
+    expect(results(false)).toEqual([45306, 45307, 0, 2020, 2, '2024', 45306, day]);
+  });
+
+  it('calculates again when rows are hidden', () => {
+    let hidden = -1;
+    const engine = new FormulaEngine();
+    engine.registerSheet('One', { getCellValue: (col, row) => col ? undefined : row + 1, getRowCount: () => 3, getColumnCount: () => 1, isRowHidden: (row) => row === hidden });
+    engine.loadFormulas([{ sheet: 'One', col: 1, row: 0, formula: '=SUBTOTAL(109,A:A)' }, { sheet: 'One', col: 2, row: 0, formula: '=B1*2' }, { sheet: 'One', col: 3, row: 0, formula: '=SUM(A:A)' }]);
+    hidden = 1;
+    expect(engine.onRowVisibilityChanged().updatedCells.map(({ col, newValue }) => [col, newValue])).toEqual([[1, 4], [2, 8]]);
   });
 
   it('evaluates outside of cells with the cells of a sheet around', () => {

@@ -11,10 +11,9 @@ export const noteText = (note: CellNote | undefined): string => note?.texts.map(
  * Notes on the sheet's loaded data cells. Notes on the promoted header row or
  * outside the loaded area are left alone (they pass through export untouched).
  */
-export function readSheetNotes(sheet: Worksheet, { rows, columns, formatting }: SheetGridData): ICellNote[] {
-  const first = formatting.headerPromoted ? 2 : 1;
+export function readSheetNotes(sheet: Worksheet, { rows, columns, firstRowNumber }: SheetGridData): ICellNote[] {
   return [...sheet.content.notes.cells]
-    .map(([cell, note]) => ({ row: cell.row - first, col: cell.col - 1, text: noteText(note) }))
+    .map(([cell, note]) => ({ row: cell.row - firstRowNumber, col: cell.col - 1, text: noteText(note) }))
     .filter(({ row, col, text }) => text && row >= 0 && row < rows.length && col < columns.length)
     .sort((a, b) => a.row - b.row || a.col - b.col)
     .map(({ row, col, text }) => ({ rowId: row, columnId: indexToColumnLetter(col), text }));

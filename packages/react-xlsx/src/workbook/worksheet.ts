@@ -6,7 +6,7 @@ import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseA
 import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
 import { translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
-import { Turns, type Steps } from './steps';
+import { runInTurns, runThrough, type Steps } from './steps';
 import { applyMove, checkRoom, type Move } from './structure';
 import { Table, type TableDefinition } from './tables';
 import { toFileFormula } from '../formulaReferences';
@@ -35,25 +35,45 @@ export class Worksheet {
   constructor(readonly workbook: Workbook, readonly id: number, private title: string, /** @internal The sheet's place in the source file. */ readonly part?: string) {}
 
   private reading: { content: SheetContent; steps: Steps | undefined } | undefined;
+  /** What is wrong with a damaged sheet, so that finding out takes time only once. */
+  private damage: { error: unknown } | undefined;
 
   /** @internal Everything on the sheet, read on first use. */
   get content(): SheetContent {
-    while (!this.opened) this.readOn();
-    return this.opened;
+    return this.opened ?? runThrough(this.readSteps());
   }
   /**
    * Read the sheet from its file, bit by bit, so that a page stays responsive.
    * Without this a sheet is read in one go when something first uses it.
    */
   async load(signal?: AbortSignal): Promise<void> {
-    const turns = new Turns(signal);
+    await runInTurns(this.readSteps(), signal);
+  }
+  /** @internal The same in steps, which can be shared by all that want the sheet. */
+  *readSteps(): Steps<SheetContent> {
     while (!this.opened) {
-      await turns.next();
       this.readOn();
+      if (!this.opened) yield;
     }
+    return this.opened;
+  }
+  /** @internal The sheet as the file has it, to read it without opening it here: a sheet that isn't open is saved as it is. */
+  twin(workbook = this.workbook): Worksheet {
+    const twin = new Worksheet(workbook, this.id, this.title, this.part);
+    twin.movesSeen = this.movesSeen;
+    twin.damage = this.damage;
+    return twin;
+  }
+  /** @internal Open the sheet with what its twin has read already. */
+  openAs(twin: Worksheet): void {
+    if (this.opened || !twin.opened) return;
+    this.opened = twin.opened.copyTo(this);
+    this.movesSeen = twin.movesSeen;
+    this.reading = undefined;
   }
   /** Read some more. `opened` is only set once all of it is in. */
   private readOn(): void {
+    if (this.damage) throw this.damage.error;
     if (!this.reading) {
       const content = new SheetContent(this);
       this.reading = { content, steps: this.workbook.source?.read(content) };
@@ -68,6 +88,7 @@ export class Worksheet {
     } catch (error) {
       this.reading = undefined;
       this.opened = undefined;
+      this.damage = { error };
       throw error;
     }
     if (more) { this.opened = undefined; return; }
