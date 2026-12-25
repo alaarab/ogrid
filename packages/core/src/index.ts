@@ -166,6 +166,7 @@ export { processClientSideData } from './utils';
 export type { IClientSideDataOptions } from './utils';
 
 // Utils  -  conditionFilter
+export { conditionFilterNeedsColumnValues } from './workers/sortFilterPrimitives';
 export {
   CONDITION_OPERATORS,
   getConditionOperatorLabel,

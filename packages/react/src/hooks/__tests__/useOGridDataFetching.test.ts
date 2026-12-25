@@ -69,6 +69,20 @@ describe('useOGridDataFetching  -  client-side sync path', () => {
     expect(result.current.displayTotalCount).toBe(5);
   });
 
+  it('recalculates Top 1 after an insertion and a deletion', () => {
+    const params = makeParams({
+      getRowId: row => row.id,
+      stableFilters: { age: { type: 'condition', value: { kind: 'number', conditions: [{ operator: 'top', value: 1 }] } } },
+    });
+    const { result, rerender } = renderHook((displayData: TestRow[]) => useOGridDataFetching({ ...params, displayData }),
+      { initialProps: testData.slice(0, 2) });
+    expect(result.current.displayItems.map(row => row.age)).toEqual([30]);
+    rerender([...testData.slice(0, 2), testData[4]!]);
+    expect(result.current.displayItems.map(row => row.age)).toEqual([30]);
+    rerender([testData[1]!, testData[4]!]);
+    expect(result.current.displayItems.map(row => row.age)).toEqual([25]);
+  });
+
   it('sorts client-side data', () => {
     const { result } = renderHook(() =>
       useOGridDataFetching(makeParams({

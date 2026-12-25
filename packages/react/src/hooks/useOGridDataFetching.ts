@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { processClientSideData } from '../utils';
 import {
   computeHiddenGaps,
+  conditionFilterNeedsColumnValues,
   processClientSideDataAsync,
   shouldUseWorkerSort,
   isWindowedDataSource,
@@ -259,6 +260,9 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const placeAddedInSourceOrderRef = useRef(false);
   placeAddedInSourceOrderRef.current = structureChanged;
 
+  const needsWholeColumn = Object.values(stableFilters).some(filter =>
+    filter?.type === 'condition' && conditionFilterNeedsColumnValues(filter.value));
+
   // Current filters only (no sort): applied to rows inserted since the snapshot
   // was taken, so a new row that doesn't match stays hidden.
   const filterRows = useCallback(
@@ -277,7 +281,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // replaced dataset) and a full re-sort is due.
     const snapshot = snapshotRef.current;
     const applied = snapshot
-      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current)
+      ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current, needsWholeColumn)
       : null;
     let orderedRows: T[];
     if (applied) {
@@ -301,7 +305,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     return { items: pageWindow(shownRows, page, pageSize), totalCount: total, all: shownRows, gaps };
     // Note: sortVersion is implicitly tracked via trackResort / snapshotRef.current === null
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClientSide, useWorker, displayData, columns, stableFilters, clientDataOptions, sortVersion, sortKey, page, pageSize, paginate, filterRows, getRowIdRef, hiddenRowIds]);
+  }, [isClientSide, useWorker, displayData, columns, stableFilters, clientDataOptions, sortVersion, sortKey, page, pageSize, paginate, filterRows, getRowIdRef, hiddenRowIds, needsWholeColumn]);
 
   // Stabilize callback refs so inline dataSource/onError don't cause infinite re-fetches.
   const dataSourceRef = useLatestRef(dataSource);
@@ -351,7 +355,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     // O(n) by id or position - no worker round trip needed). `null` means a
     // full re-sort is due (invalidated above, duplicate ids, replaced dataset).
     const snapshot = asyncSnapshotRef.current;
-    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current) : null;
+    const applied = snapshot ? applySnapshot(snapshot, displayData, getRowIdRef.current, filterRows, unsorted ? 'source' : placeAddedInSourceOrderRef.current ? 'insert' : 'keep', insertPlaceRef?.current, needsWholeColumn) : null;
     if (applied) {
       asyncSnapshotRef.current = applied.snapshot;
       commitRows(applied.rows);
@@ -380,7 +384,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds]);
+  }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds, needsWholeColumn]);
 
   // --- Server-side data fetching ---
   const [serverItems, setServerItems] = useState<T[]>([]);
