@@ -178,7 +178,7 @@ const ONE_VALUE = new Map<string, TakesOne>((
   'CEILING.MATH FLOOR.MATH EVEN ODD QUOTIENT FACT COMBIN PERMUT ISODD ISEVEN ISNONTEXT WEEKDAY WEEKNUM ISOWEEKNUM DAYS DAYS360 DATEDIF EDATE EOMONTH YEARFRAC DATEVALUE TIMEVALUE NUMBERVALUE FIXED DOLLAR ADDRESS PMT PV FV NPER SLN'
 ).split(' ').map((name): [string, TakesOne] => [name, each]).concat([
   ['VLOOKUP', (i) => i === 0 || i === 2], ['HLOOKUP', (i) => i === 0 || i === 2], ['LOOKUP', first], ['MATCH', first], ['XMATCH', first], ['XLOOKUP', first],
-  ['INDEX', (i) => i > 0], ['LARGE', second], ['SMALL', second], ['RANK', first], ['TEXTBEFORE', firstTwo], ['TEXTAFTER', firstTwo],
+  ['INDEX', (i) => i > 0], ['LARGE', second], ['SMALL', second], ['RANK', first], ['TEXTBEFORE', (i) => i !== 1], ['TEXTAFTER', (i) => i !== 1],
   ['PERCENTILE', second], ['PERCENTILE.INC', second], ['QUARTILE', second], ['QUARTILE.INC', second], ['NETWORKDAYS', firstTwo], ['WORKDAY', firstTwo],
   ['COUNTIF', second], ['SUMIF', second], ['AVERAGEIF', second], ['COUNTIFS', (i) => i % 2 === 1],
   ...['SUMIFS', 'AVERAGEIFS', 'MAXIFS', 'MINIFS'].map((name): [string, TakesOne] => [name, (i) => i > 0 && i % 2 === 0]),
@@ -228,6 +228,9 @@ function substituteNames(node: ASTNode, bindings: ReadonlyMap<string, ASTNode>):
   }
 }
 
+/** Functions that take one reference at a time and answer with an array when OFFSET or INDIRECT gives them several. */
+const TAKES_REFERENCES = /* @__PURE__ */ new Set(['SUMIF', 'SUMIFS', 'COUNTIF', 'COUNTIFS', 'AVERAGEIF', 'AVERAGEIFS', 'MAXIFS', 'MINIFS', 'COUNTBLANK', 'SUBTOTAL', 'N', 'T']);
+
 /** `A1:INDEX(..)` and `A1:C3 INDEX(..)`, see `FunctionCallNode`. */
 const isOperator = (name: string) => name === ':' || name === ' ';
 
@@ -260,6 +263,23 @@ export class FormulaEvaluator implements IEvaluator {
 
   getFunction(name: string): IFormulaFunction | undefined {
     return this.functions.get(name);
+  }
+
+  /** How many calls and operators are waiting for each other now, in all formulas together. */
+  get level(): number { return this.waiting + this.depth; }
+  private waiting = 0;
+
+  /** The value of a cell's formula. Another formula can be waiting for it, and each has its own limits. */
+  calculate(node: ASTNode, context: IFormulaContext): unknown {
+    const { depth, steps, waiting } = this;
+    this.waiting += depth;
+    this.depth = 0;
+    try {
+      return this.evaluate(node, context);
+    } finally {
+      [this.depth, this.steps, this.waiting] = [depth, steps, waiting];
+      if (depth) countDaysFrom1904(this.date1904);
+    }
   }
 
   evaluate(node: ASTNode, context: IFormulaContext): unknown {
@@ -428,6 +448,15 @@ export class FormulaEvaluator implements IEvaluator {
     }
 
     const takesOne = takesOneOf(name, fn);
+    if (TAKES_REFERENCES.has(name)) {
+      // One result for each of the references that OFFSET(A1,{0,1},0) stands for.
+      const references = args.map((arg, i) => takesOne?.(i) ? undefined : this.referencesOf(arg, context));
+      args = args.map((arg, i) => references[i]?.length === 1 && references[i]?.[0]?.length === 1 ? references[i]?.[0]?.[0] ?? arg : arg);
+      if (references.some((rows) => rows && (rows.length > 1 || (rows[0]?.length ?? 0) > 1))) {
+        const lists = args.map((arg, i) => references[i] ?? (takesOne?.(i) ? this.evaluate(arg, context) : undefined));
+        return this.evaluateEach(fn, args, lists, (i) => references[i] !== undefined || (takesOne?.(i) ?? false), context, (cell, i) => references[i] ? cell as ASTNode : valueNode(cell));
+      }
+    }
     if (!takesOne) return fn.evaluate(args, context, this);
     const values = args.map((arg, i) => takesOne(i) ? this.evaluate(arg, context) : undefined);
     if (values.some(Array.isArray)) return this.evaluateEach(fn, args, values, takesOne, context);
@@ -442,7 +471,7 @@ export class FormulaEvaluator implements IEvaluator {
   }
 
   /** Calls a function once for each value of the arrays among `values`. */
-  private evaluateEach(fn: IFormulaFunction, args: ASTNode[], values: unknown[], takesOne: TakesOne, context: IFormulaContext): unknown {
+  private evaluateEach(fn: IFormulaFunction, args: ASTNode[], values: unknown[], takesOne: TakesOne, context: IFormulaContext, nodeOf: (cell: unknown, index: number) => ASTNode = valueNode): unknown {
     // The other arguments are the same every time.
     const nodes = args.map((arg, i) => {
       if (takesOne(i)) return arg;
@@ -451,7 +480,7 @@ export class FormulaEvaluator implements IEvaluator {
     });
     return mapArrays(values, context, (cells) => {
       try {
-        const result = fn.evaluate(nodes.map((node, i) => takesOne(i) && !isLeftOut(node) ? valueNode(cells[i]) : node), context, this);
+        const result = fn.evaluate(nodes.map((node, i) => !takesOne(i) || isLeftOut(node) ? node : cells[i] instanceof FormulaError ? { kind: 'error', error: cells[i] } : nodeOf(cells[i], i)), context, this);
         const one = Array.isArray(result) ? result[0]?.[0] : result;
         return typeof one === 'number' && !Number.isFinite(one) ? new FormulaError('#NUM!', 'Non-finite result') : one;
       } catch (error) {
@@ -459,6 +488,24 @@ export class FormulaEvaluator implements IEvaluator {
         throw error;
       }
     });
+  }
+
+  /** The references that a call of OFFSET or INDIRECT stands for, by row and column. With arrays as arguments they are several. */
+  private referencesOf(node: ASTNode, context: IFormulaContext): ASTNode[][] | undefined {
+    if (node.kind !== 'functionCall' || (node.name !== 'OFFSET' && node.name !== 'INDIRECT')) return undefined;
+    const { name, args } = node;
+    const fn = this.functions.get(name);
+    if (!fn?.reference || args.length < fn.minArgs || args.length > fn.maxArgs) return undefined;
+    const from = name === 'OFFSET' ? 1 : 0;
+    const values = args.map((arg, i) => i < from ? undefined : this.evaluate(arg, context));
+    return asArray(mapArrays(values, context, (cells) => {
+      try {
+        return resolveReference(fn.reference?.(args.map((arg, i) => i < from || isLeftOut(arg) ? arg : valueNode(cells[i])), context, this), context);
+      } catch (error) {
+        if (error instanceof FormulaError) return { kind: 'error', error };
+        throw error;
+      }
+    })) as ASTNode[][];
   }
 
   /** The cells a function call stands for, as OFFSET does, or else a node that gives its value. */

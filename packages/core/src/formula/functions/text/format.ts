@@ -3,7 +3,7 @@ import { mapArrays } from '../../arrays';
 import { serialValue, toNumber, toText } from '../../evaluator';
 import { MAX_TEXT_LENGTH } from '../../limits';
 import { FormulaError, type IFormulaFunction } from '../../types';
-import { formatWithNumFmt, isDateFormat } from '../../../numberFormat';
+import { decimalText, formatWithNumFmt, isDateFormat } from '../../../numberFormat';
 import { dayShift } from '../../dateSystem';
 import { MAX_DATE_SERIAL } from '../date/shared';
 import { roundTo } from '../math/rounding';
@@ -15,7 +15,7 @@ const WINDOWS = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘�
 function fixed(args: Args, hasCommas: boolean): string {
   const digits = args.whole(1, 2);
   if (digits > 100) throw new FormulaError('#VALUE!', 'Too many decimals');
-  const text = Math.abs(roundTo(args.number(0), digits)).toFixed(Math.max(digits, 0));
+  const text = decimalText(Math.abs(roundTo(args.number(0), digits)), Math.max(digits, 0));
   // Not after the point. A lookbehind would say so too, but older versions of Safari can't read one.
   return hasCommas ? text.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ',')) : text;
 }

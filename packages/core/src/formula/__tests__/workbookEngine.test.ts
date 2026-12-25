@@ -194,4 +194,32 @@ describe('an engine with the formulas of several sheets', () => {
       { home: 'Two', changes: [{ col: 1, row: 0, value: 30 }] });
     expect([evaluate('=A1+B1', { col: 0, row: 0 }, { col: 0, row: 0 }), evaluate('=One!A1', { col: 0, row: 0 }, { col: 0, row: 0 })]).toEqual([32, 1]);
   });
+
+  it('finds out what is on a sheet that may not be there', () => {
+    const book = workbook({ One: [['One', 'Two']], Sum: [['=SUM(SUMIF(INDIRECT("\'"&One!A1:B1&"\'!A1:B1"),">1"))', '=IF(ISREF(INDIRECT("\'"&One!B1&"\'!A1")),1,0)', '=ROWS(INDIRECT("Two!A1:A9"))', '=ISREF(INDIRECT("nothing"))']] });
+    const show = () => [0, 1, 2, 3].map((col) => book.value('Sum', col, 0));
+    expect(show()).toEqual(['#REF!', 0, '#REF!', false]);
+    const two: IGridDataAccessor = { getCellValue: () => 5, getRowCount: () => 1, getColumnCount: () => 2 };
+    book.engine.registerSheet('Two', two);
+    book.engine.onSheetChanged('Two', two);
+    expect(show()).toEqual([10, 1, 9, false]);
+  });
+
+  it('reads formulas again when sheets come and go', () => {
+    const engine = new FormulaEngine();
+    const grid: IGridDataAccessor = { getCellValue: () => undefined, getRowCount: () => 1, getColumnCount: () => 1 };
+    const one = (value: number): IGridDataAccessor => ({ ...grid, getCellValue: () => value });
+    const value = (col: number) => { const result = engine.getValue(col, 0); return result instanceof FormulaError ? result.type : result; };
+    engine.loadFormulas([{ col: 0, row: 0, formula: '=SUM(Jan:Mar!A1)' }, { col: 1, row: 0, formula: '=Jan!Rate*2' }, { col: 2, row: 0, formula: '=A1+1' }], grid);
+    expect([0, 1, 2].map(value)).toEqual(['#NAME?', '#NAME?', '#NAME?']);
+    for (const [i, name] of ['Jan', 'Feb', 'Mar'].entries()) engine.registerSheet(name, one(10 ** i), i ? undefined : { Rate: 'Jan!A1' });
+    engine.onSheetChanged('Jan', grid);
+    expect([0, 1, 2].map(value)).toEqual([111, 2, 112]);
+    engine.unregisterSheet('Feb');
+    engine.onSheetChanged('Feb', grid);
+    expect([0, 1, 2].map(value)).toEqual([101, 2, 102]);
+    engine.registerSheet('Jan', one(3), { Rate: 'Mar!A1' });
+    engine.recalcAll(grid);
+    expect([0, 1, 2].map(value)).toEqual([103, 200, 104]);
+  });
 });

@@ -19,6 +19,7 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     maxArgs: 1,
     evaluate(args: ASTNode[], context: IFormulaContext): unknown {
       const arg = resolveReference(args[0], context);
+      if (arg?.kind === 'error') return arg.error;
       if (!arg || (arg.kind !== 'range' && arg.kind !== 'cellRef')) return new FormulaError('#VALUE!', 'COUNTBLANK requires a reference');
       if (arg.kind === 'cellRef') { const value = context.getCellValue(arg.address); return value === null || value === undefined || value === '' ? 1 : 0; }
       const data = context.getRangeValues({ start: arg.start, end: arg.end });
@@ -160,9 +161,14 @@ export function registerInfoFunctions(registry: Map<string, IFormulaFunction>): 
     minArgs: 1,
     maxArgs: 1,
     evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      // In formula engine context: TRUE if the argument is a cell or range reference node
-      const arg = resolveReference(args[0], context);
-      return arg !== undefined && (arg.kind === 'cellRef' || arg.kind === 'range' || arg.kind === 'areas');
+      try {
+        const arg = resolveReference(args[0], context);
+        return arg !== undefined && (arg.kind === 'cellRef' || arg.kind === 'range' || arg.kind === 'areas');
+      } catch (error) {
+        // INDIRECT found no such cells: this is how people ask whether a sheet exists.
+        if (error instanceof FormulaError) return false;
+        throw error;
+      }
     },
   });
 }

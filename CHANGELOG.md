@@ -86,6 +86,13 @@ All notable changes to OGrid will be documented in this file.
 - **Clearing the sort restores the order of your data**: rows used to stay in the last sorted order.
 - **Clicking outside a popover editor keeps what you picked** (date, time, color, slider, tags and your own editors), as it does for the text editor. Escape still discards it.
 - **Clearer names for screen readers**: a header is announced by its column name alone, without its filter, menu and resize buttons; the grid, cell editors and filter boxes have names; and a filter button says when its filter is active (`Filter Status, active`). Tests that look these up by label may need a role as well, for example `getByRole('checkbox', { name: 'Status' })`.
+- **Formulas that find their cells by calculating**: totals can name their own cell, as in `=SUM(B1:OFFSET(B4,-1,0))` in B4 or `=SUM(C$1:INDEX(C:C,ROW()-1))`. They showed `#CIRC!`. `A2:INDEX(C:C,9)` is up to date when a cell in between changes, and what `INDIRECT` or `OFFSET` leads to no longer depends on the order of the formulas.
+- `INDIRECT` and `OFFSET` with an array give one result for each reference inside `SUMIF`, `COUNTIF`, `SUBTOTAL`, `N` and similar functions, as in Excel. So `=SUMPRODUCT(SUMIF(INDIRECT("'"&Sheets&"'!A1:A9"),"x",INDIRECT("'"&Sheets&"'!B1:B9")))` adds up all sheets instead of the first. Elsewhere such an array is `#VALUE!`.
+- `ISREF(INDIRECT("'Name'!A1"))` is `FALSE` when there is no such sheet, and `=SUM(Jan:Mar!B2)` follows sheets that are added or removed later.
+- `TEXTSPLIT`, `TEXTBEFORE` and `TEXTAFTER` take several delimiters (`{"-","_"}`). They used the first one only.
+- Thousands of formulas that spill load 14 times faster or more: 10,000 take 0.4 s instead of 5.8 s.
+- Formula suggestions know names such as `Umsätze`, and the argument hint is right after `Sales[[#Totals],[Net]]`.
+- Number formats write zeros after the 15 digits that Excel has: 0.1 with 20 decimals ends in zeros and no longer in `555`.
 - `OFFSET` without a height and width returns a block as large as its reference, as in Excel, so `=SUM(OFFSET(B1:B2,2,0))` adds two cells instead of one.
 
 ### Fixed

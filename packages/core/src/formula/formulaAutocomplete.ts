@@ -39,15 +39,15 @@ export interface IFormulaCaretContext {
 const EMPTY_CONTEXT: IFormulaCaretContext = { token: null, call: null, inString: false };
 
 function isNameStart(c: string | undefined): boolean {
-  return c !== undefined && /[A-Za-z_]/.test(c);
+  return c !== undefined && /[\p{L}_\\]/u.test(c);
 }
 
 function isNameChar(c: string | undefined): boolean {
-  return c !== undefined && /[A-Za-z0-9_.]/.test(c);
+  return c !== undefined && /[\p{L}\p{N}_.\\]/u.test(c);
 }
 
 /** Characters after which a function name or named range can start. */
-const TOKEN_BOUNDARY = /[=+\-*/^&%<>,(:{\s]/;
+const TOKEN_BOUNDARY = /[=+\-*/^&%<>,(:{@\s]/;
 
 interface Frame {
   kind: 'call' | 'group' | 'array';
@@ -68,6 +68,8 @@ export function getFormulaCaretContext(text: string, caret: number): IFormulaCar
   const stack: Frame[] = [];
   let inString = false;
   let inQuote = false;
+  /** Open brackets of a table reference such as Sales[[#Totals],[Amount]]. */
+  let brackets = 0;
 
   for (let i = 1; i < end; i++) {
     const ch = text[i];
@@ -85,7 +87,15 @@ export function getFormulaCaretContext(text: string, caret: number): IFormulaCar
       }
       continue;
     }
-    if (ch === '"') inString = true;
+    if (brackets) {
+      // The next character is part of a column's name.
+      if (ch === "'") i++;
+      else if (ch === '[') brackets++;
+      else if (ch === ']') brackets--;
+      continue;
+    }
+    if (ch === '[') brackets++;
+    else if (ch === '"') inString = true;
     else if (ch === "'") inQuote = true;
     else if (ch === '(') {
       let s = i;
@@ -117,7 +127,7 @@ export function getFormulaCaretContext(text: string, caret: number): IFormulaCar
   }
 
   let token: IFormulaCaretToken | null = null;
-  if (!inString && !inQuote) {
+  if (!inString && !inQuote && !brackets) {
     let start = end;
     while (start > 1 && isNameChar(text[start - 1])) start--;
     const before = text[start - 1];

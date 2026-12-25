@@ -85,7 +85,7 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
     const tables = Array.from({ length: args.count }, (_, i) => args.table(i));
     // References alone can end with the data. Next to a computed array they need its size.
     const areAllCells = tables.every(({ area }) => area);
-    const arrays = areAllCells ? tables.map(({ values }) => values) : tables.map(({ values, area }, i) => area ? args.matrix(i) : values);
+    const arrays = areAllCells ? tables.map(({ values }) => values) : tables.map((table, i) => table.area ? args.matrix(i) : table.values);
     const size = (i: number) => areAllCells ? [tables[i]?.rows, tables[i]?.cols] : [arrays[i]?.length, arrays[i]?.[0]?.length];
     if (arrays.some((_, i) => String(size(i)) !== String(size(0)))) return new FormulaError('#VALUE!', 'SUMPRODUCT arrays must have same dimensions');
     let total = 0;
@@ -142,6 +142,7 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       if (fn === undefined) return new FormulaError('#VALUE!', 'SUBTOTAL function_num must be 1-11 or 101-111');
       const refs = args.slice(1).map(arg => resolveReference(arg, context));
       for (const ref of refs) {
+        if (ref.kind === 'error') return ref.error;
         if (ref.kind !== 'range' && ref.kind !== 'cellRef') return new FormulaError('#VALUE!', 'SUBTOTAL arguments must be references');
       }
       const visible = withoutHiddenRows(context, n < 101);

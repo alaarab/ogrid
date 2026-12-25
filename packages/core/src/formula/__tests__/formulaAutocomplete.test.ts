@@ -20,6 +20,18 @@ describe('getFormulaCaretContext', () => {
     expect(at('=A1:IN|')?.token?.prefix).toBe('IN');
   });
 
+  it('finds names in other alphabets, and after @', () => {
+    expect(at('=SUM(Umsä|')?.token).toEqual({ prefix: 'Umsä', start: 5, end: 9 });
+    expect(at('=Um|sätze*2')?.token).toEqual({ prefix: 'Um', start: 1, end: 8 });
+    expect(at('=@SU|')?.token?.prefix).toBe('SU');
+  });
+
+  it('takes what is in the brackets of a table reference as one', () => {
+    expect(at('=ROUND(Sales[[#Totals],[Amount]],|')?.call).toMatchObject({ name: 'ROUND', argIndex: 1 });
+    expect(at("=SUMIFS(Sales['#Items],SU|")).toMatchObject({ call: { name: 'SUMIFS', argIndex: 1 }, token: { prefix: 'SU' } });
+    expect(at('=SUM(Sales[Am|')).toMatchObject({ call: { name: 'SUM', argIndex: 0 }, token: null });
+  });
+
   it('extends the token past the caret for replacement', () => {
     expect(at('=SU|MX+1')?.token).toEqual({ prefix: 'SU', start: 1, end: 5 });
   });

@@ -115,11 +115,13 @@ function tableLookup(isAcross: boolean): IFormulaFunction {
 }
 
 /** Rows and columns `row` to `row + rows` of a table, as a reference when the table is one. */
-function part({ values, area }: ITable, row: number, col: number, rows: number, cols: number): ASTNode {
+function part(table: ITable, row: number, col: number, rows: number, cols: number): ASTNode {
+  const { area } = table;
   if (area) {
     const start = { ...area.start, row: area.start.row + row, col: area.start.col + col };
     return areaNode({ start, end: { ...start, row: start.row + rows - 1, col: start.col + cols - 1 } });
   }
+  const { values } = table;
   if (rows === 1 && cols === 1) return valueNode(values[row]?.[col]);
   return valueNode(values.slice(row, row + rows).map((line) => line.slice(col, col + cols)));
 }
