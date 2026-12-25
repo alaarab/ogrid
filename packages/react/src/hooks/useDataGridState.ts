@@ -430,19 +430,19 @@ export function useDataGridState<T>(
   const livePinned = layoutResult.pinning.pinnedColumns;
   // A windowed source holds only some rows, so merges (which need whole spans) are off there.
   const isWindowed = props.windowed != null;
-  const mergeLayout = useMemo<IMergeLayout | null>(() => {
+  const pageMerges = useMemo(() => {
     if (!mergedCells || mergedCells.length === 0 || isWindowed) return null;
     const pinnedSide = new Map<string, 'left' | 'right' | undefined>();
     for (const c of visibleCols) pinnedSide.set(c.columnId, livePinned[c.columnId] ?? c.pinned);
-    return resolveMergedCells({
-      mergedCells,
-      rowIndexOf: (id) => rowIndexByRowId.get(id),
-      rowCount: items.length,
-      columnIds: visibleCols.map((c) => c.columnId),
-      pinnedSideOf: (id) => pinnedSide.get(id),
-      frozenRows,
+    const columnIds = visibleCols.map(c => c.columnId);
+    return (rows: ReadonlyMap<RowId, number>, rowCount: number) => resolveMergedCells({
+      mergedCells, rowIndexOf: id => rows.get(id), rowCount, columnIds,
+      pinnedSideOf: id => pinnedSide.get(id),
+      frozenRows: resolveFrozenRowCount(props.frozenRows, rowCount),
     });
-  }, [mergedCells, isWindowed, rowIndexByRowId, items.length, visibleCols, livePinned, frozenRows]);
+  }, [mergedCells, isWindowed, visibleCols, livePinned, props.frozenRows]);
+  const mergeLayout = useMemo(() => pageMerges?.(rowIndexByRowId, items.length) ?? null,
+    [pageMerges, rowIndexByRowId, items.length]);
   const mergeLayoutRef = useLatestRef(mergeLayout);
   const colOffsetRef = useLatestRef(colOffset);
   // The active cell of a merged block is always its anchor (top-left) cell.
@@ -741,7 +741,7 @@ export function useDataGridState<T>(
     getFormulaValue: props.getFormulaValue,
     formulaCol,
     formulaRow,
-    mergeLayout,
+    mergeLayout, pageMerges,
     wrapperRef,
   });
 

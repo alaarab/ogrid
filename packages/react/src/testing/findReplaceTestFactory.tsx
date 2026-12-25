@@ -260,6 +260,18 @@ export function createFindReplaceTests(OGrid: React.ComponentType<IOGridProps<Fr
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it('Replace all skips covered cells on other pages and clips merges at page boundaries', async () => {
+      const onChange = jest.fn();
+      const { container, grid } = renderGrid({ onChange, defaultPageSize: 3, pageSizeOptions: [3],
+        mergedCells: [{ rowId: 'r4', columnId: 'note', rowSpan: 3 }] });
+      const input = await openFind(container, grid, 'h');
+      fireEvent.change(input, { target: { value: 'note' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Replace with' }), { target: { value: 'memo' } });
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1 of 7'));
+      fireEvent.click(screen.getByRole('button', { name: 'Replace all' }));
+      expect(onChange.mock.calls.map(([event]) => event.item.id)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4', 'r6', 'r7']);
+    });
+
     it('skips cells hidden under a merged cell and lands on the anchor', async () => {
       // r0's note spans rows 0-2, hiding "note 1" and "note 2".
       const { container, grid } = renderGrid({ mergedCells: [{ rowId: 'r0', columnId: 'note', rowSpan: 3 }] });
