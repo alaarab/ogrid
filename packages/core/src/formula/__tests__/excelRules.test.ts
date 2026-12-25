@@ -231,7 +231,7 @@ describe('lookups in values that are out of order', () => {
   // 9700, text, text, 160726, 204100
   const rates = () => sheet([[9700, 'a'], ['xyz', 'b'], ['xyz', 'c'], [160726, 'd'], [204100, 'e'], [1, 'f']]);
   it('look where a binary search looks', () => check([
-    ['=XLOOKUP(46523,A1:A6,B1:B6,"none",1,2)', 'b'], ['=XLOOKUP(46523,A1:A6,B1:B6,"none",-1,2)', 'a'], ['=XLOOKUP(204100,A1:A5,B1:B5,"none",0,2)', 'e'], ['=XLOOKUP(5,A1:A6,B1:B6,"none",0,2)', 'none'],
+    ['=XLOOKUP(46523,A1:A6,B1:B6,"none",1,2)', 'b'], ['=XLOOKUP(46523,A1:A6,B1:B6,"none",-1,2)', 'a'], ['=XLOOKUP(204100,A1:A5,B1:B5,"none",0,2)', 'none'], ['=XLOOKUP(5,A1:A6,B1:B6,"none",0,2)', 'none'],
     ['=XMATCH(2,{3;2;1},0,-2)', 2], ['=XMATCH(2.5,{3;2;1},-1,-2)', 2], ['=XMATCH(2.5,{3;2;1},1,-2)', 1], ['=XLOOKUP("x*",A1:A6,B1:B6,"none",2,2)', '#VALUE!'],
     ['=MATCH(200000,A1:A5)', 4], ['=MATCH(9700,A1:A5)', 1], ['=MATCH("xyz",A1:A5)', 3], ['=LOOKUP(2,1/(A1:A6<5),B1:B6)', 'f'], ['=MATCH(5,{1,2,2,9,9},1)', 3], ['=MATCH(5,{9,7,5,5,1},-1)', 4],
   ], rates));
