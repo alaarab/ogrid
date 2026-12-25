@@ -385,11 +385,9 @@ export function XlsxGrid({
     rangeMove: editable,
     cellDrop: editable,
     ...(editable ? { onCellValueChanged, onCellsMoved, onCellsCopied, onPasteOverflow, onRowsChange, onColumnsChange, createRow } : {}),
-    onUndo,
-    onRedo,
-    canUndo: doc.canUndo(sheetName),
-    canRedo: doc.canRedo(sheetName),
-    onColumnResized,
+    ...(editable ? { onUndo, onRedo, onColumnResized, onRowResized } : {}),
+    canUndo: editable && doc.canUndo(sheetName),
+    canRedo: editable && doc.canRedo(sheetName),
     // Excel notes: shown read-only, editable (undoable, exported) with the grid.
     cellNotes: state.notes,
     ...(editable ? { onCellNotesChange } : {}),
@@ -397,9 +395,8 @@ export function XlsxGrid({
     ...(conditionalFormats?.length ? { conditionalFormats } : {}),
     // Sheet row heights render (variable-height virtual scrolling); dragging a
     // row number's bottom edge resizes a row and is saved on export.
-    rowResize: true,
+    rowResize: editable,
     rowHeights,
-    onRowResized,
     // Merged cells and frozen panes: the document's current freeze is shown;
     // editable grids can change it from the cell context menu (the freeze is
     // saved on export).
@@ -423,6 +420,7 @@ export function XlsxGrid({
       <style>{FILL_OVERLAY_CSS}</style>
       {showToolbar && (
         <FormatToolbar
+          readOnly={!editable}
           document={doc}
           sheetName={sheetName}
           selection={selection}

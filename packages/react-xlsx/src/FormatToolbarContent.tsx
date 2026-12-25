@@ -11,6 +11,7 @@ import type { XlsxWorkbookDocument } from './xlsxDocument';
 
 export interface FormatToolbarProps {
   document: XlsxWorkbookDocument;
+  readOnly?: boolean;
   sheetName: string;
   /** The grid's selected cells: pass its `set` to the grid as `onCellSelectionChange`. */
   selection: SelectionStore;
@@ -25,10 +26,11 @@ const GROUP_ORDER: Group[] = ['history', 'fonts', 'emphasis', 'colors', 'alignme
 
 type Menu = 'fill' | 'fontColor' | 'numFmt' | 'fontFamily' | 'fontSize' | 'borders';
 
-export function FormatToolbar({ document: doc, sheetName, selection, exportFileName }: FormatToolbarProps) {
+export function FormatToolbar({ document: doc, sheetName, selection, exportFileName, readOnly = false }: FormatToolbarProps) {
   useSyncExternalStore(doc.subscribe, doc.getVersion, doc.getVersion);
   const rootRef = useRef<HTMLDivElement>(null);
-  const current = useSyncExternalStore(selection.subscribe, selection.get, selection.get);
+  const selected = useSyncExternalStore(selection.subscribe, selection.get, selection.get);
+  const current = readOnly ? null : selected;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [overflowCount, setOverflowCount] = useState(0);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -144,8 +146,8 @@ export function FormatToolbar({ document: doc, sheetName, selection, exportFileN
     });
     switch (id) {
       case 'history': return <>
-        {iconButton('Undo', <UndoIcon />, () => doc.undo(sheetName), { disabled: !doc.canUndo(sheetName) })}
-        {iconButton('Redo', <RedoIcon />, () => doc.redo(sheetName), { disabled: !doc.canRedo(sheetName) })}
+        {iconButton('Undo', <UndoIcon />, () => doc.undo(sheetName), { disabled: readOnly || !doc.canUndo(sheetName) })}
+        {iconButton('Redo', <RedoIcon />, () => doc.redo(sheetName), { disabled: readOnly || !doc.canRedo(sheetName) })}
       </>;
       case 'fonts': return <>
         <FontFamilyMenu {...menuProps('fontFamily')} current={fontName} fonts={fontChoices} onPick={(name) => style({ kind: 'fontFamily', value: name })} />
