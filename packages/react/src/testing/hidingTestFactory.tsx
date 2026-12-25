@@ -190,6 +190,34 @@ export function createHidingTests(OGrid: OGridComponent): void {
       expect(total(5)).toBe('13');
       expect(total(4)).toBe('7');
     });
+
+    it('SUBTOTAL leaves out the rows that a filter hides, with either code', () => {
+      const props = {
+        columns: columns.map((column) => ({ ...column, filterable: { type: 'text' as const } })), data: [...rows, { id: 5, name: 'All a', qty: 0 }], getRowId: (r: Row) => r.id, formulas: true,
+        initialFormulas: [{ col: 2, row: 4, formula: '=SUBTOTAL(9,B1:B4)' }, { col: 2, row: 3, formula: '=SUBTOTAL(109,B1:B4)' }],
+      } as IOGridProps<Row>;
+      const { container, rerender } = render(<OGrid {...props} />);
+      const totals = () => [5, 4].map((id) => container.querySelector(`tr[data-row-id="${id}"] td[data-column-id="total"]`)?.textContent);
+      expect(totals()).toEqual(['15', '15']);
+      rerender(<OGrid {...props} filters={{ name: { type: 'text', value: 'a' } }} />);
+      expect(totals()).toEqual(['11', '11']);
+      rerender(<OGrid {...props} filters={{ name: { type: 'text', value: 'a' } }} hiddenRowIds={[1]} />);
+      expect(totals()).toEqual(['11', '10']);
+      rerender(<OGrid {...props} quickFilter="date" />);
+      expect(totals()[1]).toBe('8');
+      rerender(<OGrid {...props} />);
+      expect(totals()).toEqual(['15', '15']);
+    });
+
+    it('a filter on the column with the SUBTOTAL comes to rest', () => {
+      const data = [...rows, { id: 5, name: 'Sum', qty: 0 }];
+      const { container } = renderGrid({
+        columns: columns.map((column) => ({ ...column, filterable: { type: 'text' as const } })), data, formulas: true,
+        initialFormulas: rows.map((_, row) => ({ col: 2, row, formula: '=SUBTOTAL(9,B1:B4)' })),
+        filters: { total: { type: 'text', value: '15' } },
+      });
+      expect(rowIds(container).length).toBeLessThanOrEqual(4);
+    });
   });
 
   describe('hidden columns', () => {

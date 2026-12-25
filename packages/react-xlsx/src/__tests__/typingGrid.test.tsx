@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { Workbook } from '../workbook';
+import { readXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
 import type { XlsxWorkbookDocument } from '../xlsxDocument';
 
@@ -86,6 +86,23 @@ describe('typing in an Excel sheet', () => {
     expect(input.value).toBe("'007");
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(value(0, 4)).toBe('007');
+  });
+
+  test('an apostrophe keeps a formula as text', async () => {
+    const { doc, value } = await open();
+    await type(0, 4, "'=1+1");
+    expect(cellAt(0, 4).textContent).toBe('=1+1');
+    expect(doc().getValue('S', 0, 'E')).toBe('=1+1');
+    const input = await edit(0, 4);
+    expect(input.value).toBe("'=1+1");
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(cellAt(0, 4).textContent).toBe('=1+1');
+    await type(1, 4, '=LEN(E2)');
+    expect(cellAt(1, 4).textContent).toBe('4');
+    const saved = readXlsx(await (await doc().toBlob()).arrayBuffer()).getWorksheet('S');
+    expect([saved?.getCell('E2').value, saved?.getCell('E2').style.quotePrefix]).toEqual(['=1+1', true]);
+    act(() => { doc().undo('S'); doc().undo('S'); });
+    expect(value(0, 4)).toBe('first');
   });
 });
 

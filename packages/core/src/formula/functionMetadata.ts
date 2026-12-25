@@ -133,6 +133,7 @@ const BUILT_INS: Record<string, Entry> = {
   LCM: [M, 'number1, [number2], ...', 'Returns the least common multiple.'],
   LEFT: [T, 'text, [num_chars]', 'Returns the first characters of a text string.'],
   LEN: [T, 'text', 'Returns the number of characters in a text string.'],
+  LET: [L, 'name1, name_value1, calculation_or_name2, [name_value2, calculation_or_name3], ...', 'Gives names to values, and returns a calculation that can use them.'],
   LN: [M, 'number', 'Returns the natural logarithm of a number.'],
   LOG: [M, 'number, [base]', 'Returns the logarithm of a number to a given base.'],
   LOG10: [M, 'number', 'Returns the base-10 logarithm of a number.'],

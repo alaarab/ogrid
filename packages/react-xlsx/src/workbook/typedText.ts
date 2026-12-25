@@ -75,7 +75,7 @@ function typedDate(text: string, order: DateOrder | undefined): TypedValue | und
 export function readTypedText(text: string, order?: DateOrder): TypedValue {
   const trimmed = text.trim();
   // An apostrophe keeps anything after it as text. Text that looks like a formula has to keep the apostrophe too.
-  if (trimmed.startsWith("'")) return { value: trimmed.startsWith("'=") ? trimmed : trimmed.slice(1) };
+  if (trimmed.startsWith("'")) return { value: /^'+=/.test(trimmed) ? trimmed : trimmed.slice(1) };
   // Nothing longer is a number or a date.
   if (!trimmed || trimmed.length > 60) return { value: text };
   if (/^(?:true|false)$/i.test(trimmed)) return { value: trimmed.length === 4 };

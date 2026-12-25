@@ -6,11 +6,12 @@ import { indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidat
 import { arrayBlock, isCalculated } from './calculator';
 import { readSheetNotes } from './cellNotes';
 import type { XlsxCellStyle } from './cellStyles';
-import { isBlank, isFormulaText } from './cellValues';
+import { gridValue, isBlank, isFormulaText, isKeptText } from './cellValues';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
 import { cellKey, isDefaultStyle, usedExtent, type SheetGridData, type SheetRow, type SheetSize } from './sheetMapper';
 import type { Worksheet } from './workbook';
 import type { Range } from './workbook/address';
+import type { Stored } from './workbook/cells';
 import { isFormula } from './workbook/formulaSyntax';
 import { RangeIndex } from './workbook/rangeIndex';
 import type { Steps } from './workbook/steps';
@@ -62,6 +63,12 @@ export interface SheetEdits {
   /** Only what differs. Undefined for what is gone. */
   rows: Map<number, SheetRow>;
   styles: Map<string, XlsxCellStyle | undefined>;
+}
+
+/** Quick to ask of every cell: whether it has text that starts with "=" or an apostrophe. */
+function startsAsFormula(stored: Stored | null): boolean {
+  const text = typeof stored === 'string' ? stored : stored && typeof stored === 'object' && 'richText' in stored ? stored.richText.find((run) => run.text)?.text : undefined;
+  return text !== undefined && (text.startsWith('=') || text.startsWith("'"));
 }
 
 export interface CellPlace { row: number; col: number; columnId: string }
@@ -123,6 +130,18 @@ export class SheetState implements XlsxSheetState {
         for (let c = block.left; c <= Math.min(block.right, cells.length, columns.length); c++) {
           if (cells[c - 1] && rows[number - 1 - offset] && (number !== block.top || c !== block.left)) own(number - 1 - offset)[indexToColumnLetter(c - 1)] = '';
         }
+      }
+    }
+    // Text that looks like one has the apostrophe that somebody would type before it.
+    for (const { number, cells } of worksheet.content.rows.list()) {
+      if (number % 5000 === 0) yield;
+      const r = number - 1 - offset;
+      if (!rows[r]) continue;
+      for (const cell of cells) {
+        const columnId = cell && columns[cell.col - 1]?.columnId;
+        if (!cell || columnId === undefined || cell.master !== cell || !startsAsFormula(cell.stored)) continue;
+        const text = gridValue(cell.stored);
+        if (rows[r]?.[columnId] === text && (isFormulaText(text) || isKeptText(text))) own(r)[columnId] = `'${text}`;
       }
     }
     return new SheetState(worksheet, source, rows);

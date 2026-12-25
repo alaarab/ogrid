@@ -23,7 +23,7 @@ export interface SheetFormula {
 }
 
 /**
- * Output of sheetToGridData. Feeds straight into <OGrid> as
+ * Output of sheetToGridData, for an <OGrid> of your own (the columns need a cast to the kit's IColumnDef):
  * `columns={data.columns}` `data={data.rows}` `initialFormulas={data.initialFormulas}`
  * `firstRowNumber={data.firstRowNumber}`.
  */

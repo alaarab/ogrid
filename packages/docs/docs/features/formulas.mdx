@@ -351,7 +351,7 @@ Columns and rows count from zero. For a workbook that is already calculated, `en
 | `blankAsZero` | `=A1` of a blank cell is 0, as in Excel, instead of blank |
 | `date1904` | Day numbers count from 1904, as in the files of old Macs |
 
-An accessor can say more about its sheet: `isRowHidden` and `isRowFiltered` for `SUBTOTAL`, and `hasEmptyText` when empty text is text and not a blank cell.
+An accessor can say more about its sheet: `isRowHidden` and `isRowFiltered` for `SUBTOTAL` (the grid passes what its own filters hide to `setRowFilter`), and `hasEmptyText` when empty text is text and not a blank cell.
 
 To show one of the sheets, give the grid your engine as `formulaEngine={{ engine, sheet, accessor, version }}`, with `onUndo`. The grid then only reads it: formulas that people type arrive in `onCellValueChanged` as text, and moved cells in `onCellsMoved`. Change `version` when results changed. This is how the [spreadsheet grid](./xlsx-import) works.
 
@@ -460,7 +460,7 @@ These come with [`excelFunctions`](#more-excel-functions). Without it they are `
 
 ### Good to know
 
-- **`SUBTOTAL` 101-111 skip hidden rows** (rows in [`hiddenRowIds`](./hiding#hidden-rows)), and 1-11 count them, as in Excel. Rows that a column filter of the grid removes are counted by both; those that a filter in an Excel file hides, by neither. `SUBTOTAL` skips cells that contain their own `SUBTOTAL`, so nested subtotals aren't counted twice.
+- **`SUBTOTAL` 101-111 skip hidden rows** (rows in [`hiddenRowIds`](./hiding#hidden-rows)), and 1-11 count them, as in Excel. Rows that a filter hides are skipped by both: those of the grid's column filters and quick filter, and those of a filter in an Excel file. `SUBTOTAL` skips cells that contain their own `SUBTOTAL`, so nested subtotals aren't counted twice.
 - **`LET`** binds names to values for the rest of the call: `=LET(rate, B1, qty, C1, rate * qty)`. A name bound to a range stays a range, so `=LET(r, A1:A10, SUM(r) / COUNT(r))` works. A `LET` name takes priority over a named range with the same name, and it can't look like a cell reference (`x1` is cell X1).
 - **Binary search.** With search mode `2` or `-2`, `XMATCH` and `XLOOKUP` expect sorted values, as `MATCH` and `VLOOKUP` do for an approximate match. In an unsorted list they can miss a value, as in Excel.
 - **`TEXT`** knows all of Excel's number formats, such as `=TEXT(A1,"#,##0.00")`, `"0.0,,\M"` for millions, `"[h]:mm"` and `"# ?/?"`.

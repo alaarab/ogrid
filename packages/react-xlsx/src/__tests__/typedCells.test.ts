@@ -30,7 +30,10 @@ describe('typing into a cell', () => {
       expect(typeInto(text, undefined, 'mdy')).toEqual({ value: text });
     expect(typeInto('  spaces  ', undefined, 'mdy').value).toBe('  spaces  ');
     expect(typeInto("'007", undefined, 'mdy')).toEqual({ value: '007' });
-    expect(typeInto("'=1+1", undefined, 'mdy')).toEqual({ value: "'=1+1" });
+    for (const text of ["'=1+1", "''=1+1"]) for (const numFmt of [undefined, '@']) {
+      expect(typeInto(` ${text}`, numFmt, 'mdy')).toEqual({ value: text });
+      expect(textToType(text, numFmt, 'mdy')).toBe(text);
+    }
   });
 
   test('a cell keeps the number format it has', () => {

@@ -87,11 +87,11 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
     // Drop the previous file's workbook so it isn't shown (and editable)
     // while the new one parses.
     setWorkbook(null);
-    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes }, signal)
+    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder }, signal)
       .then((loaded) => { if (!signal.aborted) setWorkbook(loaded); })
       .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
     return () => controller.abort();
-  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes]);
+  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder]);
 
   const sheetNames = useMemo(() => shownSheets(workbook?.worksheets ?? [], initialSheet), [workbook, initialSheet]);
   // One document per loaded workbook and mapping options: edits survive sheet switches.

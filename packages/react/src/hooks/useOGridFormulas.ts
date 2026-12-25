@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cellEditText } from '@alaarab/ogrid-core';
 import { getCellValue } from '../utils';
 import { useFormulaBar } from './useFormulaBar';
@@ -132,6 +132,8 @@ export function useOGridFormulas<T>(
   nameBox?: Pick<UseOGridNameBoxResult, 'navigate'>,
   /** Whether a sheet row is hidden (SUBTOTAL 101-111). */
   isRowHidden?: (row: number) => boolean,
+  /** Whether one of the grid's filters hides a sheet row (SUBTOTAL 1-11 as well). */
+  isRowFiltered?: (row: number) => boolean,
   rowsAbove = 0,
 ) {
   const { formulas, initialFormulas, onFormulaRecalc, formulaFunctions, namedRanges, formulaLimits, sheets } = props;
@@ -164,6 +166,7 @@ export function useOGridFormulas<T>(
     sheets,
     formulasFromData: formulasFollowData(props.onUndo != null),
     isRowHidden,
+    isRowFiltered,
     isCellMerged,
     formulaDataAccessor: props.formulaDataAccessor,
     activeSheet: props.activeSheet,
@@ -172,6 +175,12 @@ export function useOGridFormulas<T>(
   const hostEngine = host?.engine;
   const hostAccessor = host?.accessor;
   const hostSheet = host?.sheet;
+  // Someone else's formulas follow the grid's filters if they can.
+  useLayoutEffect(() => {
+    if (!hostAccessor?.setRowFilter || !isRowFiltered) return;
+    hostAccessor.setRowFilter(isRowFiltered);
+    return () => hostAccessor.setRowFilter?.(undefined);
+  }, [hostAccessor, isRowFiltered]);
   const formulaEngine = useMemo(() => formulas && hostEngine && hostAccessor
     ? readHostFormulaEngine({ engine: hostEngine, accessor: hostAccessor, sheet: hostSheet }, namedRangeNames(namedRanges))
     : ownEngine, [formulas, hostEngine, hostAccessor, hostSheet, namedRanges, ownEngine]);

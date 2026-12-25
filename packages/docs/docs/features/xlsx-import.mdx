@@ -80,7 +80,7 @@ function SingleSheet({ file }: { file: Blob }) {
 | `limits` | `{ maxRows?, maxCols?, maxCells?, maxFileBytes?, maxUncompressedBytes? }` | 1,048,576 rows / 1,000 cols / 5,100,000 cells; 50 MiB file / 200 MiB inflated ZIP | Per-sheet caps and file checks. A notice shows when a sheet is cut. |
 | `onTruncated` | `(notice: XlsxTruncationNotice) => void` | — | Reports the displayed sheet name, the loaded row and column counts, and the sheet's full size. |
 | `editable` | `boolean` | `false` | Allow editing values, formulas, rows and columns through the grid menus. Off, the grid is a read-only preview. |
-| `dateOrder` | `'mdy' \| 'dmy'` | `'mdy'` | How to read typed and pasted dates such as `3/4/2024`: month or day first. |
+| `dateOrder` | `'mdy' \| 'dmy'` | `'mdy'` | How to read typed and pasted dates such as `3/4/2024`: month or day first. In CSV files they stay text unless you set it. |
 | `circleInvalidData` | `boolean` | `false` | Outline cells that fail their Excel validation rules. |
 | `toolbar` | `boolean` | `editable` | Show the formatting toolbar above the grid. |
 | `exportFileName` | `string` | — | Adds an **Export .xlsx** button to the toolbar that downloads the edited workbook under this name. |
@@ -121,7 +121,7 @@ Typed and pasted text becomes what Excel makes of it, and a cell without a numbe
 | `9:30`, `2:15 PM` | A time |
 | `3/4/2024`, `2024-03-04`, `4-Mar-24` | A date. `dateOrder` says whether `3/4/2024` is in March or in April |
 | `TRUE` | A boolean |
-| `'007` | The text `007`. Cells formatted as text (`@`) keep everything as text |
+| `'007`, `'=1+1` | The text `007` and `=1+1`. Cells formatted as text (`@`) keep everything but formulas as text |
 
 Copied and moved cells take their formatting along. References to moved cells follow them, on every sheet and in defined names and charts.
 
@@ -197,7 +197,6 @@ Known gaps:
 
 - Image move, resize and delete controls, chart rendering, and pivot authoring are not implemented. Worksheet background images and absolute (non-cell) chart anchors are not displayed.
 - Rows render at their saved heights (scaled to the grid's row height), but rows without a saved height don't grow to fit wrapped text. See [Wrap Text](./wrap-text#xlsx).
-- Text that starts with `=` can't be typed: `'=1+1` keeps its apostrophe. Such text in a file stays as it is.
 - Sheets cut down by `limits` save the loaded part's edits; the rest of the sheet is kept as it was.
 - Structural edits also move the unloaded part of a truncated sheet, but the grid remains subject to its load caps.
 - Excel's locale short date (`m/d/yyyy`, built-in format 14) displays as `YYYY-MM-DD`. Other number formats render in en-US style.
@@ -258,7 +257,7 @@ node packages/react-xlsx/scripts/benchmark-streaming.mjs --browser stream /tmp/o
 
 ### Format support
 
-Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, amounts, percentages, dates, times and `TRUE`/`FALSE` become values. Codes such as `007` stay text, and so do dates such as `3/4/2024`, which can be read in two ways. If you know the order, read the file with [`readCsv(bytes, { dateOrder: 'dmy' })`](./workbook-engine#csv) and pass the result as `workbook`. The older `.xls` and password-encrypted files can't be opened.
+Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, amounts, percentages, dates, times and `TRUE`/`FALSE` become values. Codes such as `007` stay text, and so do dates such as `3/4/2024`, which can be read in two ways. If you know the order, say so with `dateOrder`. The older `.xls` and password-encrypted files can't be opened.
 
 ## Browser bundle (no bundler)
 

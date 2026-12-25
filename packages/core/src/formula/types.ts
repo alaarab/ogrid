@@ -407,6 +407,12 @@ export interface IGridDataAccessor {
   isRowHidden?(row: number): boolean;
   /** Optional: whether a filter hides a sheet row. All of SUBTOTAL leaves these out. */
   isRowFiltered?(row: number): boolean;
+  /**
+   * Optional, for formulas that a grid shows but doesn't calculate: the grid
+   * tells which sheet rows its own filters hide, or that none are. The formulas
+   * then have to be calculated again (`engine.onRowVisibilityChanged()`).
+   */
+  setRowFilter?(isFiltered: ((row: number) => boolean) | undefined): void;
   /** Set when empty text in the data is text, as in a file, and not a blank cell. */
   hasEmptyText?: boolean;
 }

@@ -155,6 +155,15 @@ describe('XlsxWorkbookGrid', () => {
     expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('dates in a CSV file are read when their order is known', async () => {
+    const blob = new Blob(['Day,Net\n3/4/2024,5\n']);
+    const { container, unmount } = render(<XlsxWorkbookGrid blob={blob} height={400} dateOrder="dmy" />);
+    await waitFor(() => expect(container.querySelector('tbody td[data-column-id="A"]')).toHaveTextContent('2024-04-03'));
+    unmount();
+    const other = render(<XlsxWorkbookGrid blob={blob} height={400} />);
+    await waitFor(() => expect(other.container.querySelector('tbody td[data-column-id="A"]')).toHaveTextContent('3/4/2024'));
+  });
+
   test('shows an error message for an unparseable source', async () => {
     // A blob that starts with the zip magic bytes but is not a valid zip.
     const blob = new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01])]);

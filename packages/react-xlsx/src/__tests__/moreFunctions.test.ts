@@ -26,7 +26,7 @@ test('a calculator that gets them later goes on with the formulas that had to wa
   sheet.getCell('B2').value = { formula: 'IFERROR(BIN2DEC("11"),0)' };
   sheet.getCell('B3').value = { formula: 'HEX2DEC("0A")', result: 99 };
   const calculate = (isStale: boolean) => {
-    const calculator = new Calculator(wb, { stateOf: () => undefined, isStale, hasMoreFunctions: false });
+    const calculator = new Calculator(wb, { stateOf: () => undefined, isStale, hasMoreFunctions: false, onFiltered: () => {} });
     runThrough(calculator.open('S'));
     return { calculator, values: () => [0, 1, 2].map((row) => { const value = calculator.valueAt({ sheet: 'S', col: 1, row }); return value instanceof FormulaError ? value.type : value; }) };
   };

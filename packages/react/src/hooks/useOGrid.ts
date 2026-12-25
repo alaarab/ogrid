@@ -13,6 +13,7 @@ import { useOGridRowSelection } from './useOGridRowSelection';
 import { useOGridImperativeHandle } from './useOGridImperativeHandle';
 import { useOGridCallbacks, useStableOptionalCallback } from './useOGridCallbacks';
 import { useColumnValidation, useRowIdValidation } from './useOGridValidation';
+import { useFilteredSheetRows } from './useFilteredSheetRows';
 import { useOGridSheetState } from './useOGridSheetState';
 import { useOGridPageClamp } from './useOGridPageClamp';
 import { useOGridSideBar } from './useOGridSideBar';
@@ -285,15 +286,20 @@ export function useOGrid<T>(
   );
   const nameBox = useOGridNameBox(props.namedRanges);
   const { hiddenRowSet } = hiddenRows;
+  const isSheetRowFiltered = useFilteredSheetRows({
+    enabled: !!props.formulas && !isServerSide && (filtersState.hasActiveFilters || !!quickFilterState.quickFilter),
+    filters: [filtersState.stableFilters, quickFilterState.quickFilter, props.activeSheet],
+    sheetItems, shownRows: dataFetchingState.allFilteredItems, hiddenRowIds: hiddenRowSet, getRowId,
+  });
   const isSheetRowHidden = useMemo(() => {
-    if (!hiddenRowSet || !props.formulas) return undefined;
+    if (!hiddenRowSet || !props.formulas) return isSheetRowFiltered;
     return (row: number) => {
       const item = sheetItems[row];
-      return item !== undefined && hiddenRowSet.has(getRowId(item));
+      return item !== undefined && (hiddenRowSet.has(getRowId(item)) || isSheetRowFiltered?.(row) === true);
     };
-  }, [hiddenRowSet, props.formulas, sheetItems, getRowId]);
+  }, [hiddenRowSet, props.formulas, sheetItems, getRowId, isSheetRowFiltered]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
-    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, rowsAbove);
+    useOGridFormulas({ ...props, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
   const formulaRowById = useMemo(() => props.formulas && !isServerSide ? buildSheetRowIndex(sheetItems, getRowId) : null, [sheetItems, getRowId, props.formulas, isServerSide]);
   formulaSort.current = { value: (item, col) => {
     const row = formulaRowById?.get(getRowId(item)) ?? -1;

@@ -11,7 +11,7 @@
 import type { ISpillRange } from '@alaarab/ogrid-core';
 import { FormulaEngine, FormulaError, type FormulaErrorType, type IFormulaCellChange, type IFormulaFunction, type IGridDataAccessor, type IKnownFormula } from '@alaarab/ogrid-core/formula';
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
-import { cellInput, formulaResult, isBlank, isFormulaText } from './cellValues';
+import { cellInput, formulaResult, isBlank, isFormulaText, withoutMark } from './cellValues';
 import { FileFormulas, formulaNames, formulaTables } from './fileFormulas';
 import type { SheetState } from './sheetState';
 import { ERROR_CODES, type Workbook, type Worksheet } from './workbook';
@@ -74,6 +74,8 @@ export interface CalculatorOptions {
   functions?: Record<string, IFormulaFunction> | undefined;
   /** Whether the functions that few workbooks use are among them. */
   hasMoreFunctions: boolean;
+  /** Formulas came to something else because rows were filtered. */
+  onFiltered: () => void;
 }
 
 export class Calculator {
@@ -85,6 +87,8 @@ export class Calculator {
   /** Sheets that aren't open, read on the side so that they are saved as they are. */
   private readonly twins = new Map<string, Worksheet>();
   private readonly damaged = new Set<string>();
+  /** Which rows the filters of the grid hide on each sheet. The file has filters of its own. */
+  private readonly rowFilters = new Map<string, (row: number) => boolean>();
   /** Everything that isn't as in the workbook any more. Sheets that come in later have to know. */
   private readonly changed = new Map<string, Place>();
   private readonly date1904: boolean;
@@ -160,7 +164,7 @@ export class Calculator {
         const cells = columnId === undefined ? undefined : state?.rows[row - state.offset];
         if (state && cells && columnId !== undefined) {
           const value = cells[columnId];
-          if (!isBlank(value) && !(isFormulaText(value) && state.formulaAt(row - state.offset, columnId))) return typedValue(value);
+          if (!isBlank(value) && !(isFormulaText(value) && state.formulaAt(row - state.offset, columnId))) return typedValue(withoutMark(value));
           // It was emptied. What had nothing to show before can still be empty text, or covered by a merged block.
           if (isBlank(value) && !isBlank(state.initialRows[row - state.offset]?.[columnId])) return null;
         }
@@ -187,8 +191,9 @@ export class Calculator {
       getRowCount: () => Math.max(this.readable(name).rowCount, stateOf(name)?.lastRow ?? 0),
       getColumnCount: () => Math.max(this.readable(name).columnCount, stateOf(name)?.columns.length ?? 0),
       hasEmptyText: true,
-      isRowHidden: (row) => this.readable(name).findRow(row + 1)?.hidden === true,
-      isRowFiltered: (row) => accessor.isRowHidden?.(row) === true && this.readable(name).filteredRanges.some(({ top, bottom }) => row + 1 > top && row < bottom),
+      isRowHidden: (row) => this.readable(name).findRow(row + 1)?.hidden === true || this.rowFilters.get(name)?.(row) === true,
+      isRowFiltered: (row) => accessor.isRowHidden?.(row) === true && (this.rowFilters.get(name)?.(row) === true || this.readable(name).filteredRanges.some(({ top, bottom }) => row + 1 > top && row < bottom)),
+      setRowFilter: (isFiltered) => this.filterRows(name, isFiltered),
     };
     this.accessors.set(name, accessor);
     return accessor;
@@ -372,6 +377,15 @@ export class Calculator {
     this.run(places);
   }
 
+  private filterRows(sheet: string, isFiltered: ((row: number) => boolean) | undefined): void {
+    if (this.rowFilters.get(sheet) === isFiltered) return;
+    if (isFiltered) this.rowFilters.set(sheet, isFiltered);
+    else this.rowFilters.delete(sheet);
+    if (!this.engine.onRowVisibilityChanged().updatedCells.length) return;
+    this.version++;
+    this.options.onFiltered();
+  }
+
   // ---- Results ------------------------------------------------------------------------
 
   /** What a cell shows: what its formula or that of an array came to, or its value. */
@@ -384,7 +398,17 @@ export class Calculator {
    * out different, otherwise only those that the file doesn't have.
    */
   writeTo(workbook: Workbook, isChanged: boolean): void {
-    const { engine } = this;
+    const { engine, rowFilters } = this;
+    if (rowFilters.size) {
+      // Those of the grid aren't saved, so what is saved can't depend on them.
+      const filters = [...rowFilters];
+      rowFilters.clear();
+      engine.onRowVisibilityChanged();
+      this.writeTo(workbook, isChanged);
+      for (const [sheet, isFiltered] of filters) rowFilters.set(sheet, isFiltered);
+      engine.onRowVisibilityChanged();
+      return;
+    }
     if (isChanged) for (const [name, known] of this.known) this.emptyArrays(name, known, workbook);
     for (const place of engine.getAllFormulas()) {
       const { sheet = '', col, row, formula } = place;

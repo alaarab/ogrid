@@ -47,7 +47,7 @@ All notable changes to OGrid will be documented in this file.
 - **More of Excel's formula language**: whole columns and rows (`SUM(A:A)`), array constants (`{1,2;3,4}`), several sheets at once (`SUM(Jan:Mar!B2)`), unions, intersections, `A1:INDEX(…)`, and sheet names in any case. Names can stand for values and formulas and use letters of any language.
 - **Formulas across the sheets of a workbook** (`@alaarab/ogrid-react-xlsx`): a change on one sheet updates formulas on all others, also on sheets nobody opened. Tables (`Sales[Net]`, `[@Net]`), names of a single sheet and iterative calculation work as well.
 - **One `FormulaEngine` for several sheets** (`@alaarab/ogrid-core/formula`): formulas belong to a registered sheet, tables and circular calculation are options, and known results can be taken over. Show a sheet of it with the new `formulaEngine` prop. See [the guide](https://alaarab.github.io/ogrid/docs/features/formulas#one-engine-for-several-sheets).
-- **Typing as in Excel** (`@alaarab/ogrid-react-xlsx`): `15%`, `$12`, `1 1/2`, `9:30` and `3/4/2024` become values with the number format that fits, `'007` stays text, and percent cells are edited as percentages. The new `dateOrder` prop says whether the month or the day comes first.
+- **Typing as in Excel** (`@alaarab/ogrid-react-xlsx`): `15%`, `$12`, `1 1/2`, `9:30` and `3/4/2024` become values with the number format that fits, `'007` stays text, and percent cells are edited as percentages. The new `dateOrder` prop says whether the month or the day comes first, in CSV files too.
 - **Room to type** (`@alaarab/ogrid-react-xlsx`): editable sheets have blank rows and columns after the data, and a paste gets the ones it needs. They are only saved once they have something in them. Empty sheets can be edited too.
 - Copied, filled and moved cells take their formatting along (`@alaarab/ogrid-react-xlsx`). Formulas on every sheet, names, rules and charts follow moved cells, and so do notes.
 - `onCellsCopied` and `onCellsMoved` tell which cells came from where, to take along what else your cells have. `onPasteOverflow` lets you add rows and columns before a paste that goes past the end.
@@ -97,7 +97,9 @@ All notable changes to OGrid will be documented in this file.
 - **Cells look as in Excel** (`@alaarab/ogrid-react-xlsx`): theme colors have the right tint, empty cells take the style of their row or column, and values are aligned by what they are, also in columns of `TRUE` and `FALSE`. Workbooks that count days from 1904 show the right dates, and "above average" rules know equal values and standard deviations.
 - Cells far away that only have a style no longer make a sheet that large (`@alaarab/ogrid-react-xlsx`), and Merge is off where the selection can't be merged.
 - Rows and columns can be inserted in files from LibreOffice, and workbooks with an Excel 5 macro sheet open (`@alaarab/ogrid-react-xlsx`).
-- `SUBTOTAL` leaves out rows that a filter in the file hides (`@alaarab/ogrid-react-xlsx`).
+- `SUBTOTAL` leaves out rows that a filter hides: the grid's column filters and quick filter, and filters in an Excel file. An Excel file is saved with the results without the grid's filters.
+- Text that starts with `=` can be typed as `'=1+1` (`@alaarab/ogrid-react-xlsx`), and such text in a file no longer becomes a formula when it is edited or copied.
+- `LET` shows up in the suggestions of the formula bar, with its arguments.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.
 - **Menus, dropdowns, filters, notes and editors work in modal dialogs**, and scroll when they are taller than the screen.
 - The active cell no longer ends up behind pinned columns, or out of view in virtual grids whose content is taller than `rowHeight`.

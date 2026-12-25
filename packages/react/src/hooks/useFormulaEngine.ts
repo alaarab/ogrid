@@ -65,6 +65,8 @@ export interface UseFormulaEngineParams<T> {
    * changes only when the hidden rows (or `items`) do.
    */
   isRowHidden?: (row: number) => boolean;
+  /** Whether a filter hides a sheet row (SUBTOTAL 1-11 as well). */
+  isRowFiltered?: (row: number) => boolean;
   /** Merge occupancy in sheet coordinates; every cell in a merge blocks spills. */
   isCellMerged?: (col: number, row: number) => boolean;
   /** The sheet the items are of. Each one has formulas of its own. */
@@ -285,6 +287,7 @@ export function useFormulaEngine<T>(
     sheets,
     formulasFromData = false,
     isRowHidden,
+    isRowFiltered,
     isCellMerged,
     formulaDataAccessor,
     activeSheet = '',
@@ -296,6 +299,7 @@ export function useFormulaEngine<T>(
   const flatColumnsRef = useLatestRef(flatColumns);
   const onFormulaRecalcRef = useLatestRef(onFormulaRecalc);
   const isRowHiddenRef = useLatestRef(isRowHidden);
+  const isRowFilteredRef = useLatestRef(isRowFiltered);
   const isCellMergedRef = useLatestRef(isCellMerged);
   const formulaDataAccessorRef = useLatestRef(formulaDataAccessor);
 
@@ -333,10 +337,11 @@ export function useFormulaEngine<T>(
         isCellOccupied: full?.isCellOccupied,
         getFixedArray: full?.getFixedArray,
         isRowHidden: isRowHiddenRef.current,
+        isRowFiltered: isRowFilteredRef.current,
         isCellMerged: (col, row) => !!(isCellMergedRef.current?.(col, row) || full?.isCellMerged?.(col, row)),
       };
     },
-    [itemsRef, flatColumnsRef, isRowHiddenRef, isCellMergedRef, formulaDataAccessorRef, rowsAbove],
+    [itemsRef, flatColumnsRef, isRowHiddenRef, isRowFilteredRef, isCellMergedRef, formulaDataAccessorRef, rowsAbove],
   );
 
   const reportedSpillsRef = useRef<ISpillRange[]>([]);

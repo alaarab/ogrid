@@ -86,8 +86,6 @@ type Shape<T> = { [K in Known<T>]-?: object extends Pick<T, K> ? 'optional' : 'r
 `;
 /** Types from core that refer to core's `IColumnDef`, where the page shows the kit's. */
 const CORE_COLUMNS = ['IColumnGroupDef', 'IOGridApi'];
-/** Deprecated members that the pages leave out. */
-const LEFT_OUT = { IColumnFilterDef: ['optionsSource', 'yearsCount'] };
 const referenceProblems = [];
 
 /** Backticked names in the first column of the tables between two lines, with their line. */
@@ -158,8 +156,7 @@ for (const path of markdown(join(root, 'packages/docs/docs'))) {
     const text = body.join('\n').replace(/\/\*[\s\S]*?\*\/|\/\/.*|'[^']*'/g, '');
     const used = [...new Set(text.match(/\b[A-Z]\w+/g) ?? [])].filter((n) => !own.has(n));
     const args = params ? `<${params.slice(1, -1).split(',').map(() => 'unknown').join(', ')}>` : '';
-    const leftOut = LEFT_OUT[heading[1]];
-    const real = leftOut ? `Omit<Real${args}, ${leftOut.map((n) => `'${n}'`).join(' | ')}>` : `Real${args}`;
+    const real = `Real${args}`;
     const code = [
       `import type { ${heading[1]} as Real${used.filter((n) => !FROM_REACT.includes(n)).map((n) => `, ${n}`).join('')} } from '${KIT}';`,
       `import type { ${used.filter((n) => FROM_REACT.includes(n)).join(', ')} } from 'react';`,

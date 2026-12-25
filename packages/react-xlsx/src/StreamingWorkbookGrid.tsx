@@ -18,7 +18,7 @@ type Phase = 'loading' | 'ready' | 'preparing' | 'cancelled' | 'not-xlsx';
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
 export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { blob: Blob }) {
-  const { blob, headerRow, initialSheet, limits, editable, exportFileName, height = '100%', density = 'compact' } = props;
+  const { blob, headerRow, dateOrder, initialSheet, limits, editable, exportFileName, height = '100%', density = 'compact' } = props;
   const { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes } = limits ?? {};
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState('');
@@ -45,7 +45,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
     void (async () => {
       if (!isZip(await blob.slice(0, 4).arrayBuffer())) { if (!signal.aborted) setPhase('not-xlsx'); return; }
       const loaded = await streamWorkbook(blob, {
-        headerRow, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, signal,
+        headerRow, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder, signal,
         onProgress: (value) => { setPercent(value); callbacks.current.onLoadProgress?.(value); },
         onChunk: ({ sheet }) => {
           const isNew = !reading.has(sheet.name);
@@ -64,7 +64,7 @@ export default function StreamingWorkbookGrid(props: XlsxWorkbookGridProps & { b
       setPhase('ready'); setResult(loaded); setSheets(loaded.sheets); callbacks.current.onStreamedWorkbook?.(loaded);
     })().catch((reason) => { if (!signal.aborted) setError(messageOf(reason)); });
     return () => controller.abort();
-  }, [blob, headerRow, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes]);
+  }, [blob, headerRow, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder]);
 
   // Navigation must not reload the source or discard its editable document.
   useEffect(() => { setPicked(initialSheet); }, [initialSheet]);

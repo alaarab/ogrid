@@ -7,7 +7,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { OGrid, type IOGridProps, type ICellsCopiedEvent, type ICellsMovedEvent, type ICellValueChangedEvent, type IColumnsChangeEvent, type IPasteOverflowEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
 import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent, type IValueParserParams } from '@alaarab/ogrid-core';
-import { isBlank, isFormulaText } from './cellValues';
+import { isBlank, isFormulaText, withoutMark } from './cellValues';
 import { styleToCss, themePaletteOf, type CssStyle, type ThemePalette, type XlsxCellStyle } from './cellStyles';
 import { validationSourceResolver } from './dataValidation';
 import type { IDataValidationRule } from '@alaarab/ogrid-core';
@@ -43,12 +43,15 @@ export interface XlsxGridProps {
    * Load limits for untrusted files; see {@link SheetToGridDataOptions}.
    * When a sheet exceeds them a notice above the grid says what was cut.
    */
-  limits?: Omit<WorkbookLoadOptions, 'headerRow'>;
+  limits?: Omit<WorkbookLoadOptions, 'headerRow' | 'dateOrder'>;
   /** Called when the load limits cut off a part of the displayed sheet. */
   onTruncated?: (notice: XlsxTruncationNotice) => void;
   /** Allow cell editing (values and formulas). Defaults to false (read-only preview). */
   editable?: boolean;
-  /** How to read typed and pasted dates such as 3/4/2024: month or day first. Default `mdy`. */
+  /**
+   * How to read typed and pasted dates such as 3/4/2024: month or day first.
+   * Default `mdy`. In a CSV file such dates stay text unless this is set.
+   */
   dateOrder?: 'mdy' | 'dmy';
   /** Outline existing invalid cells with red ellipses. */
   circleInvalidData?: boolean;
@@ -160,7 +163,8 @@ function useStyledColumns(doc: XlsxWorkbookDocument, state: XlsxSheetState | und
           else typedFormats.delete(key);
           return typed.value;
         },
-        valueFormatter: (value: unknown, item: SheetRow) => {
+        valueFormatter: (content: unknown, item: SheetRow) => {
+          const value = withoutMark(content);
           const formatted = formatWithNumFmt(value, displayFormat(numFmtOf(item)), date1904);
           return formatted ? formatted.text : value == null ? '' : String(value);
         },

@@ -11,7 +11,7 @@ import { FormulaError, type FormulaEngine, type IFormulaFunction, type IGridData
 import { arrayBlock, Calculator, isCalculated, type Place } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { writeSheetNotes } from './cellNotes';
-import { cellInput, isBlank } from './cellValues';
+import { cellInput, isBlank, isKeptText, withoutMark } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
@@ -161,7 +161,10 @@ export class XlsxWorkbookDocument {
     // Somebody can have changed the workbook before the document got it.
     const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moves.length > 0
       || this.workbook.worksheets.some((sheet) => sheet.opened?.edited);
-    const calculator = new Calculator(this.current, { stateOf: (name) => this.sheets.get(name), isStale, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined });
+    const calculator = new Calculator(this.current, { 
+      stateOf: (name) => this.sheets.get(name), isStale, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined,
+      onFiltered: () => { if (this.calculator === calculator) this.emit(); },
+    });
     this.calculator = calculator;
     for (const { name } of this.sheets.values()) runThrough(calculator.open(name));
     return calculator;
@@ -853,8 +856,13 @@ export class XlsxWorkbookDocument {
     for (const state of this.sheets.values()) {
       const sheet = workbook.getWorksheet(state.name);
       if (!sheet) continue;
-      if (this.writeValues(state, sheet)) isEdited = true;
+      const changed = this.writeValues(state, sheet);
+      if (changed.length) isEdited = true;
       this.writeFormatting(state, sheet);
+      for (const { cell, isKept } of changed) {
+        // This is how Excel marks text that somebody typed with an apostrophe.
+        if (isKept !== (cell.style.quotePrefix === true)) cell.style = { ...cell.style, quotePrefix: isKept || undefined };
+      }
     }
     return { workbook, isEdited };
   }
@@ -865,8 +873,8 @@ export class XlsxWorkbookDocument {
     triggerBlobDownload(blob, fittingName(filename, blob.type));
   }
 
-  /** Write changed merges and values. Returns whether there were any changed values. */
-  private writeValues(state: SheetState, sheet: Worksheet): boolean {
+  /** Write changed merges and values. Returns the cells with other values, and whether they have text that would be a formula without its mark. */
+  private writeValues(state: SheetState, sheet: Worksheet): Array<{ cell: Cell; isKept: boolean }> {
     const { offset } = state;
     const { merges } = sheet.content;
     const [mergesBefore, mergesNow] = [new Set(state.source.formatting.merges), new Set(state.merges)];
@@ -891,7 +899,7 @@ export class XlsxWorkbookDocument {
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      cell.value = formula === undefined ? cellInput(value) : formulas.write(formula, cell.row, cell.col);
+      cell.value = formula === undefined ? cellInput(withoutMark(value)) : formulas.write(formula, cell.row, cell.col);
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.
@@ -899,7 +907,7 @@ export class XlsxWorkbookDocument {
       clearCells(sheet, range, true);
       merges.add(range);
     }
-    return changes.length > 0;
+    return changes.map(({ cell, value }) => ({ cell, isKept: isKeptText(value) }));
   }
 
   private writeFormatting(state: SheetState, sheet: Worksheet): void {

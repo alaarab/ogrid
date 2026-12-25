@@ -1,5 +1,5 @@
 /** Formulas of a whole workbook: what an edit does on other sheets, open or not, and what is saved then. */
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { readXlsx, Workbook, writeXlsx } from '../workbook';
 import { partsOf, patch } from '../workbook/__tests__/helpers';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
@@ -312,4 +312,46 @@ test('SUBTOTAL knows rows that a filter hides from those that somebody hid', () 
   expect(both(file)).toEqual([7, 5]);
   const filtered = patch(writeXlsx(file), { 'xl/worksheets/sheet1.xml': (xml) => xml.replace(/<autoFilter ref="A1:A4"\/>/, '<autoFilter ref="A1:A4"><filterColumn colId="0"><filters><filter val="1"/><filter val="4"/></filters></filterColumn></autoFilter>') });
   expect(both(readXlsx(filtered))).toEqual([5, 5]);
+});
+
+describe('text that looks like a formula', () => {
+  const file = () => fileOf({ S: [['=1+1', "'=2", '= total'], [f('A1&"!"', '=1+1!'), 'x']] }, (workbook) => {
+    const cell = workbook.getWorksheet('S')?.getCell('A1');
+    if (cell) cell.style = { quotePrefix: true };
+  });
+  const cellsOf = (workbook: Workbook) => ['A1', 'B1', 'C1', 'B2'].map((address) => { const cell = workbook.getWorksheet('S')?.getCell(address); return [cell?.value, cell?.style.quotePrefix]; });
+
+  test('is in the rows as somebody would type it, and stays text when it goes elsewhere', async () => {
+    const document = new XlsxWorkbookDocument(file(), NO_HEADER);
+    const row = () => document.sheet('S')?.rows[0];
+    expect([row()?.A, row()?.B, row()?.C]).toEqual(["'=1+1", "''=2", "'= total"]);
+    expect(['A', 'B', 'C'].map((columnId) => document.getValue('S', 0, columnId))).toEqual(['=1+1', "'=2", '= total']);
+    set(document, 'S', 'B', 1, row()?.A);
+    expect(document.getValue('S', 1, 'B')).toBe('=1+1');
+    expect(cellsOf(await saved(document))).toEqual([['=1+1', true], ["'=2", undefined], ['= total', undefined], ['=1+1', true]]);
+  });
+
+  test('loses its mark when something else is typed, and keeps to it through inserted rows', async () => {
+    const document = new XlsxWorkbookDocument(file(), NO_HEADER);
+    document.insertRows('S', 0, 1);
+    expect(document.getValue('S', 1, 'A')).toBe('=1+1');
+    set(document, 'S', 'A', 1, 5);
+    const cell = (await saved(document)).getWorksheet('S')?.getCell('A2');
+    expect([cell?.value, cell?.style.quotePrefix]).toEqual([5, undefined]);
+  });
+});
+
+test('the filters of a grid count for SUBTOTAL, but not in the file', async () => {
+  const document = new XlsxWorkbookDocument(fileOf({ S: [[1], [2], [4]], Sum: [[f('SUBTOTAL(9,S!A1:A3)', 7)], [f('SUBTOTAL(109,S!A1:A3)', 7)], [f('A1+1', 8)]] }), NO_HEADER);
+  document.sheet('Sum');
+  const values = () => [0, 1, 2].map((row) => document.getValue('Sum', row, 'A'));
+  const listener = mock(() => {});
+  document.subscribe(listener);
+  const { accessor } = document.formulaEngine('S') ?? {};
+  accessor?.setRowFilter?.((row) => row === 1);
+  expect([values(), listener.mock.calls.length]).toEqual([[5, 5, 6], 1]);
+  expect(resultsOf(await saved(document), 'Sum')).toEqual([7, 7, 8]);
+  expect(values()).toEqual([5, 5, 6]);
+  accessor?.setRowFilter?.(undefined);
+  expect([values(), listener.mock.calls.length]).toEqual([[7, 7, 8], 2]);
 });

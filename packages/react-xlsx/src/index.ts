@@ -86,6 +86,8 @@ export interface MountOptions {
   density?: 'compact' | 'normal' | 'comfortable';
   height?: number | string;
   onSheetChange?: (sheetName: string) => void;
+  /** How to read typed and pasted dates such as 3/4/2024, and those in CSV files; see {@link XlsxWorkbookGridProps.dateOrder}. */
+  dateOrder?: XlsxWorkbookGridProps['dateOrder'];
   /** See {@link SheetToGridDataOptions.headerRow}. Defaults to 'auto'. */
   headerRow?: 'auto' | 'header' | 'none';
   /** Load limits for untrusted files; see {@link XlsxWorkbookGridProps.limits}. */
