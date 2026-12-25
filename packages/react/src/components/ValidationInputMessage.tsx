@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { CellErrorBoundary } from './CellErrorBoundary';
 import type { DataGridPrimitives, DataGridStyles } from './BaseDataGridTable.types';
 
 export interface ValidationInputMessageProps {
@@ -11,5 +12,9 @@ const Message = /* @__PURE__ */ React.lazy(() => import('./CellNotePopoverConten
 
 /** Keep prompt positioning and portal UI off grids without input messages. */
 export function ValidationInputMessage(props: ValidationInputMessageProps): React.ReactElement {
-  return <React.Suspense fallback={null}><Message {...props} /></React.Suspense>;
+  return (
+    <CellErrorBoundary resetKeys={[]} fallback={null}>
+      <React.Suspense fallback={null}><Message {...props} /></React.Suspense>
+    </CellErrorBoundary>
+  );
 }

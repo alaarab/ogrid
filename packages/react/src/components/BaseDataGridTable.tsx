@@ -15,6 +15,8 @@ import { useFreezeContextMenu } from '../hooks/useFreezeContextMenu';
 import { useCellNotes } from '../hooks/useCellNotes';
 import { useInstanceId } from '../hooks/useInstanceId';
 import type { useGridDragDrop, UseGridDragDropParams, UseGridDragDropResult } from '../hooks/useGridDragDrop';
+import { CellErrorBoundary } from './CellErrorBoundary';
+import { ValidationDialogBoundary } from './ValidationDialogBoundary';
 import { CellNotePopover } from './CellNotePopover';
 import { getColumnHeaderMenuProps } from '../hooks/useColumnHeaderMenuState';
 import {
@@ -102,7 +104,11 @@ export function BaseDataGridTableInner<T>(props: BaseDataGridTableProps<T>): Rea
   React.useEffect(() => { if (enabled) setMounted(true); }, [enabled]);
   if (mounted && enabled) {
     const DragTable = LazyDragDataGridTable as React.ComponentType<BaseDataGridTableProps<T> & { renderTable: typeof BaseDataGridTableContent<T> }>;
-    return <React.Suspense fallback={<DragTableFallback {...props} />}><DragTable {...props} renderTable={BaseDataGridTableContent} /></React.Suspense>;
+    return (
+      <CellErrorBoundary resetKeys={[]} fallback={<BaseDataGridTableContent {...props} />}>
+        <React.Suspense fallback={<DragTableFallback {...props} />}><DragTable {...props} renderTable={BaseDataGridTableContent} /></React.Suspense>
+      </CellErrorBoundary>
+    );
   }
   return enabled ? <DragTableFallback {...props} /> : <BaseDataGridTableContent {...props} />;
 }
@@ -722,13 +728,7 @@ export function BaseDataGridTableContent<T>(
         </div>
       )}
       {ValidationDialog && (validationEditor || o.validation.alert) && (
-        <React.Suspense fallback={createPortal(
-          <dialog aria-label="Data validation" aria-busy ref={el => { if (el && !el.open) el.showModal(); }} onCancel={e => { e.preventDefault(); closeValidation(); }}
-            className={styles.cellNote} style={contextMenuTheme}>
-            Loading…{' '}
-            <button type="button" className={styles.cellNoteButton} onClick={closeValidation}>Cancel</button>
-          </dialog>, getOverlayContainer(wrapperRef.current),
-        )}>
+        <ValidationDialogBoundary container={getOverlayContainer(wrapperRef.current)} styles={styles} theme={contextMenuTheme} onClose={closeValidation}>
           <ValidationDialog
             theme={contextMenuTheme}
             container={getOverlayContainer(wrapperRef.current)}
@@ -739,7 +739,7 @@ export function BaseDataGridTableContent<T>(
             onClose={closeValidation}
             onRespond={o.validation.respond}
           />
-        </React.Suspense>
+        </ValidationDialogBoundary>
       )}
       {/* Outside the wrapper so the editor's keys never reach the grid's key handling. */}
       <CellNotePopover
