@@ -1,0 +1,74 @@
+---
+sidebar_position: 5
+title: Shadow Roots, Iframes & Right-to-Left
+description: Render OGrid into a shadow root, an iframe or a popup window, and in pages that are read from right to left.
+---
+
+# Shadow Roots, Iframes & Right-to-Left
+
+## Iframes and popup windows
+
+A grid can be rendered into the document of an iframe or a window that your page opened. Keyboard use, dragging, menus and dropdowns follow the document the grid is in. That document needs the styles as well, for example as copies of your page's style sheets:
+
+```tsx
+import { createRoot } from 'react-dom/client';
+import { OGrid } from '@alaarab/ogrid-react-radix';
+
+function openGrid(popup: Window) {
+  for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
+    popup.document.head.appendChild(style.cloneNode(true));
+  }
+  const root = popup.document.body.appendChild(popup.document.createElement('div'));
+  createRoot(root).render(<OGrid columns={columns} data={data} getRowId={getRowId} />);
+}
+```
+
+Fluent UI writes its styles while it renders, so it also has to know the document:
+
+```tsx
+import { useMemo } from 'react';
+import { createDOMRenderer, FluentProvider, RendererProvider, webLightTheme } from '@fluentui/react-components';
+import { OGrid } from '@alaarab/ogrid-react-fluent';
+
+function GridIn({ target }: { target: Document }) {
+  const renderer = useMemo(() => createDOMRenderer(target), [target]);
+  return (
+    <RendererProvider renderer={renderer} targetDocument={target}>
+      <FluentProvider theme={webLightTheme} targetDocument={target}>
+        <OGrid columns={columns} data={data} getRowId={getRowId} />
+      </FluentProvider>
+    </RendererProvider>
+  );
+}
+```
+
+## Shadow roots
+
+The Radix grid works in a shadow root, for example in a web component. Menus and dropdowns open inside it, where its styles are. Put the style sheet into the shadow root, as styles of the page don't reach it:
+
+```tsx
+import { createRoot } from 'react-dom/client';
+import { OGrid } from '@alaarab/ogrid-react-radix';
+
+class ReportGrid extends HTMLElement {
+  connectedCallback() {
+    const shadow = this.attachShadow({ mode: 'open' });
+    const styles = document.createElement('link');
+    styles.rel = 'stylesheet';
+    styles.href = '/assets/ogrid.css'; // a copy of @alaarab/ogrid-react-radix/index.css
+    const root = document.createElement('div');
+    shadow.append(styles, root);
+    createRoot(root).render(<OGrid columns={columns} data={data} getRowId={getRowId} />);
+  }
+}
+```
+
+Fluent UI needs more than this for shadow roots, so use the Radix grid there.
+
+## Right-to-left
+
+Put `dir="rtl"` on the page or on an element around the grid. The first column is then on the right, pinned columns change sides, the arrow keys go the way the columns do, and resizing and reordering columns follow the pointer.
+
+With Fluent UI, set the direction on its provider: `<FluentProvider dir="rtl">`.
+
+The `left` and `right` of [pinned columns](../features/column-pinning) are the start and the end of a row, so a column pinned to `left` is on the right.

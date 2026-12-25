@@ -109,7 +109,7 @@ All notable changes to OGrid will be documented in this file.
 - The active sheet tab scrolls into view.
 - Screen readers no longer find buttons inside the slider of the rating editor.
 - Names of column groups stay over their pinned columns when the grid scrolls sideways.
-- Grids work in a shadow root, and in an iframe or popup window that they are rendered into from another page: focus, dragging, resizing, menus and dropdowns. Menus open inside the shadow root, where its styles are.
+- Grids work in a shadow root, and in an iframe or popup window that they are rendered into from another page: focus, dragging, resizing, menus and dropdowns. Menus open inside the shadow root, where its styles are. See [Shadow roots, iframes and right-to-left](https://alaarab.github.io/ogrid/docs/guides/embedding).
 - The active cell no longer ends up behind pinned columns, or out of view in virtual grids whose content is taller than `rowHeight`.
 - When the data changes from outside, the selection stays on its records, and an editor closes when its cell is gone or can't be edited any more.
 - A row inserted in a sorted grid shows next to the row that was clicked. Deleted rows leave the row selection, and undo brings them back to it.
