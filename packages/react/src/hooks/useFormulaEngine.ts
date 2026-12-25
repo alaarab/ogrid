@@ -1,10 +1,10 @@
 /**
  * useFormulaEngine  -  React hook for integrating the formula engine with the grid.
  *
- * Lazily creates a FormulaEngine instance when `formulas` prop is true.
- * Provides accessor bridge between grid data and formula coordinates.
- * The engine is instantiated only when `formulas` is true, but its code is
- * imported statically, so it is bundled with every grid that uses this hook.
+ * Creates a FormulaEngine when the `formulas` prop is true, and bridges grid
+ * data and formula coordinates. The code of the engine is loaded for the first
+ * grid that has `formulas`. Until it is there (see `isLoading`), the formulas
+ * are kept, can be edited, and have no results.
  *
  * Coordinates are sheet coordinates: `col` indexes `flatColumns` and `row`
  * indexes `items` (OGrid passes the full data, not the sorted/filtered page).
@@ -25,7 +25,8 @@ import {
   type IDetachedEvaluationOptions,
 } from '@alaarab/ogrid-core';
 import type { IColumnDef } from '@alaarab/ogrid-core';
-import { FormulaEngine, FormulaError } from '@alaarab/ogrid-core/formula';
+import { FormulaError } from '@alaarab/ogrid-core/formula';
+import { formulaEngineModule, WaitingFormulas, type FormulaEngineModule, type GridFormulaEngine } from './formulaEngineModule';
 import { useLatestRef } from './useLatestRef';
 
 export interface UseFormulaEngineParams<T> {
@@ -37,6 +38,8 @@ export interface UseFormulaEngineParams<T> {
   flatColumns: IColumnDef<T>[];
   /** Initial formulas to load. */
   initialFormulas?: Array<{ col: number; row: number; formula: string }>;
+  /** Called when the code of the formula engine can't be loaded. Without it the error goes to the console. */
+  onError?: (error: unknown) => void;
   /** Called when recalculation produces cascading updates. */
   onFormulaRecalc?: (result: IRecalcResult) => void;
   /** Custom formula functions. Memoize the object: a new one rebuilds the engine. */
@@ -114,6 +117,10 @@ export interface UseFormulaEngineResult {
   names?: ReadonlySet<string>;
   /** Whether formula support is active. */
   enabled: boolean;
+  /** There is no engine yet: formulas are kept, and `getFormulaValue` is null for them (an error if the engine could not be loaded). */
+  isLoading?: boolean;
+  /** Changes when formula cells do without a call of `onFormulaRecalc`: while there is no engine yet, and when it is replaced. */
+  revision?: number;
 }
 
 const NOOP_RESULT: UseFormulaEngineResult = {
@@ -160,7 +167,7 @@ const BULK_ADOPT_THRESHOLD = 32;
  * without it (a fresh engine) every cell is scanned.
  */
 function adoptDataFormulas<T>(
-  engine: FormulaEngine,
+  engine: GridFormulaEngine,
   prevItems: T[] | null,
   items: T[],
   flatColumns: IColumnDef<T>[],
@@ -258,10 +265,16 @@ function sameValue(a: unknown, b: unknown): boolean {
   return false;
 }
 
+type EngineSettings = Pick<UseFormulaEngineParams<unknown>, 'formulaFunctions' | 'namedRanges' | 'formulaLimits'> & { module: FormulaEngineModule | null };
+
+function createEngine({ module, formulaFunctions, namedRanges, formulaLimits }: EngineSettings, hasFailed: boolean): GridFormulaEngine {
+  return module ? new module.FormulaEngine({ customFunctions: formulaFunctions, namedRanges, limits: formulaLimits }) : new WaitingFormulas(hasFailed);
+}
+
 interface SheetEngine {
-  engine: FormulaEngine;
+  engine: GridFormulaEngine;
   /** What it was built with: functions and named ranges are read at parse time. */
-  settings: Pick<UseFormulaEngineParams<unknown>, 'formulaFunctions' | 'namedRanges' | 'formulaLimits'>;
+  settings: EngineSettings;
   /** Whether it had its turn to load the initial formulas, and which those were. */
   isLoaded: boolean;
   initial?: string;
@@ -281,6 +294,7 @@ export function useFormulaEngine<T>(
     flatColumns,
     initialFormulas,
     onFormulaRecalc,
+    onError,
     formulaFunctions,
     namedRanges,
     formulaLimits,
@@ -303,21 +317,28 @@ export function useFormulaEngine<T>(
   const isCellMergedRef = useLatestRef(isCellMerged);
   const formulaDataAccessorRef = useLatestRef(formulaDataAccessor);
 
+  const [revision, setRevision] = useState(0);
+  const hasFailedRef = useRef(false);
+  const module = formulaEngineModule.useModule(!!formulas, (error) => {
+    hasFailedRef.current = true;
+    for (const { engine } of enginesRef.current.values()) if (engine instanceof WaitingFormulas) engine.fail();
+    setRevision((count) => count + 1);
+    if (onError) onError(error);
+    else console.error('[ogrid] the formula engine could not be loaded', error);
+  });
+
   // One engine for each sheet that was shown, made when it is needed.
   const enginesRef = useRef(new Map<string, SheetEngine>());
   const currentRef = useRef<SheetEngine | null>(null);
-  const engineRef = useRef<FormulaEngine | null>(null);
+  const engineRef = useRef<GridFormulaEngine | null>(null);
   if (!formulas) {
     enginesRef.current.clear();
     currentRef.current = null;
   } else if (!enginesRef.current.has(activeSheet) || currentRef.current !== enginesRef.current.get(activeSheet)) {
     // With formulas in the data, an engine that missed changes to it starts anew.
     if (formulasFromData) enginesRef.current.clear();
-    currentRef.current = enginesRef.current.get(activeSheet) ?? {
-      engine: new FormulaEngine({ customFunctions: formulaFunctions, namedRanges, limits: formulaLimits }),
-      settings: { formulaFunctions, namedRanges, formulaLimits },
-      isLoaded: false,
-    };
+    const settings: EngineSettings = { module, formulaFunctions, namedRanges, formulaLimits };
+    currentRef.current = enginesRef.current.get(activeSheet) ?? { engine: createEngine(settings, hasFailedRef.current), settings, isLoaded: false };
     enginesRef.current.set(activeSheet, currentRef.current);
   }
   engineRef.current = currentRef.current?.engine ?? null;
@@ -354,12 +375,13 @@ export function useFormulaEngine<T>(
     }));
     if (next) reportedSpillsRef.current = next;
     if (result.updatedCells.length > 0 || spillsChanged) onFormulaRecalcRef.current?.(result);
+    if (engineRef.current instanceof WaitingFormulas) setRevision((count) => count + 1);
   }, [onFormulaRecalcRef]);
 
   // Register sheet accessors. Tracks which engine they were registered on, so a
   // new engine (formulas toggled off and on, or rebuilt below) gets them too.
   const registeredSheetsRef = useRef<Record<string, IGridDataAccessor>>(NO_SHEETS);
-  const sheetsEngineRef = useRef<FormulaEngine | null>(null);
+  const sheetsEngineRef = useRef<GridFormulaEngine | null>(null);
   useLayoutEffect(() => {
     if (!engine) return;
     const prev = sheetsEngineRef.current === engine ? registeredSheetsRef.current : NO_SHEETS;
@@ -403,26 +425,29 @@ export function useFormulaEngine<T>(
   }, [engine, initialFormulas, createAccessor, report]);
 
   // Engine that has calculated with the data as it is now.
-  const syncedEngineRef = useRef<FormulaEngine | null>(null);
-  // New custom functions, named ranges or limits: rebuild the engine and re-parse
-  // every formula against them, keeping the formulas and registered sheets.
+  const syncedEngineRef = useRef<GridFormulaEngine | null>(null);
+  // The engine has been loaded, or there are new custom functions, named ranges or
+  // limits: rebuild the engine and re-parse every formula against them, keeping
+  // the formulas and registered sheets.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another sheet's engine may still have the settings from before
   useLayoutEffect(() => {
     const sheet = currentRef.current;
     if (!sheet) return;
     const { engine: current, settings: applied } = sheet;
     if (
+      applied.module === module &&
       shallowEqual(applied.formulaFunctions, formulaFunctions) &&
       shallowEqual(applied.namedRanges, namedRanges) &&
       shallowEqual(applied.formulaLimits, formulaLimits)
     ) return;
-    const next = new FormulaEngine({ customFunctions: formulaFunctions, namedRanges, limits: formulaLimits });
-    sheet.settings = { formulaFunctions, namedRanges, formulaLimits };
+    sheet.settings = { module, formulaFunctions, namedRanges, formulaLimits };
+    const next = createEngine(sheet.settings, hasFailedRef.current);
     for (const [name, accessor] of Object.entries(registeredSheetsRef.current)) next.registerSheet(name, accessor);
     if (sheetsEngineRef.current === current) sheetsEngineRef.current = next;
     if (syncedEngineRef.current === current) syncedEngineRef.current = next;
     sheet.engine = next;
     engineRef.current = next;
+    setRevision((count) => count + 1);
     const result = next.loadFormulas(current.getAllFormulas(), createAccessor());
     // A fresh engine cannot report children that belonged only to its
     // predecessor. Include them so serializers clear caches after a resize.
@@ -442,7 +467,7 @@ export function useFormulaEngine<T>(
         .map((c) => ({ ...c, oldValue: current.getValue(c.col, c.row) }))
         .filter((c) => !sameValue(c.oldValue, c.newValue)),
     });
-  }, [engine, formulaFunctions, namedRanges, formulaLimits, createAccessor, report]);
+  }, [engine, module, formulaFunctions, namedRanges, formulaLimits, createAccessor, report]);
 
   // --- Dependent recalculation ---
   // A consumer's onCellValueChanged usually applies the value with setState, so
@@ -457,7 +482,7 @@ export function useFormulaEngine<T>(
   const syncedHiddenRef = useRef(isRowHidden);
   const syncedMergedRef = useRef(isCellMerged);
   // Engine whose formulas were last brought in line with the data (formulasFromData).
-  const dataFormulasEngineRef = useRef<FormulaEngine | null>(null);
+  const dataFormulasEngineRef = useRef<GridFormulaEngine | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: pendingTick is the deliberate trigger that flushes queued notifications; engine re-runs it when formulas are switched on so formulasFromData loads the data's formulas
   useLayoutEffect(() => {
     const prevItems = syncedItemsRef.current;
@@ -553,9 +578,10 @@ export function useFormulaEngine<T>(
     report(engineRef.current.loadFormulas(list, createAccessor()));
   }, [createAccessor, report]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the deliberate trigger: evaluators of the engine before are outdated
   const createDetachedEvaluator = useCallback(
     (options?: IDetachedEvaluationOptions) => engineRef.current?.createDetachedEvaluator(createAccessor(), options),
-    [createAccessor]
+    [createAccessor, revision]
   );
 
   // Memoized so consumers' memos keyed on the result don't rebuild every render.
@@ -575,7 +601,9 @@ export function useFormulaEngine<T>(
     createDetachedEvaluator,
     names: namedRangeNames(namedRanges),
     enabled: true,
-  }), [namedRanges, getFormulaValue, hasFormula, getSpillRange, getFormula, setFormula, onCellChanged, onCellsChanged, getPrecedents, getDependents, getAuditTrail, getAllFormulas, loadFormulas, createDetachedEvaluator]);
+    isLoading: module === null,
+    revision,
+  }), [module, revision, namedRanges, getFormulaValue, hasFormula, getSpillRange, getFormula, setFormula, onCellChanged, onCellsChanged, getPrecedents, getDependents, getAuditTrail, getAllFormulas, loadFormulas, createDetachedEvaluator]);
 
   return formulas ? result : NOOP_RESULT;
 }

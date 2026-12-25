@@ -14,6 +14,7 @@
     "paths": {
       "@alaarab/ogrid-core": ["./packages/core/src/index.ts"],
       "@alaarab/ogrid-core/formula": ["./packages/core/src/formula/index.ts"],
+      "@alaarab/ogrid-core/formula/engine": ["./packages/core/src/formula/engine.ts"],
       "@alaarab/ogrid-core/formula/assist": ["./packages/core/src/formula/assist.ts"],
       "@alaarab/ogrid-core/formula/excel-functions": ["./packages/core/src/formula/excel-functions.ts"],
       "@alaarab/ogrid-core/number-format": ["./packages/core/src/numberFormat.ts"],

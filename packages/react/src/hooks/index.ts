@@ -236,6 +236,7 @@ export type {
 } from './useDataGridTableOrchestration';
 export { useColumnMeta } from './useColumnMeta';
 export type { UseColumnMetaParams, ColumnMetaResult } from './useColumnMeta';
+export { loadFormulaEngine } from './formulaEngineModule';
 export { useFormulaEngine } from './useFormulaEngine';
 export type { UseFormulaEngineParams, UseFormulaEngineResult } from './useFormulaEngine';
 export { useFormulaBar } from './useFormulaBar';

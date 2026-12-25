@@ -319,6 +319,13 @@ export function useOGrid<T>(
     return value === undefined ? getCellValue(item, column) : value;
   }, [formulaEngine, formulaColById, formulaRowById, getRowId]);
   formulaSort.current = valueWithFormulas;
+  // Rows were sorted by blanks as long as formulas had no results.
+  const isLoadingFormulas = formulaEngine.isLoading === true;
+  const wasLoadingFormulas = useRef(isLoadingFormulas);
+  useLayoutEffect(() => {
+    if (wasLoadingFormulas.current && !isLoadingFormulas) setFormulaSortVersion((version) => version + 1);
+    wasLoadingFormulas.current = isLoadingFormulas;
+  }, [isLoadingFormulas]);
   const isFirstCommit = useRef(true);
   useLayoutEffect(() => {
     // A host's engine has its results already, and the first render could not use them.
@@ -344,7 +351,7 @@ export function useOGrid<T>(
   // biome-ignore lint/correctness/useExhaustiveDependencies: recalculation changes the values used by validation and invalid-data circles
   const validationContext = useMemo(() => !validationOn ? undefined : ({
     items: sheetItems, columns, namedRanges: props.namedRanges,
-    resolveSource: props.validationSourceResolver,
+    resolveSource: props.validationSourceResolver, isLoading: formulaEngine.isLoading,
     getValue: (col: number, row: number, sheet?: string): unknown => {
       if (sheet) return props.sheets?.[sheet]?.getCellValue(col, row);
       const item = sheetItems[row], column = columns[col];

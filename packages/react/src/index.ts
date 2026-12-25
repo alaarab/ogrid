@@ -138,6 +138,7 @@ export {
   useDataGridTableOrchestration,
   useColumnMeta,
   useFormulaEngine,
+  loadFormulaEngine,
   useFormulaBar,
   getColumnHeaderMenuProps,
 } from './hooks';

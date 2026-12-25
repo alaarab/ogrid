@@ -146,3 +146,18 @@ it.each(['array arithmetic', 'spill shape'])('validates candidate %s without cha
   expect(engine.getValue(1, 1)).toBe(2);
   expect(data[0]!.value).toBe(2);
 });
+
+it('takes what depends on a formula for valid until formulas have results', () => {
+  const loading = { items, columns, evaluateFormula: () => undefined, isLoading: true };
+  const custom: IDataValidationRule = { type: 'custom', columnIds: ['value'], formula: '=A1>5' };
+  const bound: IDataValidationRule = { type: 'whole', columnIds: ['value'], operator: 'lessThan', value: '=B1' };
+  const plain: IDataValidationRule = { type: 'whole', columnIds: ['value'], operator: 'lessThan', value: 5 };
+  const list: IDataValidationRule = { type: 'list', columnIds: ['value'], source: '=UNIQUE(A1:A2)' };
+  for (const [rule, value] of [[custom, 1], [bound, 7], [plain, '=B1'], [plain, null], [list, 7]] as const) {
+    expect(createDataValidator([rule], loading).validate(rule, value, 'value', 0)).toBe(true);
+    expect(createDataValidator([rule], { ...loading, isLoading: false }).validate(rule, value, 'value', 0)).toBe(false);
+  }
+  // These need no formula.
+  expect(createDataValidator([plain], loading).validate(plain, 7, 'value', 0)).toBe(false);
+  expect(createDataValidator([plain], loading).validate(plain, '', 'value', 0)).toBe(false);
+});

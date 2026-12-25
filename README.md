@@ -175,25 +175,26 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 
 | Entry | Minified + Brotli | Budget |
 |---|---|---|
-| core | 36.23 kB | 36.5 kB |
+| core | 36.28 kB | 36.6 kB |
+| core formula engine (lazy) | 38.14 kB | 38.4 kB |
 | core formula assist (lazy) | 5.48 kB | 5.6 kB |
-| core Excel functions (lazy) | 33.00 kB | 33.3 kB |
-| react | 181.25 kB | 182.3 kB |
-| react-radix | 215.00 kB | 216.2 kB |
-| react-radix (PaginationControls only) | 22.96 kB | 23.2 kB |
-| react-fluent | 255.32 kB | 256.7 kB |
+| core Excel functions (lazy) | 32.99 kB | 33.3 kB |
+| react | 147.71 kB | 148.5 kB |
+| react-radix | 181.37 kB | 182.4 kB |
+| react-radix (PaginationControls only) | 23.00 kB | 23.2 kB |
+| react-fluent | 221.48 kB | 222.7 kB |
 | react-fluent (PaginationControls only) | 32.60 kB | 32.9 kB |
-| react-xlsx | 357.57 kB | 359.5 kB |
+| react-xlsx | 358.34 kB | 360.2 kB |
 | react-xlsx workbook engine only | 65.75 kB | 66.2 kB |
-| react-xlsx-browser | 355.41 kB | 357.3 kB |
-| react validation form (lazy) | 7.81 kB | 7.9 kB |
-| react-radix validation dialog (lazy) | 10.88 kB | 11 kB |
-| react-fluent validation dialog (lazy) | 56.30 kB | 56.7 kB |
-| react-xlsx-browser validation dialog (lazy) | 10.57 kB | 10.7 kB |
+| react-xlsx-browser | 355.87 kB | 357.7 kB |
+| react validation form (lazy) | 7.66 kB | 7.8 kB |
+| react-radix validation dialog (lazy) | 10.77 kB | 10.9 kB |
+| react-fluent validation dialog (lazy) | 56.13 kB | 56.5 kB |
+| react-xlsx-browser validation dialog (lazy) | 10.59 kB | 10.7 kB |
 
-Main entries exclude the formula-assist module and validation dialogs where configured. Size-limit otherwise follows dynamic imports without code splitting. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
+Main entries exclude the formula engine, the formula-assist module and validation dialogs where configured. Size-limit otherwise follows dynamic imports without code splitting. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
 
-Optional panels, notes, validation dialogs, XLSX controls/media and streaming code load lazily. ESM exports are tree-shakeable, so unused exports and optional editor imports can be removed by your bundler. Lazy-load the route that imports `react-xlsx` to keep it out of your app's initial bundle. No-bundler hosts must copy the browser package's complete `dist/` directory, including sibling chunks and CSS.
+The formula engine loads for the first grid with `formulas`. Optional panels, notes, validation dialogs, XLSX controls/media and streaming code load lazily. ESM exports are tree-shakeable, so unused exports and optional editor imports can be removed by your bundler. Lazy-load the route that imports `react-xlsx` to keep it out of your app's initial bundle. No-bundler hosts must copy the browser package's complete `dist/` directory, including sibling chunks and CSS.
 
 ## Headless hooks
 

@@ -10,11 +10,11 @@ description: Browser versions that each package needs, and which browser tests r
 
 | | Chrome / Edge | Firefox | Safari (macOS, iOS) |
 |---|---:|---:|---:|
-| `ogrid-react`, `ogrid-react-radix`, `ogrid-react-fluent`: the grid loads and works | 85 | 78 | 16.4 |
-| `ogrid-react-xlsx`, `ogrid-react-xlsx-browser` | 98 | 94 | 16.4 |
-| Every style shows as designed | 111 | 121 | 16.4 |
+| `ogrid-react`, `ogrid-react-radix`, `ogrid-react-fluent`: the grid loads and works | 85 | 78 | 16.2 |
+| `ogrid-react-xlsx`, `ogrid-react-xlsx-browser` | 98 | 94 | 16.2 |
+| Every style shows as designed | 111 | 121 | 16.2 |
 
-- The packages are published as ES2020 modules and are not transpiled further. The Safari version comes from a regular expression lookbehind in the formula engine, which older versions can't parse.
+- The packages are published as ES2020 modules and are not transpiled further. The Safari version is the first one with `color-mix()`, which many styles use.
 - Between the first and the last row, a few styles are missing: they use `:has()` and `color-mix()`.
 - The numbers come from the syntax, browser APIs and CSS in the published files. The tests below run on current Chromium and Firefox only. Safari is not tested.
 - React and the UI library you use have their own requirements.

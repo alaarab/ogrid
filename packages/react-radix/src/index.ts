@@ -160,6 +160,7 @@ export {
   useRowSelection,
   useKeyboardNavigation,
   useUndoRedo,
+  loadFormulaEngine,
   useDebounce,
   useFillHandle,
   useDataGridState,

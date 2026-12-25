@@ -10,6 +10,8 @@ export interface IDataValidationContext<T> {
   getValue?: (col: number, row: number, sheet?: string) => unknown;
   /** Injected by the formula feature; the proposed value overrides the target cell for custom formulas. */
   evaluateFormula?: (formula: string, anchor: { col: number; row: number }, cell: { col: number; row: number }, proposed?: { value?: unknown; changes?: readonly IDataValidationChange[] }) => unknown;
+  /** Formulas have no results yet. What depends on one is taken for valid until they do. */
+  isLoading?: boolean;
   /** Optional source resolver (e.g. XLSX ranges including promoted header cells). */
   resolveSource?: (source: string, anchor: { col: number; row: number }, cell: { col: number; row: number }, changes?: readonly IDataValidationChange[]) => unknown[] | undefined;
 }
@@ -41,6 +43,12 @@ function timeSerial(value: unknown): number {
   }
   const n = numeric(value);
   return n >= 0 && n < 1 ? n : NaN;
+}
+const isFormula = (v: unknown): boolean => typeof v === 'string' && v.startsWith('=');
+/** Whether a value or its rule needs the result of a formula: `null` can be one to come, and the source of a list can read cells with one. */
+function usesFormulas<T>(rule: IDataValidationRule<T>, value: unknown): boolean {
+  if (value === '') return false;
+  return value === null || value === undefined || isFormula(value) || rule.type === 'list' || rule.type === 'custom' || isFormula(rule.value) || isFormula(rule.value2);
 }
 function isError(v: unknown): boolean {
   return !!v && typeof v === 'object' && 'type' in v && String(v.type).startsWith('#');
@@ -103,7 +111,9 @@ export function createDataValidator<T>(rules: readonly IDataValidationRule<T>[],
     const result = context.evaluateFormula?.(`=${source}`, anchor, cell);
     return Array.isArray(result) ? result.flat(Infinity) : result == null || isError(result) ? [] : [result];
   };
-  const validate = (rule: IDataValidationRule<T>, value: unknown, columnId: string, row: number): boolean => {
+  const validate = (rule: IDataValidationRule<T>, value: unknown, columnId: string, row: number): boolean =>
+    judge(rule, value, columnId, row) || (context.isLoading === true && usesFormulas(rule, value));
+  const judge = (rule: IDataValidationRule<T>, value: unknown, columnId: string, row: number): boolean => {
     if (value === '' || value === null || value === undefined) return rule.allowBlank === true;
     const { anchor, cell } = coords(rule, columnId, row);
     const proposed = { value };

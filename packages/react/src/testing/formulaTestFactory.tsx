@@ -12,6 +12,7 @@ import * as React from 'react';
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import type { IOGridProps, IColumnDef, ICellValueChangedEvent } from '../types';
 import { useUndoRedo } from '../hooks/useUndoRedo';
+import { formulaEngineModule, loadFormulaEngine, type FormulaEngineModule } from '../hooks/formulaEngineModule';
 
 interface Row {
   id: number;
@@ -72,6 +73,94 @@ export function createFormulaTests(OGrid: React.ComponentType<IOGridProps<Row>>)
     const rerender = (next: GridOverrides) => utils.rerender(<Harness overrides={next} onChange={onChange} />);
     return { ...utils, rerender };
   }
+
+  describe('until the formula engine has loaded', () => {
+    const { current: engine, importModule } = formulaEngineModule;
+    let importEngine: jest.Mock;
+    let arrive: () => Promise<void>;
+    let fail: (error: Error) => Promise<void>;
+    beforeEach(() => {
+      formulaEngineModule.current = null;
+      importEngine = jest.fn(() => new Promise<FormulaEngineModule>((resolve, reject) => {
+        arrive = () => act(async () => { if (engine) resolve(engine); });
+        fail = (error) => act(async () => { reject(error); });
+      }));
+      formulaEngineModule.importModule = importEngine;
+    });
+    // Also ends a load that a test left under way.
+    afterEach(async () => {
+      if (importEngine.mock.calls.length > 0) await arrive();
+      formulaEngineModule.importModule = importModule;
+      formulaEngineModule.current = engine;
+    });
+
+    it('a grid without formulas does not load it', () => {
+      renderGrid({ formulas: false, initialFormulas: undefined, cellReferences: true });
+      expect(importEngine).not.toHaveBeenCalled();
+    });
+
+    it('formula cells are blank, and get their results, order and reports when it is there', async () => {
+      const onFormulaRecalc = jest.fn();
+      const { container } = renderGrid({ defaultSortBy: 'total', onFormulaRecalc });
+      expect(importEngine).toHaveBeenCalled();
+      expect([1, 2, 3].map((id) => text(container, id, 'total'))).toEqual(['', '', '']);
+      expect(text(container, 1, 'qty')).toBe('3');
+      expect(onFormulaRecalc).not.toHaveBeenCalled();
+      await arrive();
+      expect([1, 2, 3].map((id) => text(container, id, 'total'))).toEqual(['30', '20', '60']);
+      expect(Array.from(container.querySelectorAll('tbody tr[data-row-id]')).map((row) => row.getAttribute('data-row-id'))).toEqual(['2', '1', '3']);
+      expect(onFormulaRecalc).toHaveBeenCalledTimes(1);
+      expect(onFormulaRecalc.mock.calls[0][0].updatedCells).toHaveLength(3);
+    });
+
+    it('formulas can be typed, changed, cleared and undone meanwhile', async () => {
+      const { container } = render(<HostUndoHarness />);
+      await editCell(container, 1, 'total', '=B1+C1');
+      await editCell(container, 2, 'total', '7');
+      await editCell(container, 3, 'total', '=C3*2');
+      await editCell(container, 3, 'total', '5');
+      expect(text(container, 1, 'total')).toBe('');
+      expect(text(container, 2, 'total')).toBe('7');
+      gridKey(container, { key: 'z', ctrlKey: true });
+      await arrive();
+      await waitFor(() => expect([1, 2, 3].map((id) => text(container, id, 'total'))).toEqual(['13', '7', '60']));
+    });
+
+    it('rules with a formula of their own format and check cells when it is there', async () => {
+      const onChange = jest.fn();
+      const { container } = renderGrid({
+        conditionalFormats: [{ type: 'formula', columnIds: ['qty'], formula: '=B1>2', style: { background: '#c6efce' } }],
+        dataValidations: [{ type: 'custom', columnIds: ['price'], formula: '=C1>5' }],
+        initialFormulas: undefined,
+      }, onChange);
+      const hasColor = (id: number) => (container.querySelector(`tr[data-row-id="${id}"]`)?.innerHTML ?? '').includes('c6efce');
+      expect(hasColor(1)).toBe(false);
+      // Nobody can tell yet whether it breaks the rule, so it is no reason to refuse it.
+      await editCell(container, 1, 'price', '1');
+      expect(onChange).toHaveBeenCalledTimes(1);
+      await arrive();
+      expect(hasColor(1)).toBe(true);
+      expect(hasColor(2)).toBe(false);
+      await editCell(container, 2, 'price', '2');
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('they show an error when it cannot be loaded, and keep their formulas', async () => {
+      const onError = jest.fn();
+      const { container } = renderGrid({ onError });
+      const error = new Error('offline');
+      await fail(error);
+      expect(onError).toHaveBeenCalledWith(error);
+      expect([1, 2, 3].map((id) => text(container, id, 'total'))).toEqual(['#ERROR!', '#ERROR!', '#ERROR!']);
+      fireEvent.click(activate(container, 1, 'total'));
+      await waitFor(() => expect(formulaInput(container).value).toBe('=B1*C1'));
+      // Another try, for example once there is a connection.
+      const again = loadFormulaEngine();
+      await arrive();
+      await again;
+      expect([1, 2, 3].map((id) => text(container, id, 'total'))).toEqual(['30', '20', '60']);
+    });
+  });
 
   it('sorts numeric formula columns by computed values on initial sort and explicit re-sort', async () => {
     const { container } = renderGrid({ defaultSortBy: 'qty',
