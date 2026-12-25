@@ -81,6 +81,19 @@ describe('reading a file bit by bit', () => {
 });
 
 describe('writing a file bit by bit', () => {
+  test('a rejected output chunk permanently fails the export with the original error', async () => {
+    const full = new Error('disk full');
+    let calls = 0;
+    const writer = new XlsxStreamWriter(async () => { if (++calls === 1) throw full; });
+    const sheet = writer.addWorksheet();
+    sheet.addRow([1]);
+    await expect(writer.flush(sheet)).rejects.toBe(full);
+    await expect(writer.flush(sheet)).rejects.toBe(full);
+    await expect(writer.addRows(sheet, [[2]])).rejects.toBe(full);
+    await expect(writer.finish()).rejects.toBe(full);
+    expect(calls).toBe(1);
+  });
+
   test('switching sheets writes rows added after the previous flush', async () => {
     const bytes = await written(async writer => {
       const first = writer.addWorksheet('A');

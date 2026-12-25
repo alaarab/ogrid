@@ -91,6 +91,11 @@ export class XlsxStreamWriter {
   /** For document properties, defined names, images. Add worksheets with `addWorksheet`. */
   readonly workbook = new Workbook();
   private readonly queue: Uint8Array[] = [];
+  private failure?: { error: unknown };
+
+  private checkOutput(): void {
+    if (this.failure) throw this.failure.error;
+  }
   private readonly zip: ZipWriter;
   private readonly send: (chunk: Uint8Array) => unknown;
   private readonly close: () => Promise<void>;
@@ -112,6 +117,7 @@ export class XlsxStreamWriter {
   }
 
   addWorksheet(name?: string, options?: AddWorksheetOptions): Worksheet {
+    this.checkOutput();
     return this.workbook.addWorksheet(name, options);
   }
 
@@ -121,6 +127,7 @@ export class XlsxStreamWriter {
    * the other: starting the next one finishes the one before.
    */
   async flush(sheet: Worksheet): Promise<void> {
+    this.checkOutput();
     const { rows } = sheet.content;
     if (this.done.has(sheet)) throw new Error(`Worksheet ${sheet.name} has already been finished`);
     if (this.current?.sheet !== sheet) {
@@ -144,6 +151,7 @@ export class XlsxStreamWriter {
 
   /** Add rows and write them as they come. */
   async addRows(sheet: Worksheet, rows: Iterable<RowInput> | AsyncIterable<RowInput>, batch = 1000): Promise<void> {
+    this.checkOutput();
     let waiting = 0;
     for await (const row of rows) {
       sheet.addRow(row);
@@ -154,6 +162,7 @@ export class XlsxStreamWriter {
 
   /** Write everything that is left and end the file. */
   async finish(): Promise<void> {
+    this.checkOutput();
     for (const sheet of this.workbook.worksheets) if (!this.done.has(sheet)) await this.flush(sheet);
     this.end();
     await runInTurns((this.output ?? new WorkbookOutput(this.workbook, true)).finish(this.zip));
@@ -179,6 +188,12 @@ export class XlsxStreamWriter {
     this.current = undefined;
   }
   private async drain(): Promise<void> {
-    for (const chunk of this.queue.splice(0)) await this.send(chunk);
+    try {
+      for (const chunk of this.queue.splice(0)) await this.send(chunk);
+    } catch (error) {
+      // The sink may have written part of a chunk. Retrying cannot recover it.
+      this.failure ??= { error };
+      throw this.failure.error;
+    }
   }
 }
