@@ -293,6 +293,21 @@ export function createSortFilterTests(OGrid: React.ComponentType<Props>): void {
       expect(names()).toEqual([]);
     });
 
+    it('matches column text filters against the current formatter', () => {
+      const formatted = (currency: string): IColumnDef<SortFilterRow>[] => [
+        columns[0]!, { columnId: 'score', name: 'Score', valueFormatter: v => `${currency} ${String(v)}` },
+      ];
+      const props = { data: rows, getRowId: (r: SortFilterRow) => r.id, defaultPageSize: 25, defaultSortBy: '' };
+      const filters: IFilters = { score: { type: 'text', value: 'USD' } };
+      const { rerender } = renderGrid({ columns: formatted('USD'), filters });
+      expect(names()).toContain('Alice');
+      const euros = formatted('EUR');
+      rerender(<OGrid {...props} columns={euros} filters={filters} />);
+      expect(names()).toEqual([]);
+      rerender(<OGrid {...props} columns={euros} filters={{ score: { type: 'text', value: 'EUR' } }} />);
+      expect(names()).toContain('Alice');
+    });
+
     it('follows a formatter change: the old shown text stops matching', () => {
       const withFormatter = (prefix: string): IColumnDef<SortFilterRow>[] => [
         columns[0] as IColumnDef<SortFilterRow>,

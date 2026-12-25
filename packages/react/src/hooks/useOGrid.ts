@@ -120,14 +120,6 @@ export function useOGrid<T>(
     sortedInRender.current = 'no';
     props.onFormulaRecalc?.(result);
   }, [props.onFormulaRecalc]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
-  const processingColumns = useMemo(() => !props.formulas ? sortFilterColumns : sortFilterColumns.map((column) => ({
-    ...column,
-    valueGetter: (item: T) => {
-      if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
-      return formulaSort.current ? formulaSort.current(item, column) : getCellValue(item, column);
-    },
-  })), [sortFilterColumns, props.formulas, formulaSortVersion]);
 
   // --- Sub-hooks ---
   const paginationState = useOGridPagination({
@@ -170,9 +162,18 @@ export function useOGrid<T>(
   // A new function re-filters (like a useMemo dependency), so a changed getter
   // is never stale; memoize it to avoid re-filtering on every render.
   const quickFilterTextGetter = props.getQuickFilterText;
-  // The quick filter matches shown text, so unlike sorting it follows formatter
-  // changes; formula columns keep the computed values from processingColumns.
+  // Both quick searches and column text filters also match the displayed text.
   const searchColumns = useSortFilterColumns(columns, QUICK_FILTER_FIELDS);
+  const matchesText = Object.values(filtersState.stableFilters).some(filter => filter?.type === 'text' && filter.value.trim());
+  const matchingColumns = matchesText ? searchColumns : sortFilterColumns;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new columns are what makes the rows be sorted again
+  const processingColumns = useMemo(() => !props.formulas ? matchingColumns : matchingColumns.map((column) => ({
+    ...column,
+    valueGetter: (item: T) => {
+      if (sortedInRender.current === 'maybe') sortedInRender.current = 'yes';
+      return formulaSort.current ? formulaSort.current(item, column) : getCellValue(item, column);
+    },
+  })), [matchingColumns, props.formulas, formulaSortVersion]);
   const quickFilterColumns = useMemo(() => {
     const processed = new Map(processingColumns.map((c) => [c.columnId, c]));
     return searchColumns
