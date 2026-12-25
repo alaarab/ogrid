@@ -367,14 +367,9 @@ describe('DatePickerEditor', () => {
       expect(input.value).toBe('2024-01-05');
     });
 
-    it('numeric value is coerced to string and parsed', () => {
-      // The component does String(value), so a number like 20240315 would be "20240315"
-      // which is not valid YYYY-MM-DD, so it should fall back to current month
-      renderEditor({ value: 20240315 });
-
-      const today = new Date();
-      const expectedHeader = `${MONTH_NAMES[today.getMonth()]} ${today.getFullYear()}`;
-      expect(screen.getByText(expectedHeader)).toBeInTheDocument();
+    it('reads a timestamp, as the grid does', () => {
+      renderEditor({ value: Date.UTC(2024, 2, 15) });
+      expect(screen.getByText('March 2024')).toBeInTheDocument();
     });
   });
 

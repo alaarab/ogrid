@@ -250,9 +250,10 @@
     background-color: var(--ogrid-accent, #0078d4);
   }
 
+  // Taller for touch, and inside its own row: the next row covers what sticks out.
   @media (pointer: coarse) {
-    height: 12px;
-    bottom: -6px;
+    height: 14px;
+    bottom: 0;
   }
 }
 

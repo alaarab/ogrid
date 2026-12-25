@@ -8,6 +8,7 @@ import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react
 import { SideBar } from './SideBar';
 import type { SideBarProps } from './SideBar';
 import { GRID_BORDER_RADIUS } from '@alaarab/ogrid-core';
+import { useOwnEscape } from '../hooks/useOwnEscape';
 import { targetOf, viewOf } from '../utils/domScope';
 
 export interface OGridLayoutProps {
@@ -191,6 +192,9 @@ const CollapseIcon = () => (
 const ESCAPE_OWNER_SELECTOR =
   'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]';
 
+/** Text boxes and the find panel: Escape puts the text back, or closes the panel. */
+const ESCAPE_FIELD_SELECTOR = 'input:not([type="checkbox"]):not([type="radio"]), textarea, [role="search"]';
+
 interface PageScroll { x: number; y: number }
 
 /**
@@ -298,6 +302,12 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
     releaseScrollLockRef.current = null;
   }, []);
 
+  useOwnEscape(rootRef, useCallback((target) => {
+    const field = target?.closest(ESCAPE_FIELD_SELECTOR);
+    // An empty quick filter has nothing to clear, so its Escape is for the page.
+    return !!field && !!rootRef.current?.contains(field) && !(field.matches('[data-ogrid-quick-filter]') && (field as HTMLInputElement).value === '');
+  }, []));
+
   // ESC key to exit fullscreen
   useEffect(() => {
     if (!isFullScreen) return;
@@ -306,7 +316,9 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
       // Leave Escape to whatever already handled it (grid clearing its selection,
       // a popover or menu closing, an editor cancelling).
       if (e.defaultPrevented) return;
-      if (targetOf(e)?.closest?.(ESCAPE_OWNER_SELECTOR)) return;
+      const owner = targetOf(e)?.closest?.(ESCAPE_OWNER_SELECTOR);
+      // The grid can be in a dialog itself.
+      if (owner && !owner.contains(rootRef.current)) return;
       setIsFullScreen(false);
     };
     const page = rootRef.current?.ownerDocument;

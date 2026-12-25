@@ -91,7 +91,7 @@ test('the premium inputs demo opens its editors and keeps the choice', async () 
   const { container } = render(<PremiumInputsDemo />);
   await waitFor(() => expect(cellAt(container, 'rating').textContent).toBe('2'));
   fireEvent.doubleClick(contentOf(cellAt(container, 'rating')));
-  fireEvent.click((await screen.findAllByLabelText('4 of 5 stars'))[0]);
+  fireEvent.click((await screen.findByRole('slider', { name: 'Rating' })).children[3]);
   await waitFor(() => expect(cellAt(container, 'rating').textContent).toBe('4'));
 });
 

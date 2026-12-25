@@ -4,6 +4,7 @@
  * write edits back in that same shape, so opening an editor and committing
  * never rewrites a value into a different format. Internal: not public API.
  */
+import { formatDateForDisplay } from '@alaarab/ogrid-core';
 import { formatTime12, formatTime24, parseDate, parseTime } from '@alaarab/ogrid-inputs';
 import type { TimeValue } from '@alaarab/ogrid-inputs';
 import { formatDateTime } from '../DateTimePicker/datetime-utils';
@@ -45,15 +46,26 @@ export function formatStoredTime(time: TimeValue, format: StoredTimeFormat, init
 
 // ── Date ("2026-03-10", "2026-03-10T09:30:00", Date) ──
 
-/** A picked day (YYYY-MM-DD) in the shape of the cell's value: a Date stays a Date, and a time is kept. */
+/** The day that the grid shows for a stored value: it is that in UTC, unless the text has no time zone. */
+export function storedDay(value: unknown): { year: number; month: number; date: number } | null {
+  const shown = value === '' ? null : formatDateForDisplay(value, 'YYYY-MM-DD');
+  return shown === null ? null : parseDate(shown);
+}
+
+/** A picked day (YYYY-MM-DD) in the shape of the cell's value: a Date or timestamp stays one, and a time is kept. */
 export function toStoredDay(day: string, original: unknown): unknown {
   const parsed = parseDate(day);
-  if (original instanceof Date && parsed) {
+  if (parsed && (original instanceof Date || typeof original === 'number')) {
     const next = new Date(original);
     next.setUTCFullYear(parsed.year, parsed.month, parsed.date);
-    return next;
+    return typeof original === 'number' ? next.getTime() : next;
   }
-  return typeof original === 'string' && parseDate(original) ? day + original.slice(10) : day;
+  const shown = typeof original === 'string' && parsed ? storedDay(original) : null;
+  if (typeof original !== 'string' || !parsed || !shown || !parseDate(original)) return day;
+  // With an offset the day in the text can be the one before or after: it moves by as many days.
+  const moved = new Date(`${original.slice(0, 10)}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + (Date.UTC(parsed.year, parsed.month, parsed.date) - Date.UTC(shown.year, shown.month, shown.date)) / 86_400_000);
+  return moved.toISOString().slice(0, 10) + original.slice(10);
 }
 
 // ── Date-time ──

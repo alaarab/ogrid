@@ -7,6 +7,7 @@ import type { InlineCellEditorCommitOptions } from '../hooks/useInlineCellEditor
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
+import { useOwnEscape } from '../hooks/useOwnEscape';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 import { activeElementOf, scopeOf, viewOf } from '../utils/domScope';
 
@@ -220,6 +221,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
 
   const { localValue, setLocalValue, handleKeyDown, handleBlur, commit, cancel, pendingCaretRef } =
     useInlineCellEditorState({ value, editorType, onCommit, onCancel, dateFormat, dateEditorType, initialText });
+  useOwnEscape(wrapperRef);
   // Function autocomplete + argument hints for "=" formulas (active under a FormulaAssistContext).
   const assist = useFormulaAssist({
     value: localValue,

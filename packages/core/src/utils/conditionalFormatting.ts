@@ -9,6 +9,7 @@
  * change.
  */
 
+import { toDateTimestamp } from '../workers/sortFilterPrimitives';
 import type { IColumnDef } from '../types/columnTypes';
 import type {
   ConditionalFormatDatePeriod,
@@ -117,7 +118,7 @@ function toNumber(v: unknown): number | undefined {
 
 /** The day a cell shows, as days since 1970. That is the UTC day, as everywhere in the grid. */
 function dayOf(v: unknown): number | undefined {
-  const time = v instanceof Date ? v.getTime() : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? Date.parse(v) : Number.NaN;
+  const time = v instanceof Date || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) ? toDateTimestamp(v) : Number.NaN;
   return Number.isNaN(time) ? undefined : Math.floor(time / DAY_MS);
 }
 

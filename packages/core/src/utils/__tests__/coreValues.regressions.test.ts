@@ -164,6 +164,14 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
       for (const text of ['Thu Mar 12 2020', 'Mar 12, 2020', '3/12/2020', 'Tue, 12 Mar 2020 23:30:00 GMT', 'Thu, 12 Mar 2020 00:30:00 GMT']) {
         assert.equal(dateParser({ newValue: text, oldValue: '', data: {}, column }), '2020-03-12');
       }
+      // Text without a time zone is the same day everywhere, also at 2:30 when the clocks go forward.
+      for (const text of ['2024-03-10T00:30:00', '2024-03-10T02:30:00', '2024-03-10T23:30:00.5', '2024-03-10 23:30', '3/10/2024', 'Mar 10, 2024', '10 March 2024 1:00', '2024-03-10T23:30:00Z', '2024-03-10T01:30:00+01:00', new Date(2024, 2, 10, 12).toString()]) {
+        assert.equal(formatDateForDisplay(text, 'YYYY-MM-DD'), '2024-03-10', text);
+        assert.equal(toDateTimestamp(text), Date.parse(text.endsWith(')') || /Z$|\\+/.test(text) ? text : text + (text.includes('T') ? 'Z' : ' UTC')), text);
+        const rows = [{ value: text }];
+        assert.deepEqual(processClientSideData(rows, [column], { value: { type: 'date', value: { from: '2024-03-10', to: '2024-03-10' } } }), rows);
+      }
+      assert.deepEqual(['2024', '2024-03'].map(text => formatDateForDisplay(text, 'YYYY-MM-DD')), ['2024-01-01', '2024-03-01']);
       const now = new Date(2024, 4, 15, 21);
       for (const [period, days] of [['today', ['2024-05-15']], ['yesterday', ['2024-05-14']], ['thisMonth', ['2024-05-01', '2024-05-14', '2024-05-15', '2024-05-31']], ['lastWeek', []]]) {
         for (const toCell of [day => day, day => new Date(day)]) {

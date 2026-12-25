@@ -102,6 +102,12 @@ All notable changes to OGrid will be documented in this file.
 - `LET` shows up in the suggestions of the formula bar, with its arguments.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.
 - **Menus, dropdowns, filters, notes and editors work in modal dialogs**, and scroll when they are taller than the screen.
+- Dates in text without a time zone, such as `3/10/2026` or `2026-03-10T23:30:00`, show, sort and filter as the same day everywhere. They were a day off for people in some time zones.
+- The date picker opens on the day that the grid shows, also for timestamps and for text with an offset such as `+02:00`.
+- Escape in a menu, a cell editor or a text box of the grid no longer closes a dialog around the grid as well, with Radix UI and similar libraries.
+- Rows can be resized by touch from the lower part of the handle too.
+- The active sheet tab scrolls into view.
+- Screen readers no longer find buttons inside the slider of the rating editor.
 - Names of column groups stay over their pinned columns when the grid scrolls sideways.
 - Grids work in a shadow root, and in an iframe or popup window that they are rendered into from another page: focus, dragging, resizing, menus and dropdowns. Menus open inside the shadow root, where its styles are.
 - The active cell no longer ends up behind pinned columns, or out of view in virtual grids whose content is taller than `rowHeight`.

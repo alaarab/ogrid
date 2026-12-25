@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { GRID_CONTEXT_MENU_ITEMS, getContextMenuHandlers, getStructureMenuItems, getHidingMenuItems, getCellNoteMenuItems, getFreezeMenuItems, formatShortcut } from '../utils';
 import type { GridContextMenuHandlerProps } from '../utils';
+import { useOwnEscape } from '../hooks/useOwnEscape';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
 import { getFixedBox } from '../utils/overlayContainer';
 import { targetOf, viewOf } from '../utils/domScope';
@@ -142,10 +143,7 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
       if (ref.current && !ref.current.contains(targetOf(e))) onClose();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // This Escape is for the menu, not for a <dialog> or full screen around it.
-      e.preventDefault();
-      onClose();
+      if (e.key === 'Escape') onClose();
     };
     const page = ref.current?.ownerDocument;
     page?.addEventListener('pointerdown', handlePointerOutside, true);
@@ -155,6 +153,7 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
       page?.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [onClose]);
+  useOwnEscape(ref);
 
   // Keep the menu on screen. Runs before paint, so it is never seen elsewhere.
   const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties>({ left: x, top: y });

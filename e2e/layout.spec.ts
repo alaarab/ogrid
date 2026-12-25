@@ -64,6 +64,41 @@ test.describe('Grid in a modal <dialog>', () => {
   });
 });
 
+test('Escape in a menu, an editor or a text box is not for a dialog around the grid', async ({ page }) => {
+  // Dialogs of UI libraries listen here, and close unless the default is prevented.
+  await page.addInitScript(() => document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.documentElement.dataset.escape = String(e.defaultPrevented);
+  }, true));
+  await open(page, '&groups');
+  const expectEscape = async (kept: boolean) => {
+    await page.evaluate(() => { delete document.documentElement.dataset.escape; });
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.documentElement.dataset.escape)).toBe(String(kept));
+  };
+  await cell(page, 1, 'c0').click({ button: 'right' });
+  await expect(getContextMenu(page)).toBeVisible();
+  await expectEscape(true);
+  await expect(getContextMenu(page)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Choice column options' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expectEscape(true);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  for (const columnId of ['c0', 'choice', 'search']) {
+    await cell(page, 1, columnId).dblclick();
+    await expect(columnId === 'c0' ? page.locator('td input[type="text"], td textarea') : page.getByRole('listbox')).toBeVisible();
+    await expectEscape(true);
+    await expect(columnId === 'c0' ? page.locator('td input[type="text"], td textarea') : page.getByRole('listbox')).toHaveCount(0);
+  }
+  await page.getByRole('textbox', { name: 'Active cell reference' }).fill('Z9');
+  await expectEscape(true);
+
+  // Nothing is left to close.
+  await cell(page, 1, 'c0').click();
+  await expectEscape(false);
+});
+
 test.describe('Cells next to pinned columns', () => {
   test('the active cell is never under a pinned column', async ({ page }) => {
     await open(page);

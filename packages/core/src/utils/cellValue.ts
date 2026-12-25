@@ -1,3 +1,4 @@
+import { toDateTimestamp } from '../workers/sortFilterPrimitives';
 import type { IColumnDef } from '../types/columnTypes';
 import type { IGridDataAccessor } from '../formula/types';
 import type { RowId } from '../types/dataGridTypes';
@@ -34,7 +35,7 @@ const ISO_DATE_TEXT = /^\d{4}-\d{2}-\d{2}(?:T.*)?$/;
 /** A date column's value for formulas: a Date, whether the rows have ISO text, timestamps or dates. */
 function dateForFormulas(value: unknown): unknown {
   if (typeof value !== 'number' && !(typeof value === 'string' && ISO_DATE_TEXT.test(value))) return value;
-  const date = new Date(value);
+  const date = new Date(toDateTimestamp(value));
   return Number.isNaN(date.getTime()) ? value : date;
 }
 

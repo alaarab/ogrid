@@ -212,7 +212,7 @@ export function useRenderCellContent<T>(
             <ValidationInputMessage message={rule.inputMessage} styles={styles} primitives={primitives} />
           )}
           {descriptor.isActive && descriptor.mode === 'display' && descriptor.canEditAny && list && (
-            <button type="button" aria-label="Show validation list" tabIndex={-1} style={{ position: 'absolute', right: 1, top: 1, bottom: 1, width: 20, padding: 0, zIndex: 3 }}
+            <button type="button" aria-label="Show validation list" tabIndex={-1} style={{ position: 'absolute', insetInlineEnd: 1, top: 1, bottom: 1, width: 20, padding: 0, zIndex: 3 }}
               onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); o.editing.setEditingCell({ rowId, columnId: col.columnId }); }}>
               ▾
             </button>

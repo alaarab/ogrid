@@ -7,6 +7,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import type { IGridMenuItem } from '../types/gridMenuTypes';
+import { useOwnEscape } from '../hooks/useOwnEscape';
 import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 import { activeElementOf, isFocusLost, targetOf, viewOf } from '../utils/domScope';
 
@@ -147,6 +148,8 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     if (searchable && searchRef.current) searchRef.current.focus({ preventScroll: true });
     else focusItem(menu.querySelector<HTMLElement>(ITEM_SELECTOR));
   }, [focusRequest, placed, searchable]);
+
+  useOwnEscape(menuRef);
 
   // Root only: close on outside press, page/grid scroll that moves the anchor, and resize.
   React.useEffect(() => {

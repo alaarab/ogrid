@@ -16,7 +16,7 @@ import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import { getCalendarGrid, formatDate, parseDate, DAY_NAMES, MONTH_NAMES } from './calendar-utils';
 import { useCalendarKeyboard } from '../shared/useCalendarKeyboard';
-import { toStoredDay } from '../shared/stored-format';
+import { storedDay, toStoredDay } from '../shared/stored-format';
 
 // ── Styles (inline to avoid CSS file dependency  -  keeps package sideEffects: false) ──
 
@@ -124,14 +124,7 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
   const { value, onValueChange, onCommit, onCancel } = props;
 
   // Parse initial value
-  const initial = React.useMemo(() => {
-    if (value == null || value === '') return null;
-    if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      // A Date cell holds a UTC calendar day, the same day the grid displays.
-      return { year: value.getUTCFullYear(), month: value.getUTCMonth(), date: value.getUTCDate() };
-    }
-    return parseDate(String(value));
-  }, [value]);
+  const initial = React.useMemo(() => storedDay(value), [value]);
 
   const today = new Date();
   const [viewYear, setViewYear] = React.useState(initial?.year ?? today.getFullYear());

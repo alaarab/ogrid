@@ -3,6 +3,7 @@
  * Pure TypeScript — no framework dependencies.
  * All operations default to UTC to avoid off-by-one day shifts.
  */
+import { toDateTimestamp } from '../workers/sortFilterPrimitives';
 
 export const DEFAULT_DATE_FORMAT = 'YYYY-MM-DD';
 
@@ -17,6 +18,7 @@ export const DEFAULT_DATE_FORMAT = 'YYYY-MM-DD';
  * Custom separators (/, -, ., space, etc.) are preserved as-is.
  *
  * @param value     Raw cell value (ISO string, Date, number, or anything coercible to a date string).
+ *   Text without a time zone is the same day everywhere.
  * @param format    Target display format (e.g. 'MM/DD/YYYY').
  * @param timeZone  IANA timezone for display. Defaults to 'UTC'.
  * @returns Formatted date string, or null when the value is null/undefined/invalid.
@@ -26,9 +28,7 @@ export function formatDateForDisplay(
   format: string,
   timeZone = 'UTC'
 ): string | null {
-  if (value == null) return null;
-
-  const d = value instanceof Date ? value : typeof value === 'number' ? new Date(value) : new Date(String(value));
+  const d = new Date(toDateTimestamp(value));
   if (Number.isNaN(d.getTime())) return null;
 
   let year: number;
