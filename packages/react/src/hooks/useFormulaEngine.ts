@@ -11,6 +11,7 @@
  */
 
 import { useRef, useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import type { IHostFormulaEngine } from '../types';
 import {
   createGridDataAccessor,
   getCellValue,
@@ -64,8 +65,14 @@ export interface UseFormulaEngineParams<T> {
    * changes only when the hidden rows (or `items`) do.
    */
   isRowHidden?: (row: number) => boolean;
+  /** Whether a filter hides a sheet row (SUBTOTAL 1-11 as well). */
+  isRowFiltered?: (row: number) => boolean;
   /** Merge occupancy in sheet coordinates; every cell in a merge blocks spills. */
   isCellMerged?: (col: number, row: number) => boolean;
+  /** The sheet the items are of. Each one has formulas of its own. */
+  activeSheet?: string;
+  /** Rows of the sheet above the data, which are holes in `items`. The last one has the column names. */
+  rowsAbove?: number;
 }
 
 export interface UseFormulaEngineResult {
@@ -103,6 +110,8 @@ export interface UseFormulaEngineResult {
    * Undefined when formulas are off.
    */
   createDetachedEvaluator: (options?: IDetachedEvaluationOptions) => ((formula: string, anchor: { col: number; row: number }, cell: { col: number; row: number }) => unknown) | undefined;
+  /** Names of ranges in capitals, for code that looks for cells in the text of formulas. */
+  names?: ReadonlySet<string>;
   /** Whether formula support is active. */
   enabled: boolean;
 }
@@ -204,11 +213,63 @@ function adoptDataFormulas<T>(
   return { ...result, updatedCells };
 }
 
+/**
+ * The cells that differ between two versions of the data. Undefined when they
+ * are too many to look for, compared with calculating every formula again.
+ */
+function changedCells<T>(before: T[], after: T[], columns: IColumnDef<T>[], formulaCount: number): Array<{ col: number; row: number }> | undefined {
+  if (before.length !== after.length) return undefined;
+  const rows: number[] = [];
+  const maxRows = Math.max(100, (formulaCount * 4) / Math.max(1, columns.length));
+  for (let row = 0; row < after.length; row++) {
+    if (before[row] !== after[row] && rows.push(row) > maxRows) return undefined;
+  }
+  return rows.flatMap((row) => columns.flatMap((column, col) => {
+    const [old, item] = [before[row], after[row]];
+    const isSame = old !== undefined && item !== undefined && sameValue(getCellValue(old, column), getCellValue(item, column));
+    return isSame ? [] : [{ col, row }];
+  }));
+}
+
+/** Read a formula engine that the host runs. The host changes it, with the edits the grid reports. */
+export function readHostFormulaEngine({ engine, accessor, sheet }: Pick<IHostFormulaEngine, 'engine' | 'accessor' | 'sheet'>, names?: ReadonlySet<string>): UseFormulaEngineResult {
+  return {
+    ...NOOP_RESULT,
+    getFormulaValue: (col, row) => engine.getValue(col, row, sheet),
+    getSpillRange: (col, row) => engine.getSpillRange(col, row, sheet),
+    hasFormula: (col, row) => engine.hasFormula(col, row, sheet),
+    getFormula: (col, row) => engine.getFormula(col, row, sheet),
+    getPrecedents: (col, row) => engine.getPrecedents(col, row, sheet),
+    getDependents: (col, row) => engine.getDependents(col, row, sheet),
+    getAuditTrail: (col, row) => engine.getAuditTrail(col, row, sheet),
+    getAllFormulas: () => engine.getAllFormulas().filter((formula) => isSameSheet(formula.sheet, sheet)),
+    createDetachedEvaluator: (options) => engine.createDetachedEvaluator(accessor, { ...options, home: sheet }),
+    names,
+    enabled: true,
+  };
+}
+
+const isSameSheet = (a: string | undefined, b: string | undefined) => a?.toUpperCase() === b?.toUpperCase();
+
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a instanceof FormulaError && b instanceof FormulaError) return a.type === b.type;
   if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
   return false;
+}
+
+interface SheetEngine {
+  engine: FormulaEngine;
+  /** What it was built with: functions and named ranges are read at parse time. */
+  settings: Pick<UseFormulaEngineParams<unknown>, 'formulaFunctions' | 'namedRanges' | 'formulaLimits'>;
+  /** Whether it had its turn to load the initial formulas, and which those were. */
+  isLoaded: boolean;
+  initial?: string;
+}
+
+/** The names of ranges as formulas are searched for them. */
+export function namedRangeNames(namedRanges: Record<string, string> | undefined): ReadonlySet<string> | undefined {
+  return namedRanges && new Set(Object.keys(namedRanges).map((name) => name.toUpperCase()));
 }
 
 export function useFormulaEngine<T>(
@@ -226,8 +287,11 @@ export function useFormulaEngine<T>(
     sheets,
     formulasFromData = false,
     isRowHidden,
+    isRowFiltered,
     isCellMerged,
     formulaDataAccessor,
+    activeSheet = '',
+    rowsAbove = 0,
   } = params;
 
   // Refs for stable access in callbacks
@@ -235,29 +299,28 @@ export function useFormulaEngine<T>(
   const flatColumnsRef = useLatestRef(flatColumns);
   const onFormulaRecalcRef = useLatestRef(onFormulaRecalc);
   const isRowHiddenRef = useLatestRef(isRowHidden);
+  const isRowFilteredRef = useLatestRef(isRowFiltered);
   const isCellMergedRef = useLatestRef(isCellMerged);
   const formulaDataAccessorRef = useLatestRef(formulaDataAccessor);
 
-  // Lazy engine instance  -  persists across renders, created once when formulas is enabled
+  // One engine for each sheet that was shown, made when it is needed.
+  const enginesRef = useRef(new Map<string, SheetEngine>());
+  const currentRef = useRef<SheetEngine | null>(null);
   const engineRef = useRef<FormulaEngine | null>(null);
-  // Settings the engine was built with: functions and named ranges are read at parse time.
-  const engineSettingsRef = useRef<{
-    formulaFunctions?: Record<string, IFormulaFunction>;
-    namedRanges?: Record<string, string>;
-    formulaLimits?: IFormulaLimits;
-  }>({});
-
-  // Create or destroy engine based on `formulas` prop
-  if (formulas && !engineRef.current) {
-    engineRef.current = new FormulaEngine({
-      customFunctions: formulaFunctions,
-      namedRanges,
-      limits: formulaLimits,
-    });
-    engineSettingsRef.current = { formulaFunctions, namedRanges, formulaLimits };
-  } else if (!formulas && engineRef.current) {
-    engineRef.current = null;
+  if (!formulas) {
+    enginesRef.current.clear();
+    currentRef.current = null;
+  } else if (!enginesRef.current.has(activeSheet) || currentRef.current !== enginesRef.current.get(activeSheet)) {
+    // With formulas in the data, an engine that missed changes to it starts anew.
+    if (formulasFromData) enginesRef.current.clear();
+    currentRef.current = enginesRef.current.get(activeSheet) ?? {
+      engine: new FormulaEngine({ customFunctions: formulaFunctions, namedRanges, limits: formulaLimits }),
+      settings: { formulaFunctions, namedRanges, formulaLimits },
+      isLoaded: false,
+    };
+    enginesRef.current.set(activeSheet, currentRef.current);
   }
+  engineRef.current = currentRef.current?.engine ?? null;
   const engine = engineRef.current;
 
   // Create a data accessor that bridges grid data  to  formula coordinates
@@ -267,16 +330,18 @@ export function useFormulaEngine<T>(
       const full = formulaDataAccessorRef.current;
       return {
         ...accessor,
-        getCellValue: (col, row) => row < itemsRef.current.length && col < flatColumnsRef.current.length
-          ? accessor.getCellValue(col, row) : full?.getCellValue(col, row),
+        getCellValue: (col, row) => row >= rowsAbove && row < itemsRef.current.length && col < flatColumnsRef.current.length
+          ? accessor.getCellValue(col, row) : full ? full.getCellValue(col, row) : row === rowsAbove - 1 ? flatColumnsRef.current[col]?.name : undefined,
         getRowCount: () => Math.max(accessor.getRowCount(), full?.getRowCount() ?? 0),
         getColumnCount: () => Math.max(accessor.getColumnCount(), full?.getColumnCount() ?? 0),
         isCellOccupied: full?.isCellOccupied,
+        getFixedArray: full?.getFixedArray,
         isRowHidden: isRowHiddenRef.current,
+        isRowFiltered: isRowFilteredRef.current,
         isCellMerged: (col, row) => !!(isCellMergedRef.current?.(col, row) || full?.isCellMerged?.(col, row)),
       };
     },
-    [itemsRef, flatColumnsRef, isRowHiddenRef, isCellMergedRef, formulaDataAccessorRef],
+    [itemsRef, flatColumnsRef, isRowHiddenRef, isRowFilteredRef, isCellMergedRef, formulaDataAccessorRef, rowsAbove],
   );
 
   const reportedSpillsRef = useRef<ISpillRange[]>([]);
@@ -326,30 +391,37 @@ export function useFormulaEngine<T>(
     report({ ...result, updatedCells });
   }, [engine, sheets, createAccessor, report]);
 
-  // Load initial formulas once per engine (so again after formulas are toggled off and on)
-  const initialLoadedEngineRef = useRef<FormulaEngine | null>(null);
+  // Load initial formulas once per engine (so again after formulas are toggled
+  // off and on). Those of one sheet are not for the next one.
   useLayoutEffect(() => {
-    if (!engine || !initialFormulas || initialLoadedEngineRef.current === engine) return;
-    initialLoadedEngineRef.current = engine;
+    const current = currentRef.current;
+    if (!engine || !initialFormulas || current?.engine !== engine || current.isLoaded) return;
+    current.isLoaded = true;
+    current.initial = JSON.stringify(initialFormulas);
+    for (const other of enginesRef.current.values()) if (other !== current && other.initial === current.initial) return;
     report(engine.loadFormulas(initialFormulas, createAccessor()));
   }, [engine, initialFormulas, createAccessor, report]);
 
+  // Engine that has calculated with the data as it is now.
+  const syncedEngineRef = useRef<FormulaEngine | null>(null);
   // New custom functions, named ranges or limits: rebuild the engine and re-parse
   // every formula against them, keeping the formulas and registered sheets.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another sheet's engine may still have the settings from before
   useLayoutEffect(() => {
-    const current = engineRef.current;
-    if (!current) return;
-    const applied = engineSettingsRef.current;
+    const sheet = currentRef.current;
+    if (!sheet) return;
+    const { engine: current, settings: applied } = sheet;
     if (
       shallowEqual(applied.formulaFunctions, formulaFunctions) &&
       shallowEqual(applied.namedRanges, namedRanges) &&
       shallowEqual(applied.formulaLimits, formulaLimits)
     ) return;
     const next = new FormulaEngine({ customFunctions: formulaFunctions, namedRanges, limits: formulaLimits });
-    engineSettingsRef.current = { formulaFunctions, namedRanges, formulaLimits };
+    sheet.settings = { formulaFunctions, namedRanges, formulaLimits };
     for (const [name, accessor] of Object.entries(registeredSheetsRef.current)) next.registerSheet(name, accessor);
     if (sheetsEngineRef.current === current) sheetsEngineRef.current = next;
-    if (initialLoadedEngineRef.current === current) initialLoadedEngineRef.current = next;
+    if (syncedEngineRef.current === current) syncedEngineRef.current = next;
+    sheet.engine = next;
     engineRef.current = next;
     const result = next.loadFormulas(current.getAllFormulas(), createAccessor());
     // A fresh engine cannot report children that belonged only to its
@@ -370,13 +442,14 @@ export function useFormulaEngine<T>(
         .map((c) => ({ ...c, oldValue: current.getValue(c.col, c.row) }))
         .filter((c) => !sameValue(c.oldValue, c.newValue)),
     });
-  }, [formulaFunctions, namedRanges, formulaLimits, createAccessor, report]);
+  }, [engine, formulaFunctions, namedRanges, formulaLimits, createAccessor, report]);
 
   // --- Dependent recalculation ---
   // A consumer's onCellValueChanged usually applies the value with setState, so
   // recalculating inside the event handler reads the pre-edit data. Notifications
-  // are queued and flushed after the next render instead, and a new `items` array
-  // (an edit, undo, or external update) recalculates every formula against it.
+  // are queued and flushed after the next render instead. A new `items` array (an
+  // edit, undo, or external update) is compared with the one before, so that only
+  // the formulas that depend on what changed are calculated again.
   const pendingCellsRef = useRef<Array<{ col: number; row: number }>>([]);
   const [pendingTick, setPendingTick] = useState(0);
   const syncedItemsRef = useRef(items);
@@ -389,13 +462,14 @@ export function useFormulaEngine<T>(
   useLayoutEffect(() => {
     const prevItems = syncedItemsRef.current;
     const columnsChanged = syncedColumnsRef.current !== flatColumns;
-    // Hidden rows changing re-evaluates SUBTOTAL 101-111 like a data change.
     const hiddenChanged = syncedHiddenRef.current !== isRowHidden;
-    const dataChanged = prevItems !== items || columnsChanged || hiddenChanged || syncedMergedRef.current !== isCellMerged;
+    const layoutChanged = columnsChanged || syncedMergedRef.current !== isCellMerged || (syncedEngineRef.current !== null && syncedEngineRef.current !== engineRef.current);
+    const dataChanged = prevItems !== items || layoutChanged || hiddenChanged;
     syncedItemsRef.current = items;
     syncedColumnsRef.current = flatColumns;
     syncedHiddenRef.current = isRowHidden;
     syncedMergedRef.current = isCellMerged;
+    syncedEngineRef.current = engineRef.current;
     const pending = pendingCellsRef.current;
     pendingCellsRef.current = [];
     const current = engineRef.current;
@@ -412,9 +486,17 @@ export function useFormulaEngine<T>(
       dataFormulasEngineRef.current = null;
     }
     if (dataChanged) {
-      const result = current.recalcAll(createAccessor());
+      const changed = layoutChanged ? undefined : changedCells(prevItems, items, flatColumns, current.formulaCount);
+      const accessor = createAccessor();
+      const updatedCells = [...adopted.updatedCells];
+      const add = (result: IRecalcResult) => {
+        for (const cell of result.updatedCells) if (!sameValue(cell.oldValue, cell.newValue)) updatedCells.push(cell);
+        return result;
+      };
+      let result = add(changed ? current.onCellsChanged([...pending, ...changed], accessor) : current.recalcAll(accessor));
+      if (changed && hiddenChanged) result = { ...result, ...add(current.onRowVisibilityChanged(accessor)) };
       // Adopted formulas already changed their values, so the recalc alone would not report them.
-      report({ ...result, updatedCells: [...adopted.updatedCells, ...result.updatedCells.filter((c) => !sameValue(c.oldValue, c.newValue))] });
+      report({ ...result, updatedCells });
     } else if (pending.length > 0) {
       report(current.onCellsChanged(pending, createAccessor()));
     }
@@ -491,8 +573,9 @@ export function useFormulaEngine<T>(
     getAllFormulas,
     loadFormulas,
     createDetachedEvaluator,
+    names: namedRangeNames(namedRanges),
     enabled: true,
-  }), [getFormulaValue, hasFormula, getSpillRange, getFormula, setFormula, onCellChanged, onCellsChanged, getPrecedents, getDependents, getAuditTrail, getAllFormulas, loadFormulas, createDetachedEvaluator]);
+  }), [namedRanges, getFormulaValue, hasFormula, getSpillRange, getFormula, setFormula, onCellChanged, onCellsChanged, getPrecedents, getDependents, getAuditTrail, getAllFormulas, loadFormulas, createDetachedEvaluator]);
 
   return formulas ? result : NOOP_RESULT;
 }

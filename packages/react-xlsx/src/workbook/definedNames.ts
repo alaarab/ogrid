@@ -100,11 +100,15 @@ export class DefinedNames {
     const entry = this.get(name, scope) ?? (scope === undefined ? this.entries.find((other) => other.name.toLowerCase() === name.toLowerCase()) : undefined);
     return { name, ranges: rangesOf(entry) };
   }
-  /** Names that stand for a range on a sheet. Its own hide those of the workbook; those of other sheets are unknown there. */
-  rangesOn({ id }: Worksheet): Record<string, string> {
+  /** The names a sheet knows. Its own hide those of the workbook, and it doesn't know those of other sheets. */
+  knownOn({ id }: Worksheet): DefinedName[] {
     const known = new Map<string, DefinedName>();
     for (const scope of [undefined, id]) for (const entry of this.entries) if (entry.sheetId === scope) known.set(entry.name.toLowerCase(), entry);
-    return Object.fromEntries([...known.values()].flatMap((entry) => rangesOf(entry).slice(0, 1).map((range) => [entry.name, range])));
+    return [...known.values()];
+  }
+  /** Those that stand for a range, with the first one of each. */
+  rangesOn(sheet: Worksheet): Record<string, string> {
+    return Object.fromEntries(this.knownOn(sheet).flatMap((entry) => rangesOf(entry).slice(0, 1).map((range) => [entry.name, range])));
   }
   /** Every name with its ranges. */
   get model(): Array<{ name: string; ranges: string[] }> {

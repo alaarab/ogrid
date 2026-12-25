@@ -49,7 +49,7 @@ export function usePortalTheme(sourceRef: RefObject<HTMLElement | null>, open: b
 
     // Host themes commonly switch via classes, data-theme, or inline tokens.
     const observer = new MutationObserver(scheduleUpdate);
-    for (let ancestor: HTMLElement | null = source; ancestor; ancestor = ancestor.parentElement) {
+    for (let ancestor: Element | null = source; ancestor; ancestor = ancestor.parentElement ?? (ancestor.getRootNode() as ShadowRoot).host ?? null) {
       observer.observe(ancestor, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
     }
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { UndoRedoStack } from '../utils';
 import { useLatestRef } from './useLatestRef';
 import type { ICellValueChangedEvent } from '../types';
@@ -16,6 +16,8 @@ export interface UseUndoRedoFormulaCells<T> {
 export interface UseUndoRedoParams<T> {
   onCellValueChanged: ((event: ICellValueChangedEvent<T>) => void) | undefined;
   maxUndoDepth?: number;
+  /** What the history is of, such as a sheet: each key has its own. */
+  historyKey?: string;
   /**
    * Formula integration. When set, writing a plain value over a formula cell
    * clears its formula, formula changes made through the returned `setFormula`
@@ -65,30 +67,30 @@ type UndoEntry<T> =
 export function useUndoRedo<T>(
   params: UseUndoRedoParams<T>
 ): UseUndoRedoResult<T> {
-  const { onCellValueChanged, maxUndoDepth = 100 } = params;
+  const { onCellValueChanged, maxUndoDepth = 100, historyKey = '' } = params;
   const onCellValueChangedRef = useLatestRef(onCellValueChanged);
   const formulaCellsRef = useLatestRef(params.formulaCells);
-  const stackRef = useRef<UndoRedoStack<UndoEntry<T>> | null>(null);
-  if (stackRef.current === null) {
-    stackRef.current = new UndoRedoStack<UndoEntry<T>>(maxUndoDepth);
-  }
+  const stacksRef = useRef(new Map<string, UndoRedoStack<UndoEntry<T>>>());
+  const settingsRef = useLatestRef({ historyKey, maxUndoDepth });
+  const getStack = useCallback(() => {
+    const { historyKey: key, maxUndoDepth: depth } = settingsRef.current;
+    let stack = stacksRef.current.get(key);
+    // A history of another depth starts anew.
+    if (!stack || stack.maxDepth !== depth) {
+      stack = new UndoRedoStack<UndoEntry<T>>(depth);
+      stacksRef.current.set(key, stack);
+    }
+    return stack;
+  }, [settingsRef]);
   const [historyLength, setHistoryLength] = useState(0);
   const [redoLength, setRedoLength] = useState(0);
 
-  // Rebuild the stack when the configured depth changes after mount.
-  useEffect(() => {
-    if (stackRef.current && stackRef.current.maxDepth !== maxUndoDepth) {
-      stackRef.current = new UndoRedoStack<UndoEntry<T>>(maxUndoDepth);
-      setHistoryLength(0);
-      setRedoLength(0);
-    }
-  }, [maxUndoDepth]);
-
-  const getStack = useCallback(() => {
-    const s = stackRef.current;
-    if (!s) throw new Error('UndoRedoStack not initialized');
-    return s;
-  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another key or depth is another history
+  useLayoutEffect(() => {
+    const stack = getStack();
+    setHistoryLength(stack.historyLength);
+    setRedoLength(stack.redoLength);
+  }, [getStack, historyKey, maxUndoDepth]);
 
   const syncLengths = useCallback(() => {
     const stack = getStack();

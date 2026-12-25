@@ -1,7 +1,7 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 
 type BrowserProject = NonNullable<PlaywrightTestConfig['projects']>[number];
-type BrowserServer = NonNullable<PlaywrightTestConfig['webServer']>[number];
+type BrowserServer = Extract<PlaywrightTestConfig['webServer'], unknown[]>[number] & { port: number };
 
 function createProject(name: string, baseURL: string): BrowserProject {
   return {

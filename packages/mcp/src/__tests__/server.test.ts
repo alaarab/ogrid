@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { BridgeStore } from '../bridge';
+import { BridgeStore, startBridgeServer } from '../bridge';
+import { connectGridToBridge, type BridgeConnection } from '../bridge-client';
 import { loadDocsIndex } from '../docsLoader';
 import { createOGridMcpServer } from '../server';
 
@@ -82,8 +83,17 @@ async function connect(server: ReturnType<typeof createOGridMcpServer>): Promise
   return client;
 }
 
-function text(result: { content?: unknown }): string {
+function text(result: Awaited<ReturnType<Client['callTool']>>): string {
   return (result.content as Array<{ text: string }>).map((c) => c.text).join('\n');
+}
+
+async function readText(client: Client, uri: string): Promise<string> {
+  const [first] = (await client.readResource({ uri })).contents;
+  return first && 'text' in first ? first.text : '';
+}
+
+function setPageUrl(url: string) {
+  (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url);
 }
 
 describe('doc-page resource template', () => {
@@ -108,6 +118,19 @@ describe('doc-page resource template', () => {
     expect((filtering.contents[0] as { text: string }).text).toContain('Nested content.');
     const columnDef = await client.readResource({ uri: 'ogrid://docs/api/types/column-def' });
     expect((columnDef.contents[0] as { text: string }).text).toContain('Deeply nested.');
+    await client.close();
+  });
+});
+
+describe('static resources and the migration prompt', () => {
+  test('answer from the real docs', async () => {
+    const client = await connect(createOGridMcpServer(loadDocsIndex(path.join(import.meta.dirname, '../../../docs/docs'))));
+    const read = (uri: string) => readText(client, uri);
+    expect(await read('ogrid://quick-reference')).toContain('## Core Props (IOGridProps)');
+    expect(await read('ogrid://migration-guide')).toContain('AG Grid');
+    expect(await read('ogrid://docs/nope')).toContain('# Not Found');
+    const { messages } = await client.getPrompt({ name: 'migrate-from-ag-grid' });
+    expect((messages[0]!.content as { text: string }).text).toContain('OGrid equivalent');
     await client.close();
   });
 });
@@ -220,6 +243,204 @@ describe('bridge tools', () => {
     const out = text(await client.callTool({ name: 'get_grid_state', arguments: { gridId: 'g' } }));
     expect(out).toContain('2 row(s) selected: ids [a, 7]');
     await client.close();
+  });
+
+  test('get_grid_state stops before the answer gets too large, and says how to see more', async () => {
+    const bridge = new BridgeStore();
+    const rows = Array.from({ length: 200 }, (_, id) => ({ id, text: 'x'.repeat(5_000) }));
+    bridge.upsertGrid('large', { data: rows, rowCount: 1000 });
+    bridge.upsertGrid('small', { data: rows.map(({ id }) => ({ id })), rowCount: 1000 });
+    const client = await connect(createOGridMcpServer(loadDocsIndex(dir), bridge));
+    const state = async (gridId: string, maxRows: number) =>
+      text(await client.callTool({ name: 'get_grid_state', arguments: { gridId, includeData: true, maxRows } }));
+
+    const large = await state('large', 200);
+    expect(large.length).toBeLessThan(55_000);
+    expect(large).toContain('first 9 of 1000 rows');
+    expect(large).toContain('991 more rows not shown. The rows are large');
+    expect(await state('small', 20)).toContain('980 more rows not shown. Increase maxRows');
+    // 200 is the most the tool takes and the app sends.
+    expect(await state('small', 200)).not.toContain('Increase maxRows');
+    await client.close();
+  });
+
+  test('tells the client whether the live tools are there, and why not', async () => {
+    const index = loadDocsIndex(dir);
+    const instructions = async (...args: [BridgeStore?, string?, string?]) => {
+      const client = await connect(createOGridMcpServer(index, ...args));
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      const out = client.getInstructions() ?? '';
+      await client.close();
+      return { out, live: names.includes('list_grids') };
+    };
+    expect(await instructions(undefined, '1.0.0', 'port 7890 is in use')).toEqual({
+      out: expect.stringContaining('are off because the bridge did not start: port 7890 is in use'),
+      live: false,
+    });
+    expect(await instructions(new BridgeStore())).toEqual({ out: expect.stringContaining('Live grid tools: list_grids'), live: true });
+    expect((await instructions()).out).not.toContain('list_grids');
+  });
+});
+
+describe('live tools with a connected grid', () => {
+  interface Row { id: string; name: string; dept: string; salary: number }
+  type Level = { field: string; direction: 'asc' | 'desc' };
+
+  const PORT = 19_000 + Math.floor(Math.random() * 2_000);
+  let dir: string;
+  let stopBridge: () => Promise<void>;
+  let client: Client;
+  let connection: BridgeConnection;
+  let grid: ReturnType<typeof makeGrid>;
+
+  /** Stands in for a mounted grid: the parts of IOGridApi the bridge uses, with sorting and text filters. */
+  function makeGrid() {
+    const rows: Row[] = [
+      { id: 'z', name: 'Zoe', dept: 'Ops', salary: 10 },
+      { id: 'a', name: 'Adam', dept: 'Eng', salary: 20 },
+      { id: 'm', name: 'Mia', dept: 'Eng', salary: 30 },
+    ];
+    let sortModel: Level[] = [{ field: 'name', direction: 'asc' }];
+    let filters: Record<string, unknown> = {};
+    const pages: number[] = [];
+    const cell = (row: Row, id: string) => String(row[id as keyof Row]);
+    return {
+      rows,
+      pages,
+      api: {
+        getDisplayedRows: () => rows
+          .filter((row) => Object.entries(filters).every(([id, f]) => cell(row, id).includes(String((f as { value: unknown }).value))))
+          .sort((x, y) => {
+            for (const { field, direction } of sortModel) {
+              const order = cell(x, field).localeCompare(cell(y, field));
+              if (order !== 0) return direction === 'asc' ? order : -order;
+            }
+            return 0;
+          }),
+        getColumnState: () => ({ visibleColumns: ['name', 'dept', 'salary'], sort: sortModel[0], sortModel, filters }),
+        applyColumnState: (state: { sortModel?: Level[] }) => { sortModel = state.sortModel ?? sortModel; },
+        setFilterModel: (next: Record<string, unknown>) => { filters = next; },
+        clearFilters: () => { filters = {}; },
+        getSelectedRows: () => ['m'],
+        goToPage: (page: number) => { pages.push(page); },
+        getCellValue: (rowId: string | number, id: string) => rows.find((r) => r.id === rowId)?.[id as keyof Row],
+        setCellValue: (rowId: string | number, id: string, value: unknown) => {
+          Object.assign(rows.find((r) => r.id === rowId) ?? {}, { [id]: value });
+        },
+      },
+    };
+  }
+
+  const tool = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { out: text(result), isError: result.isError === true };
+  };
+  const send = (type: string, payload: Record<string, unknown>) => tool('send_grid_command', { gridId: 'staff', type, payload });
+  /** What the editor sees right after a command. */
+  const state = async () => {
+    await connection.push();
+    return (await tool('get_grid_state', { gridId: 'staff', includeData: true })).out;
+  };
+
+  beforeAll(async () => {
+    dir = makeTmpDocs({ 'features/sorting.mdx': '---\ntitle: Sorting\n---\nContent.' });
+    // The grid's page is a dev server on localhost, so its requests go through the browser's CORS checks.
+    setPageUrl('http://localhost:3000/');
+    const store = new BridgeStore();
+    stopBridge = await startBridgeServer(store, PORT);
+    client = await connect(createOGridMcpServer(loadDocsIndex(dir), store));
+  });
+
+  afterAll(async () => {
+    await client.close();
+    await stopBridge();
+    setPageUrl('about:blank');
+    cleanup(dir);
+  });
+
+  beforeEach(async () => {
+    grid = makeGrid();
+    connection = connectGridToBridge({
+      gridId: 'staff', api: grid.api, getRowId: (row) => row.id, bridgeUrl: `http://localhost:${PORT}`, pollIntervalMs: 10,
+    });
+    await connection.push();
+  });
+
+  afterEach(() => connection.disconnect());
+
+  test('list_grids and get_grid_state describe it', async () => {
+    const list = (await tool('list_grids')).out;
+    expect(list).toContain('1 connected grid(s)');
+    expect(list).toContain('**staff**');
+    expect(list).toContain('Columns: name, dept, salary');
+    const out = await state();
+    expect(out).toContain('name asc');
+    expect(out).toContain('1 row(s) selected: ids [m]');
+    expect(out.indexOf('Adam')).toBeLessThan(out.indexOf('Zoe'));
+    expect((await tool('get_grid_state', { gridId: 'other' })).out).toContain('Available grids: staff');
+  });
+
+  test('update_cell changes the row the editor saw at that index', async () => {
+    expect((await send('update_cell', { rowIndex: 0, columnId: 'salary', value: 999 })).out).toContain('✅');
+    expect(grid.rows.map((r) => [r.name, r.salary])).toEqual([['Zoe', 10], ['Adam', 999], ['Mia', 30]]);
+  });
+
+  test('a command for a row or column that is not there fails, and changes nothing', async () => {
+    const before = JSON.stringify(grid.rows);
+    for (const [type, payload, message] of [
+      ['update_cell', { rowIndex: 500, columnId: 'salary', value: 1 }, 'no row 500'],
+      ['update_cell', { rowIndex: 0, columnId: 'nope', value: 1 }, 'no column "nope"'],
+      ['set_filter', { columnId: 'nope', value: 'x' }, 'no column "nope"'],
+      ['set_sort', { sortModel: [{ columnId: 'nope', direction: 'asc' }] }, 'no column "nope"'],
+    ] as const) {
+      const { out, isError } = await send(type, payload);
+      expect(isError).toBe(true);
+      expect(out).toContain(message);
+      expect(out).not.toContain('✅');
+    }
+    expect(JSON.stringify(grid.rows)).toBe(before);
+    expect(await state()).toContain('## Filters\nnone');
+  });
+
+  test('set_sort keeps every level, set_filter and clear_filters change the rows, go_to_page reaches the app', async () => {
+    await send('set_sort', { sortModel: [{ columnId: 'dept', direction: 'asc' }, { columnId: 'name', direction: 'desc' }] });
+    const sorted = await state();
+    expect(sorted).toContain('dept asc, name desc');
+    expect(sorted.indexOf('Mia')).toBeLessThan(sorted.indexOf('Adam'));
+
+    await send('set_filter', { columnId: 'dept', value: 'Ops' });
+    expect(await state()).toContain('1 rows displayed');
+    await send('clear_filters', {});
+    expect(await state()).toContain('3 rows displayed');
+
+    await send('go_to_page', { page: 2 });
+    expect(grid.pages).toEqual([2]);
+  });
+
+  test('a second page with the same grid id takes over, and the first one is told', async () => {
+    const other = `http://localhost:${PORT}/grids/staff`;
+    const connected = await fetch(`http://localhost:${PORT}/grids/connect?page=other`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gridId: 'staff' }),
+    });
+    expect(connected.status).toBe(200);
+    const realWarn = console.warn;
+    const warnings: unknown[] = [];
+    console.warn = (...args: unknown[]) => warnings.push(args[0]);
+    try {
+      await connection.push();
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      console.warn = realWarn;
+    }
+    expect(warnings).toHaveLength(1);
+    expect(String(warnings[0])).toContain('another page is connected with this grid id');
+    expect((await fetch(`${other}/commands?page=other`)).status).toBe(200);
+  });
+
+  test('send_grid_command says when the app does not answer', async () => {
+    connection.disconnect();
+    const { out } = await tool('send_grid_command', { gridId: 'staff', type: 'clear_filters', payload: {}, timeoutMs: 100 });
+    expect(out).toContain('timed out after 100ms');
   });
 });
 
@@ -410,7 +631,7 @@ describe('get_docs behavior', () => {
     try {
       const client = await connect(createOGridMcpServer(loadDocsIndex(pageDir)));
       const tool = text(await client.callTool({ name: 'get_docs', arguments: { path: 'features/sorting' } }));
-      const resource = String((await client.readResource({ uri: 'ogrid://docs/features/sorting' })).contents[0]?.text);
+      const resource = await readText(client, 'ogrid://docs/features/sorting');
       for (const out of [tool, resource]) {
         expect(out).toContain('```tsx\nimport { OGrid } from "@alaarab/ogrid-react-radix";\n<OGrid sortable />\n```');
         expect(out).not.toContain('@site/Demo');
@@ -430,6 +651,9 @@ describe('get_docs behavior', () => {
       const client = await connect(createOGridMcpServer(loadDocsIndex(pageDir)));
       const ask = async (name: string, args: Record<string, unknown>) => text(await client.callTool({ name, arguments: args }));
       expect(await ask('search_docs', { query: 'header' })).toContain('Sorting');
+      expect(await ask('search_docs', { query: 'zzzzqqq' })).toContain('No documentation found for "zzzzqqq"');
+      expect(await ask('search_docs', { query: 'header', category: 'api' })).toContain('Available categories: features');
+      expect(await ask('get_docs', { path: '/docs/features/sorting' })).toContain('Click a header.');
       expect(await ask('list_docs', { category: 'features' })).toContain('features/sorting');
       expect(await ask('get_code_example', { query: 'sorting' })).toContain('<OGrid sortable />');
       await client.close();

@@ -48,7 +48,11 @@ if (tagIndex >= 0 && !explicitTag) {
   process.exit(1);
 }
 
-/** The registry's record of a version (npm stores the commit it was published from), or null. */
+/**
+ * The registry's record of a version (npm stores the commit it was published
+ * from), or null when it isn't published. Any other npm error stops the run:
+ * taking it for "not published" would skip the check for mixed commits.
+ */
 function registryRecord(name, version) {
   try {
     const out = execFileSync('npm', ['view', `${name}@${version}`, 'version', 'gitHead', '--json'], {
@@ -60,9 +64,11 @@ function registryRecord(name, version) {
     // With one matching field npm prints the bare value instead of an object.
     const record = typeof parsed === 'string' ? { version: parsed } : parsed;
     return record.version === version ? { commit: record.gitHead ?? null } : null;
-  } catch {
-    // npm view exits non-zero when the version (or package) doesn't exist.
-    return null;
+  } catch (error) {
+    const output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
+    if (/\bE404\b/.test(output)) return null;
+    console.error(`! Nothing published. Could not look up ${name}@${version} on the registry:\n${output || error.message}`);
+    process.exit(1);
   }
 }
 

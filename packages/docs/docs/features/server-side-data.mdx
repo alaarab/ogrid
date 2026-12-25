@@ -14,10 +14,6 @@ Pass a `dataSource` instead of a `data` array to delegate sorting, filtering, an
 
 <ServerSideDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
@@ -90,9 +86,9 @@ To reload the same source (data changed on the server), call `gridRef.current?.r
 ## IDataSource&lt;T&gt; Reference
 
 ```typescript
-interface IDataSource<T> {
-  fetchPage(params: IFetchParams): Promise<IPageResult<T>>;
-  fetchFilterOptions?(field: string): Promise<string[]>;
+interface IDataSource<T> extends Partial<IWindowedDataSource<T>> {
+  fetchPage?(params: IFetchParams): Promise<IPageResult<T>>;
+  fetchFilterOptions?(field: string): Promise<FilterOption[]>;
   searchPeople?(query: string): Promise<UserLike[]>;
   getUserByEmail?(email: string): Promise<UserLike | undefined>;
 }
@@ -100,8 +96,8 @@ interface IDataSource<T> {
 
 | Method | Required | Description |
 |--------|----------|-------------|
-| `fetchPage` | Yes | Fetches a page of data. Called on page/sort/filter changes. |
-| `fetchFilterOptions` | No | Returns options for `multiSelect` filters with `optionsSource: 'api'`. |
+| `fetchPage` | Yes, unless the source is [windowed](#windowed-data-sources) | Fetches a page of data. Called on page/sort/filter changes. |
+| `fetchFilterOptions` | No | Returns the options of `multiSelect` filters without `options` of their own, as strings or `{ value, label }` objects. |
 | `searchPeople` | No | Searches people for `people`-type column filters. |
 | `getUserByEmail` | No | Resolves a user by email (for restoring saved people filters). |
 
@@ -112,7 +108,10 @@ interface IFetchParams {
   page: number;        // 1-indexed
   pageSize: number;
   sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;  // every sort level; sort is the first one
   filters: IFilters;   // See Types reference for FilterValue shapes
+  quickFilter?: string;   // text of the search box
+  signal?: AbortSignal;   // aborted when the page is no longer needed
 }
 ```
 
@@ -122,6 +121,86 @@ interface IFetchParams {
 interface IPageResult<T> {
   items: T[];
   totalCount: number;  // drives pagination controls
+}
+```
+
+## Windowed data sources
+
+`fetchPage` shows one page at a time. With `getRowCount` and `getRows` instead, the user scrolls through all rows without pages, and the grid fetches only the rows near the visible ones. This works for very large tables:
+
+```tsx
+import { OGrid, type IDataSource, type IRowQueryContext } from '@alaarab/ogrid-react-radix';
+
+const toQuery = ({ sortModel = [], filters, quickFilter = '' }: IRowQueryContext) =>
+  new URLSearchParams({
+    sort: sortModel.map((s) => `${s.field}:${s.direction}`).join(','),
+    filters: JSON.stringify(filters),
+    search: quickFilter,
+  });
+
+const dataSource: IDataSource<Employee> = {
+  // Number of rows that match the filters
+  async getRowCount(params) {
+    const res = await fetch(`/api/employees/count?${toQuery(params)}`, { signal: params.signal });
+    return res.json();
+  },
+  // Rows from start up to, but not including, end
+  async getRows(params) {
+    const query = toQuery(params);
+    query.set('start', String(params.start));
+    query.set('end', String(params.end));
+    const res = await fetch(`/api/employees/rows?${query}`, { signal: params.signal });
+    return { items: await res.json() };
+  },
+};
+
+function App() {
+  return (
+    <div style={{ height: 600 }}>
+      <OGrid columns={columns} dataSource={dataSource} getRowId={(e) => e.id} />
+    </div>
+  );
+}
+```
+
+- Give the grid a container with a height. It needs no `virtualScroll` prop and shows no page controls.
+- `getRowCount` runs when the filters or the sort change. The scrollbar uses its result, so it should be quick, such as a `COUNT` query.
+- `getRows` is called for blocks of 200 rows. `items[0]` is the row at `start`. It can also return `totalCount` when the number of rows changed.
+- Rows that are still loading show placeholders. The grid keeps up to 5,000 rows in memory and fetches rows again when the user scrolls back to them.
+- All rows have the same height. Merged cells, row dragging and hiding rows are not available.
+- Find, copy, editing and "select all" work on the loaded rows only.
+
+### IWindowedDataSource&lt;T&gt;
+
+```typescript
+interface IWindowedDataSource<T> {
+  getRowCount(params: IRowQueryContext): Promise<number>;
+  getRows(params: IRowWindowParams): Promise<IRowWindowResult<T>>;
+}
+```
+
+### IRowWindowParams
+
+`getRowCount` gets the same parameters without `start` and `end` (`IRowQueryContext`).
+
+```typescript
+interface IRowWindowParams {
+  start: number;       // 0-based, inclusive
+  end: number;         // 0-based, exclusive
+  sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;
+  filters: IFilters;
+  quickFilter?: string;
+  signal?: AbortSignal;
+}
+```
+
+### IRowWindowResult&lt;T&gt;
+
+```typescript
+interface IRowWindowResult<T> {
+  items: T[];
+  totalCount?: number;  // leave it out when the count has not changed
 }
 ```
 
@@ -137,12 +216,12 @@ const dataSource: IDataSource<Employee> = {
   },
 
   async searchPeople(query: string): Promise<UserLike[]> {
-    const res = await fetch(`/api/people/search?q=${query}`);
+    const res = await fetch(`/api/people/search?q=${encodeURIComponent(query)}`);
     return res.json();
   },
 
   async getUserByEmail(email: string): Promise<UserLike | undefined> {
-    const res = await fetch(`/api/people/${email}`);
+    const res = await fetch(`/api/people/${encodeURIComponent(email)}`);
     if (!res.ok) return undefined;
     return res.json();
   },
@@ -169,7 +248,7 @@ The grid manages loading state automatically. You can also control it via `gridR
 
 | | Client-side (`data`) | Server-side (`dataSource`) |
 |---|---|---|
-| Data location | All rows in memory | Fetched per page |
+| Data location | All rows in memory | Fetched per page, or per block of rows |
 | Sorting / Filtering | In-memory by the grid | Your server handles it |
 | Best for | < 10,000 rows | Large datasets, real-time data |
 

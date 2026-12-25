@@ -222,4 +222,14 @@ describe('buildHeaderRows', () => {
     // Total leaf span across the top row matches the leaf count
     expect(rows[0].reduce((n, c) => n + c.colSpan, 0)).toBe(3);
   });
+
+  it('splits a group between pinned and other columns', () => {
+    const children = ['a', 'b', 'c', 'd'].map((columnId): IColumnDef<unknown> => ({ columnId, name: columnId }));
+    const rows = buildHeaderRows([{ headerName: 'Group', children }], undefined, undefined, { a: 'left', d: 'right' });
+    expect(rows[0].map((c) => [c.label, c.colSpan, c.columnIds])).toEqual([
+      ['Group', 1, ['a', 'a']],
+      ['Group', 2, ['b', 'c']],
+      ['Group', 1, ['d', 'd']],
+    ]);
+  });
 });

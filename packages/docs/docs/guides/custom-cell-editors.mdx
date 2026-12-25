@@ -63,7 +63,7 @@ function NotesEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorPr
 
 ### Step 2: Wire It Up in the Column Definition
 
-Set `cellEditor` to your component and `cellEditorPopup: true` to render it in a floating overlay:
+Set `cellEditor` to your component. The grid shows a custom editor in a popover next to the cell:
 
 ```tsx
 import type { IColumnDef } from '@alaarab/ogrid-react-radix';
@@ -75,7 +75,6 @@ const columns: IColumnDef<NoteItem>[] = [
     name: 'Notes',
     editable: true,
     cellEditor: NotesEditor,
-    cellEditorPopup: true,
   },
 ];
 ```
@@ -96,9 +95,9 @@ const columns: IColumnDef<NoteItem>[] = [
 
 When a user double-clicks the Notes cell (or presses Enter on it), the `NotesEditor` appears in a popup. Clicking Save calls `onCommit`, which writes the value back to the grid and fires `onCellValueChanged`.
 
-## Inline Editor Example
+## Small Editors
 
-Without `cellEditorPopup`, the editor replaces the cell content inline. This is the default behavior and works well for small inputs:
+An editor can also be a single input. It opens in the same kind of popover:
 
 ```tsx
 function ColorEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorProps<any>) {
@@ -123,7 +122,6 @@ const columns = [
     name: 'Color',
     editable: true,
     cellEditor: ColorEditor,
-    // No cellEditorPopup -- renders inline
   },
 ];
 ```
@@ -186,7 +184,7 @@ Before building a custom editor, check if a built-in one fits your needs:
 | `'select'` | Dropdown select | `{ values: ['Option A', 'Option B'] }` |
 | `'checkbox'` | Boolean toggle | -- |
 | `'richSelect'` | Searchable dropdown with keyboard navigation | `{ values: [...], formatValue: (v) => string }` |
-| `'date'` | Native date picker (`<input type="date">`) | -- |
+| `'date'` | Text input for a date in the column's `dateFormat` | `{ editorType: 'native' }` for the browser's own date picker |
 
 ## Conditional Editability
 

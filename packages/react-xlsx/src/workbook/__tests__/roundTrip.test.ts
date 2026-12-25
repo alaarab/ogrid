@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import ExcelJS from 'exceljs';
 import { readXlsx, Workbook, writeXlsx, type CellInput, type CellStyle } from '../index';
 import { fromExcelJs, partsOf, patch, PNG, withExcelJs, zipEntries } from './helpers';
+import { imageRange } from '../../__tests__/fixtures/excelJsTypes';
 
 const again = (workbook: Workbook) => readXlsx(writeXlsx(workbook));
 const first = (workbook: Workbook) => {
@@ -273,7 +274,7 @@ describe('files written by ExcelJS', () => {
     sheet.getCell('C3').note = { texts: [{ text: 'hi' }], margins: { insetmode: 'custom', inset: [0.25, 0.25, 0.35, 0.35] }, protection: { locked: 'False', lockText: 'False' }, editAs: 'twoCells' };
     sheet.mergeCells('D1:E2');
     const image = workbook.addImage({ base64: PNG, extension: 'png' });
-    sheet.addImage(image, { tl: { col: 0.5, row: 1.25 }, br: { col: 3, row: 5 }, editAs: 'oneCell' });
+    sheet.addImage(image, imageRange({ tl: { col: 0.5, row: 1.25 }, br: { col: 3, row: 5 }, editAs: 'oneCell' }));
     const read = first(readXlsx(await fromExcelJs(workbook)));
     expect(read.views[0]).toMatchObject({ state: 'frozen', ySplit: 2 });
     expect(read.getColumn(1).width).toBe(12);

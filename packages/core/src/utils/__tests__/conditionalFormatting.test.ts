@@ -12,8 +12,11 @@ const HIT: IConditionalFormatStyle = { background: '#ff0' };
 
 const rowsOf = (values: unknown[]): Row[] => values.map((v, id) => ({ id, v }));
 
+/** A rule without its columns; `Omit` alone would merge the kinds of rules. */
+type RuleOf<R> = R extends unknown ? Omit<R, 'columnIds'> : never;
+
 /** Which rows of column `v` a single style rule highlights. */
-function matches(values: unknown[], rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>, extra: { now?: Date } = {}): number[] {
+function matches(values: unknown[], rule: RuleOf<IConditionalFormatRule<Row>>, extra: { now?: Date } = {}): number[] {
   const items = rowsOf(values);
   const f = createConditionalFormatter([{ columnIds: ['v'], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS, ...extra });
   return items.filter((it) => f?.getCellFormat(it, 'v')?.style.background === '#ff0').map((it) => it.id);
@@ -53,15 +56,15 @@ describe('createConditionalFormatter: highlight rules', () => {
     expect(matches(['Banana', 'banana'], { type: 'text', operator: 'beginsWith', text: 'B', caseSensitive: true, style: HIT })).toEqual([0]);
   });
 
-  it('dateOccurring periods are relative to now (local days, Sunday weeks)', () => {
+  it('dateOccurring periods are relative to now (the days cells show, Sunday weeks)', () => {
     const now = new Date(2024, 4, 15, 13, 0); // Wed 15 May 2024
     const dates = [
-      new Date(2024, 4, 15, 8), // today
-      new Date(2024, 4, 14), // yesterday
-      new Date(2024, 4, 9), // last 7 days (6 days ago)
-      new Date(2024, 4, 8), // 7 days ago: not last 7 days
+      new Date(Date.UTC(2024, 4, 15, 8)), // today
+      new Date(Date.UTC(2024, 4, 14)), // yesterday
+      new Date(Date.UTC(2024, 4, 9)), // last 7 days (6 days ago)
+      new Date(Date.UTC(2024, 4, 8)), // 7 days ago: not last 7 days
       '2024-05-12', // Sunday this week (ISO date string)
-      new Date(2024, 3, 30), // last month
+      new Date(Date.UTC(2024, 3, 30)), // last month
     ];
     const run = (period: string) => matches(dates, { type: 'dateOccurring', period, style: HIT } as never, { now });
     expect(run('today')).toEqual([0]);
@@ -178,7 +181,7 @@ describe('createConditionalFormatter: targeting, priority, stopIfTrue', () => {
 });
 
 describe('createConditionalFormatter: scales, bars, icons', () => {
-  const formatOf = (values: unknown[], rule: Omit<IConditionalFormatRule<Row>, 'columnIds'>) => {
+  const formatOf = (values: unknown[], rule: RuleOf<IConditionalFormatRule<Row>>) => {
     const items = rowsOf(values);
     const f = createConditionalFormatter([{ columnIds: ['v'], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS });
     return items.map((it) => f?.getCellFormat(it, 'v'));
@@ -246,5 +249,20 @@ describe('conditional format CSS', () => {
       .toEqual({ color: 'red', fontWeight: '700', fontStyle: 'italic', textDecoration: 'underline line-through' });
     expect(conditionalFormatTextStyle({ style: {}, dataBar: { start: 0, end: 1, color: 'x', gradient: true, negative: false, barOnly: true } })?.color).toBe('transparent');
     expect(conditionalFormatTextStyle({ style: { background: 'x' } })).toBeUndefined();
+  });
+});
+
+describe('a rule for several ranges', () => {
+  const items: Row[] = [1, 2, 3, 5, 100].map((v, id) => ({ id, v, w: id === 0 ? 100 : -id }));
+  const hits = (rule: RuleOf<IConditionalFormatRule<Row>>) => {
+    const format = createConditionalFormatter([{ columnIds: ['v'], rows: { start: 0, end: 2 }, moreRanges: [{ columnIds: ['v'], rows: { start: 2, end: 4 } }, { columnIds: ['w'], rows: { start: 0, end: 1 } }], ...rule } as IConditionalFormatRule<Row>], { items, columns: COLUMNS });
+    return items.flatMap((item) => ['v', 'w'].filter((id) => format?.getCellFormat(item, id)?.style.background === '#ff0').map((id) => `${id}${item.id}`));
+  };
+  it('sees them as one', () => {
+    expect(hits({ type: 'topBottom', direction: 'top', rank: 3, style: HIT })).toEqual(['w0', 'v3', 'v4']);
+    expect(hits({ type: 'duplicateValues', style: HIT })).toEqual(['w0', 'v4']);
+    // The 3 is in two of the ranges, but there once.
+    expect(hits({ type: 'duplicateValues', unique: true, style: HIT })).toEqual(['v0', 'v1', 'w1', 'v2', 'v3']);
+    expect(hits({ type: 'cellValue', operator: 'lessThan', value: 0, style: HIT })).toEqual(['w1']);
   });
 });

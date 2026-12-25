@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'bun:test';
+import { FormulaEngine, FormulaError } from '../../formula';
+import type { IColumnDef, IValueParserParams } from '../../types/columnTypes';
+import { createGridDataAccessor } from '../cellValue';
+import { applyPastedValues, copyCells, formatSelectionAsTsv, formatTsvAsHtmlTable, htmlClipboardToTsv, parseHtmlClipboard, parseTsvClipboard } from '../clipboardHelpers';
+import { processClientSideData } from '../clientSideData';
+import { applyFillValues } from '../fillHelpers';
+import { detectFillSeries } from '../fillSeries';
+import { currencyParser, dateParser, emailParser, numberParser, parseValue } from '../valueParsers';
+import { workerBody } from '../../workers/sortFilterWorker';
+import { extractValueMatrix } from '../workerSortFilter';
+
+type Row = Record<string, unknown>;
+const column = (columnId: string, options: Partial<IColumnDef<Row>> = {}): IColumnDef<Row> => ({ columnId, name: columnId, editable: true, ...options });
+const params = (newValue: unknown, oldValue: unknown = null): IValueParserParams<Row> => ({ newValue, oldValue, data: {}, column: column('a') });
+const morning = new Date('2024-01-01T09:30:00Z');
+
+/** Copies the first row and pastes it on the second, as the grid does. */
+function copyRow(row: Row, columns: IColumnDef<Row>[], onto: Row = {}): Row {
+  const items = [row, onto];
+  const range = { startRow: 0, endRow: 0, startCol: 0, endCol: columns.length - 1 };
+  const text = parseTsvClipboard(formatSelectionAsTsv(items, columns, range));
+  const events = applyPastedValues(text, 1, 0, items, columns, undefined, undefined, copyCells(items, columns, range));
+  return Object.fromEntries(events.map(({ columnId, newValue }) => [columnId, newValue]));
+}
+
+describe('copy and paste in the grid', () => {
+  it('keeps what is stored and not what is shown', () => {
+    const columns = [
+      column('usd', { type: 'numeric', valueFormatter: (v) => `$${Number(v).toLocaleString('en-US')}` }),
+      column('rate', { type: 'numeric', valueFormatter: (v) => Number(v).toFixed(2) }),
+      column('at', { type: 'date' }), column('done', { type: 'boolean' }), column('code'), column('none', { type: 'numeric' }),
+    ];
+    const row = { usd: 79000, rate: 1.23456, at: morning, done: false, code: '007', none: null };
+    expect(copyRow(row, columns, { usd: 5, rate: 9, at: null, done: true, code: 'x', none: 4 })).toEqual(row);
+  });
+
+  it('gives parsers the text to type, and the value itself', () => {
+    const seen: unknown[] = [];
+    const valueParser = ({ newValue, sourceValue }: IValueParserParams<Row>) => { seen.push([newValue, sourceValue]); return newValue; };
+    copyRow({ a: 1.5, b: morning, c: null, d: 'x' }, ['a', 'b', 'c', 'd'].map((id) => column(id, { valueParser, valueFormatter: () => 'shown' })));
+    expect(seen).toEqual([['1.5', 1.5], ['2024-01-01 09:30', morning], ['', null], ['x', 'x']]);
+  });
+
+  it('uses the text where the other column takes something else, or the copy hides the value', () => {
+    const items: Row[] = [{ a: 0.5, b: 'secret', c: '12' }, {}];
+    const from = [column('a', { type: 'numeric', valueFormatter: () => '50%' }), column('b', { clipboardFormatter: () => '***' }), column('c')];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 2 };
+    const to = [column('x'), column('y'), column('z', { type: 'numeric' })];
+    const events = applyPastedValues(parseTsvClipboard(formatSelectionAsTsv(items, from, range)), 1, 0, items, to, undefined, undefined, copyCells(items, from, range));
+    expect(events.map((event) => event.newValue)).toEqual(['50%', '***', 12]);
+  });
+
+  it('keeps blank rows at the end', () => {
+    const items = [{ a: '1' }, { a: '2' }, { a: null }];
+    const copy = (startRow: number, endRow: number) => formatSelectionAsTsv(items, [column('a')], { startRow, endRow, startCol: 0, endCol: 0 });
+    expect(parseTsvClipboard(copy(0, 2))).toEqual([['1'], ['2'], ['']]);
+    expect(parseTsvClipboard(copy(2, 2))).toEqual([['']]);
+    expect(copy(0, 1)).toBe('1\r\n2');
+    expect(parseHtmlClipboard(formatTsvAsHtmlTable(copy(0, 2)))).toEqual([['1'], ['2'], ['']]);
+  });
+});
+
+describe('pasted HTML', () => {
+  it('has line breaks, merged cells and tables inside cells', () => {
+    expect(parseHtmlClipboard('<table><tr><td>c<br style="mso-data-placement:same-cell;">d</td></tr></table>')).toEqual([['c\nd']]);
+    expect(parseHtmlClipboard('<table><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr><tr><td colspan="2" rowspan="2">d</td><td>e</td></tr><tr><td>f</td></tr></table>'))
+      .toEqual([['a', 'b'], ['', 'c'], ['d', '', 'e'], ['', '', 'f']]);
+    expect(parseHtmlClipboard('<table><tr><td>a<table><tr><td>in</td><td>side</td></tr></table></td><td>b</td></tr><tr><td>c</td></tr></table><table><tr><td>no</td></tr></table>'))
+      .toEqual([['a in side', 'b'], ['c']]);
+  });
+
+  it('may leave out end tags, and has text that looks like tags', () => {
+    expect(parseHtmlClipboard('<table><tr><td>a<td title="x > y">b &lt;b&gt;<tr><th>1 < 2')).toEqual([['a', 'b <b>'], ['1 < 2']]);
+    expect(parseHtmlClipboard('<style>td{}</style><!-- <table> --><p>just</p><p>text</p>')).toEqual([['just\ntext']]);
+    expect(parseHtmlClipboard('<!DOCTYPE html><html><head><title>t</title></head><body><!--StartFragment--><b>x</b>&nbsp;&#65;<!--EndFragment--></body></html>')).toEqual([['x A']]);
+    expect(htmlClipboardToTsv('<table><tr><td>1</td></tr><tr><td></td></tr></table>')).toBe('1\r\n\r\n');
+  });
+
+  it('is read in one go, whatever it is', () => {
+    const start = performance.now();
+    for (const text of ['<!--', '<table', '<table>', '<td>', '<style>', '<br', '< ', '<td title="', '&#', ' ', '<table><tr><td>']) parseHtmlClipboard(text.repeat(40_000));
+    expect(emailParser(params('a@.'.repeat(1) + 'a.'.repeat(40_000) + '@'))).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+});
+
+describe('typed values', () => {
+  it('are numbers in the ways people write them', () => {
+    const number = (text: string) => numberParser(params(text));
+    expect(['$79,000', '€5', '5 €', '-$5', '$-5', '($5.00)', '(5)', '15%', '1 234 567', '.5', '1e3', ' 7 ', '-1,234.5'].map(number))
+      .toEqual([79000, 5, 5, -5, -5, -5, -5, 0.15, 1234567, 0.5, 1000, 7, -1234.5]);
+    expect(['$', '1.234,56', '$1,2,3', '1,5', '--5', '(-5)', '$5€', '5 5', 'x', '%', '1e999', '0x10'].map(number)).toEqual(Array(12).fill(undefined));
+    expect([currencyParser(params('$1,234.50')), currencyParser(params('$')), currencyParser(params('1.234,56')), currencyParser(params('5%')), currencyParser(params(''))]).toEqual([1234.5, undefined, undefined, undefined, null]);
+  });
+
+  it('are dates only when they are', () => {
+    const date = (text: unknown, old?: unknown) => dateParser(params(text, old));
+    expect(['Item 5', '5', '5%', '-5', '12.5', '2/30/2024', 'Room 101', '45000', '2024-02-30', '2024-13-01', 'may'].map((text) => date(text))).toEqual(Array(11).fill(undefined));
+    expect(['2024-03-15', '3/15/2024', '15-Mar-2024', 'Mar 15, 2024', 'March 15, 2024', '3/15/24', '2024/3/15', '2024-03-15T10:00:00Z', 'Fri, 15 Mar 2024 10:00:00 GMT', 'Fri Mar 15 2024', '3/15/2024 10:30 PM'].map((text) => date(text)))
+      .toEqual(Array(11).fill('2024-03-15'));
+    expect([date('1/1/1900'), date('2/28/1900'), date('3/1/1900'), date('1850-06-01')]).toEqual(['1900-01-01', '1900-02-28', '1900-03-01', '1850-06-01']);
+  });
+
+  it('are dates of the kind the cell has', () => {
+    const date = (text: unknown, old: unknown) => dateParser(params(text, old));
+    expect(date('2024-02-20', morning)).toEqual(new Date('2024-02-20'));
+    expect(date('2/20/2024 14:15', morning)).toEqual(new Date('2024-02-20T14:15:00Z'));
+    expect(date('2024-02-20', morning.getTime())).toBe(Date.UTC(2024, 1, 20));
+    expect(date('2024-02-20', '2024-01-01')).toBe('2024-02-20');
+    expect(date('2/20/2024 14:15', '2024-01-01T00:00:00Z')).toBe('2024-02-20T14:15:00.000Z');
+    expect(date(morning, '2024-01-01')).toBe('2024-01-01');
+    expect(date(morning, null)).toBe(morning);
+  });
+});
+
+describe('dates in formulas', () => {
+  it('are the same whether rows have dates, text or timestamps', () => {
+    for (const as of [(d: Date) => d, (d: Date) => d.toISOString().slice(0, 10), (d: Date) => d.toISOString(), (d: Date) => d.getTime()]) {
+      const items = ['2024-01-15', '2024-02-20'].map((day, i) => ({ at: as(new Date(day)), n: 50 * i }));
+      const accessor = createGridDataAccessor(items as Row[], [column('at', { type: 'date' }), column('n', { type: 'numeric' }), column('x')]);
+      const engine = new FormulaEngine();
+      const results = ['=A2-A1', '=MAX(A1:A2)*1', '=SUMIFS(B1:B2,A1:A2,">="&DATE(2024,2,1))', '=A2>DATE(2030,1,1)', '=COUNT(A1:A2)', '=VLOOKUP(DATE(2024,2,20),A1:B2,2,FALSE)'].map((formula, i) => {
+        engine.setFormula(2, i, formula, accessor);
+        const value = engine.getValue(2, i);
+        return value instanceof FormulaError ? value.type : value;
+      });
+      expect(results).toEqual([36, 45342, 50, false, 2, 50]);
+    }
+  });
+});
+
+describe('fills', () => {
+  const fill = (options?: { series: boolean }) => {
+    const items: Row[] = [{ a: morning }, { a: null }, { a: new Date('2023-05-05') }];
+    const range = { startRow: 0, endRow: 2, startCol: 0, endCol: 0 };
+    return applyFillValues(range, 0, 0, items, [column('a', { type: 'date' })], undefined, { ...range, endRow: 0 }, options).map((event) => event.newValue);
+  };
+  it('keep dates as dates, with their time', () => {
+    expect(fill()).toEqual([morning, morning]);
+    expect(fill({ series: true })).toEqual([new Date('2024-01-02T09:30:00Z'), new Date('2024-01-03T09:30:00Z')]);
+  });
+
+  it('keep the zeros and all digits of codes', () => {
+    const next = (values: unknown[], alternate = false) => { const series = detectFillSeries(values, { alternate }); return series && [0, 1, 2].map((k) => series.valueAt(values.length + k)); };
+    expect(next(['001', '002'])).toEqual(['003', '004', '005']);
+    expect(next(['1234567890123456', '1234567890123457'])).toEqual(['1234567890123458', '1234567890123459', '1234567890123460']);
+    expect(next(['007'])).toBeNull();
+    expect(next(['007'], true)).toEqual(['008', '009', '010']);
+    expect(next(['1', '2'])).toEqual(['3', '4', '5']);
+    expect(next(['Item 1'])).toEqual(['Item 2', 'Item 3', 'Item 4']);
+    expect(next(['Item 9', 'Item 10'])).toEqual(['Item 11', 'Item 12', 'Item 13']);
+  });
+});
+
+describe('sorting and filtering here and in the worker', () => {
+  const run = async (rows: Row[], type: IColumnDef['type'], request: Record<string, unknown>) => {
+    const columns = [column('a', { type })];
+    const context = { onmessage: undefined as ((event: unknown) => void) | undefined, postMessage: (response: { indices: number[] }) => { indices = response.indices; } };
+    let indices: number[] = [];
+    const before = (globalThis as { self?: unknown }).self;
+    (globalThis as { self?: unknown }).self = context;
+    try { workerBody(); } finally { (globalThis as { self?: unknown }).self = before; }
+    const isText = 'filters' in request && (request.filters as Record<string, { value: { kind: string } }>)[0]?.value.kind !== 'date';
+    context.onmessage?.({ data: { type: 'sort-filter', requestId: 1, columnMeta: [{ type, index: 0 }], filters: {}, values: extractValueMatrix(rows, columns, undefined, new Set(isText ? [0] : [])), ...request } });
+    return indices;
+  };
+
+  it('puts text with numbers in the order of the numbers', async () => {
+    const rows = ['-2', '-10', '1.5', '', '1.25', 3, null, '1,000'].map((a) => ({ a }));
+    const sorted = processClientSideData(rows, [column('a', { type: 'numeric' })], {}, 'a', 'asc').map((row) => row.a);
+    expect(sorted).toEqual(['', null, '-10', '-2', '1.25', '1.5', 3, '1,000']);
+    const indices = await run(rows, 'numeric', { sort: { columnIndex: 0, direction: 'asc' } });
+    expect(indices.map((i) => rows[i]?.a)).toEqual(sorted as unknown[]);
+  });
+
+  it('agrees on empty lists, invalid dates, big integers and dates', async () => {
+    const values: unknown[] = [[], new Date(Number.NaN), 10n, new Date('2024-01-01'), 2, null, 'x', ''];
+    const conditions = [
+      ...['text', 'number', 'date'].flatMap((kind) => ['blank', 'notBlank'].map((operator) => ({ kind, conditions: [{ operator }] }))),
+      { kind: 'number', conditions: [{ operator: 'greaterThan', value: 1 }] }, { kind: 'text', conditions: [{ operator: 'contains', value: '2' }] },
+    ];
+    for (const type of ['text', 'numeric', 'date'] as const) for (const condition of conditions) for (const value of values) {
+      const rows = [{ a: value }, { a: 2 }];
+      const here = processClientSideData(rows, [column('a', { type, filterable: { type: 'text' } })], { a: { type: 'condition', value: condition } } as never).map((row) => rows.indexOf(row as never));
+      expect([type, condition, value, await run(rows, type, { filters: { 0: { type: 'condition', value: condition } } })]).toEqual([type, condition, value, here]);
+    }
+  });
+});
+
+it('leaves values of select columns to their options', () => {
+  const select = column('a', { cellEditor: 'select', cellEditorParams: { values: ['Low', 'High'] } });
+  expect(parseValue('high', '', {}, select)).toEqual({ valid: true, value: 'High' });
+  expect(copyRow({ a: 'High' }, [select], { a: 'Low' })).toEqual({ a: 'High' });
+});

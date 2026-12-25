@@ -149,7 +149,7 @@ describe('useOGrid', () => {
     render(<Wrapper />);
     // Initially no filters
     const state1 = ref.current!.getColumnState();
-    expect(state1.filters).toBeUndefined();
+    expect(state1.filters).toEqual({});
 
     // Set a filter via setFilterModel
     act(() => {
@@ -159,7 +159,7 @@ describe('useOGrid', () => {
     expect(state2.filters).toEqual({ name: { type: 'text', value: 'Alice' } });
   });
 
-  it('getColumnState omits columnWidths when none set', () => {
+  it('getColumnState has empty columnWidths when none set', () => {
     const ref = React.createRef<IOGridApi<Row>>();
     const Wrapper = () => {
       useOGrid<Row>(
@@ -170,7 +170,7 @@ describe('useOGrid', () => {
     };
     render(<Wrapper />);
     const state = ref.current!.getColumnState();
-    expect(state.columnWidths).toBeUndefined();
+    expect(state.columnWidths).toEqual({});
   });
 
   it('applyColumnState restores visibility, sort, and filters', () => {
@@ -486,7 +486,7 @@ describe('useOGrid', () => {
     );
 
     // Initially no pinned columns
-    expect(ref.current!.getColumnState().pinnedColumns).toBeUndefined();
+    expect(ref.current!.getColumnState().pinnedColumns).toEqual({});
 
     // Pin a column
     act(() => {
@@ -500,7 +500,7 @@ describe('useOGrid', () => {
       result.current.dataGridProps.onColumnPinned?.('id', null);
     });
 
-    expect(ref.current!.getColumnState().pinnedColumns).toBeUndefined();
+    expect(ref.current!.getColumnState().pinnedColumns).toEqual({});
   });
 
   it('applyColumnState restores pinnedColumns', () => {
@@ -597,7 +597,7 @@ describe('useOGrid', () => {
     act(() => {
       ref.current!.clearFilters();
     });
-    expect(ref.current!.getColumnState().filters).toBeUndefined();
+    expect(ref.current!.getColumnState().filters).toEqual({});
   });
 
   it('clearSort resets to default sort', () => {
@@ -648,7 +648,7 @@ describe('useOGrid', () => {
     });
 
     const state = ref.current!.getColumnState();
-    expect(state.filters).toBeUndefined();
+    expect(state.filters).toEqual({});
     expect(state.sort).toEqual({ field: 'id', direction: 'asc' });
     expect(ref.current!.getSelectedRows()).toEqual([]);
   });
@@ -673,7 +673,7 @@ describe('useOGrid', () => {
       ref.current!.resetGridState({ keepSelection: true });
     });
 
-    expect(ref.current!.getColumnState().filters).toBeUndefined();
+    expect(ref.current!.getColumnState().filters).toEqual({});
     expect(ref.current!.getSelectedRows()).toEqual(['1']);
   });
 

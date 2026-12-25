@@ -8,18 +8,9 @@
  * whose arity matches the registry's minArgs/maxArgs.
  */
 
-import type { IFormulaFunction } from './types';
+import type { FormulaFunctionCategory, IFormulaFunction } from './types';
 
-export type FormulaFunctionCategory =
-  | 'Math'
-  | 'Logical'
-  | 'Lookup'
-  | 'Text'
-  | 'Date'
-  | 'Statistical'
-  | 'Information'
-  | 'Financial'
-  | 'Custom';
+export type { FormulaFunctionCategory } from './types';
 
 export interface IFormulaFunctionArg {
   name: string;
@@ -73,7 +64,7 @@ const BUILT_INS: Record<string, Entry> = {
   AVERAGEIFS: [S, `average_range, ${CRITERIA_PAIRS}`, 'Returns the average of the cells that meet multiple criteria.'],
   CEILING: [M, 'number, significance', 'Rounds a number up to the nearest multiple of significance.'],
   'CEILING.MATH': [M, 'number, [significance], [mode]', 'Rounds a number up to the nearest integer or multiple of significance.'],
-  CHAR: [T, 'number', 'Returns the character specified by a code number.'],
+  CHAR: [T, 'number', 'Returns the character for a code number from 1 to 255.'],
   CHOOSE: [R, 'index_num, value1, [value2], ...', 'Chooses a value from a list by its index.'],
   CLEAN: [T, 'text', 'Removes non-printable characters from text.'],
   CODE: [T, 'text', 'Returns the numeric code of the first character in text.'],
@@ -114,6 +105,8 @@ const BUILT_INS: Record<string, Entry> = {
   HARMEAN: [S, 'number1, [number2], ...', 'Returns the harmonic mean.'],
   HLOOKUP: [R, 'lookup_value, table_array, row_index_num, [range_lookup]', 'Looks up a value in the top row of a table and returns a value from a given row.'],
   HOUR: [D, 'serial_number', 'Returns the hour (0 to 23) of a time.'],
+  TRUE: [L, '', 'Returns TRUE.'],
+  FALSE: [L, '', 'Returns FALSE.'],
   IF: [L, 'logical_test, value_if_true, [value_if_false]', 'Returns one value if a condition is TRUE and another if it is FALSE.'],
   IFERROR: [L, 'value, value_if_error', 'Returns value_if_error if the value is an error, otherwise the value.'],
   IFNA: [L, 'value, value_if_na', 'Returns value_if_na if the value is #N/A, otherwise the value.'],
@@ -128,6 +121,7 @@ const BUILT_INS: Record<string, Entry> = {
   ISEVEN: [I, 'number', 'Returns TRUE if the number is even.'],
   ISFORMULA: [I, 'reference', 'Returns TRUE if the cell contains a formula.'],
   ISLOGICAL: [I, 'value', 'Returns TRUE if the value is a logical value.'],
+  NA: [I, '', 'Returns the #N/A error, for a value that is missing.'],
   ISNA: [I, 'value', 'Returns TRUE if the value is the #N/A error.'],
   ISNONTEXT: [I, 'value', 'Returns TRUE if the value is not text.'],
   ISNUMBER: [I, 'value', 'Returns TRUE if the value is a number.'],
@@ -139,6 +133,7 @@ const BUILT_INS: Record<string, Entry> = {
   LCM: [M, 'number1, [number2], ...', 'Returns the least common multiple.'],
   LEFT: [T, 'text, [num_chars]', 'Returns the first characters of a text string.'],
   LEN: [T, 'text', 'Returns the number of characters in a text string.'],
+  LET: [L, 'name1, name_value1, calculation_or_name2, [name_value2, calculation_or_name3], ...', 'Gives names to values, and returns a calculation that can use them.'],
   LN: [M, 'number', 'Returns the natural logarithm of a number.'],
   LOG: [M, 'number, [base]', 'Returns the logarithm of a number to a given base.'],
   LOG10: [M, 'number', 'Returns the base-10 logarithm of a number.'],
@@ -231,6 +226,8 @@ const BUILT_INS: Record<string, Entry> = {
   TRIM: [T, 'text', 'Removes extra spaces from text.'],
   TRUNC: [M, 'number, [num_digits]', 'Truncates a number to an integer or given precision.'],
   TYPE: [I, 'value', 'Returns a number for the data type of a value.'],
+  UNICHAR: [T, 'number', 'Returns the Unicode character for a number.'],
+  UNICODE: [T, 'text', 'Returns the Unicode number of the first character in text.'],
   UPPER: [T, 'text', 'Converts text to uppercase.'],
   VALUE: [T, 'text', 'Converts text that looks like a number to a number.'],
   VAR: [S, 'number1, [number2], ...', 'Estimates variance based on a sample.'],
@@ -325,7 +322,7 @@ function builtIns(): Map<string, IFormulaFunctionMetadata> {
 type CustomFunctions = Record<string, IFormulaFunction> | undefined;
 
 function customMetadata(name: string, fn: IFormulaFunction): IFormulaFunctionMetadata {
-  return buildMetadata(name, 'Custom', fn.signature ?? fallbackArgText(fn), fn.description ?? 'Custom function.');
+  return buildMetadata(name, fn.category ?? 'Custom', fn.signature ?? fallbackArgText(fn), fn.description ?? 'Custom function.');
 }
 
 /**

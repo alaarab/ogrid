@@ -98,13 +98,15 @@ A non-empty target, another formula, or another spill blocks the entire output: 
 
 Use `=@A1:A10` to select the value on the formula's current sheet row. A horizontal range intersects on the current column; an intersection outside the range produces `#VALUE!`. `@` applied to an array expression selects its first value.
 
+Plain formulas in Excel files take one value where a formula typed into the grid would spill. The [spreadsheet grid](./xlsx-import) shows that with the same `@`, as Excel does. For your own conversions, `addImplicitIntersections` puts the `@` into the formula of a file and `withoutIntersections` takes it out (from `@alaarab/ogrid-core/formula`).
+
 ### XLSX interoperability
 
 `react-xlsx` imports array formulas and normalizes `_xlfn.` / `_xlws.` prefixes. It keeps cached children separate from inputs, preventing false spill collisions. Export writes one array formula at the anchor, the current `ref` extent, and cached values for all output cells. Spill references use Excel's `_xlfn.ANCHORARRAY(...)` representation in the file.
 
 OGrid preserves imported Excel 365 dynamic-array metadata and emits it for new spills, including the anchor's `cm` attribute, `XLDAPR` records, relationships, and content types. Excel can distinguish these dynamic spills from legacy fixed arrays. Untouched imported legacy arrays retain their fixed-array identity. Older Excel versions cannot evaluate the newer functions and may show `#NAME?` on recalculation.
 
-In a [`Workbook`](./workbook-engine), such a cell has the value `{ formula, shareType: 'array', ref, dynamic: true }`. In the file it follows [Microsoft's dynamic-array metadata schema](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/d1ef676d-d970-4ddd-b642-62f5e0c291e0). Regression tests write and re-read real `.xlsx` files and inspect their metadata. Excel desktop opening has not been manually tested in this worktree.
+In a [`Workbook`](./workbook-engine), such a cell has the value `{ formula, shareType: 'array', ref, dynamic: true }`. In the file it follows [Microsoft's dynamic-array metadata schema](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/d1ef676d-d970-4ddd-b642-62f5e0c291e0). Regression tests write and re-read real `.xlsx` files and inspect their metadata.
 
 ## Entering formulas
 
@@ -130,6 +132,15 @@ Custom functions from `formulaFunctions` are listed alongside the built-ins. Giv
 
 The editor becomes an ARIA combobox (`aria-expanded`, `aria-controls`, `aria-activedescendant` pointing at the highlighted option) and the hint is linked with `aria-describedby`. Screen readers hear one announcement when the list opens, not one per keystroke. The popup is rendered by the UI kit (`FormulaAssistPopup` in each package); in core, `getFunctionMetadata`, `listFunctions`, `getFormulaCaretContext`, `getFormulaCompletions` and `applyFormulaCompletion` (from `@alaarab/ogrid-core/formula`) expose the same logic for custom editors.
 
+### Text, blanks and dates
+
+Formulas treat values as Excel does:
+
+- Text that reads as a number, a percentage, an amount, a time or a date counts as one in a calculation: `="50%"*2` is 1 and `=VALUE("$1,234.50")` is 1234.5. Other text gives `#VALUE!`.
+- `=A1` for a blank cell is blank. Empty text (`''`) in your data counts as a blank cell too.
+- `Date` values count as Excel's day numbers, so `=B1-A1` gives the days between them. In columns with `type: 'date'`, ISO text and timestamps count as dates as well.
+- Text is compared without looking at case: `="apple"="APPLE"` is `TRUE`.
+
 ## Pre-loading formulas
 
 Use `initialFormulas` to seed formulas when the grid mounts — useful for reports with fixed summary rows:
@@ -149,14 +160,15 @@ Coordinates are 0-based: `col` is the position in your flat columns array, `row`
 
 ## How recalculation works
 
-The engine builds a dependency graph. When A1 changes, it finds every formula that references A1, then recalculates them in topological order — dependents of dependents are handled correctly. Circular references produce a `#CIRC!` error instead of an infinite loop.
+The engine builds a dependency graph. When A1 changes, it finds every formula that references A1, then recalculates them in topological order — dependents of dependents are handled correctly. Circular references produce a `#CIRC!` error instead of an infinite loop. An [engine of your own](#one-engine-for-several-sheets) can calculate them step by step instead, like Excel's iterative calculation: `new FormulaEngine({ iterations: { count: 100, maxChange: 0.001 } })`.
 
 ## Formula-aware copy, paste, and fill
 
 When `formulas` is enabled:
 
 - **Copy** — copies the formula string (`=SUM(A1:A5)`), not the computed value
-- **Paste** — if the pasted value starts with `=`, it becomes a formula in the target cell
+- **Paste** — if the pasted value starts with `=`, it becomes a formula in the target cell. Its relative references shift by the distance from where it was copied
+- **Cut or drag** — moved formulas keep what they refer to, and formulas that refer to a moved cell follow it to its new place, `$A$1` too. A range follows when all of its cells moved
 - **Fill handle** — dragging a formula cell down adjusts relative references. `=A1+B1` dragged down becomes `=A2+B2`. Lock references with `$`: `=$A$1` never adjusts.
 
 ## Undo with host-controlled history
@@ -196,8 +208,16 @@ const history = useUndoRedo<Row>({ onCellValueChanged: applyEdit });
 | Absolute row | `A$1` | Row 1 locked, column adjusts |
 | Fully absolute | `$A$1` | Both locked — never adjusts |
 | Range | `A1:B5` | Rectangular block from A1 to B5 |
-| Named range | `Revenue` | Resolves to a defined cell or range |
+| Whole columns or rows | `A:A`, `$B:$D`, `1:3` | All cells of the columns or rows, however many there are |
+| Range up to a result | `A1:INDEX(A:A,5)` | From A1 to the cell that the function finds |
+| Named range | `Revenue` | Resolves to a defined cell, range, value or formula |
 | Cross-sheet | `Sheet2!A1` | Cell A1 from another sheet |
+| Several sheets | `SUM(Jan:Mar!B2)` | B2 of the sheets from Jan to Mar, in the order they were registered |
+| Union | `SUM((A1:A5,C1:C5))` | Both ranges together. Needs the extra parentheses |
+| Intersection | `A1:D4 B2:B9` | The cells that both ranges have. `#NULL!` when there are none |
+| Spill | `A1#` | All cells that the formula in A1 fills |
+| Array constant | `{1,2;3,4}` | Values written in the formula: a comma starts a new column, a semicolon a new row |
+| Table | `Sales[Net]`, `Sales[@Net]` | A column of a table, or its cell in the same row. For [tables that the engine knows](#one-engine-for-several-sheets), and in Excel files |
 
 ## Named ranges
 
@@ -213,9 +233,11 @@ Give meaningful names to cells or ranges you reference often (typing a name into
 />
 ```
 
-Now write `=SUM(Revenue)` or `=A1*TaxRate` instead of cryptic coordinates. Named ranges are case-insensitive — `Revenue`, `revenue`, and `REVENUE` all resolve to the same range.
+Now write `=SUM(Revenue)` or `=A1*TaxRate` instead of cryptic coordinates. Named ranges are case-insensitive — `Revenue`, `revenue`, and `REVENUE` all resolve to the same range. They can use letters of any language, such as `Größe`.
 
-You can also manage them at runtime:
+A name can also stand for a value or a formula: `{ TaxRate: '0.21', Total: 'SUM(A:A)' }`.
+
+With an engine of your own you can also manage them at runtime:
 
 ```tsx
 engine.defineNamedRange('Profit', 'C1:C10');
@@ -232,13 +254,11 @@ Register your own functions and use them alongside built-ins:
   formulas
   formulaFunctions={{
     DOUBLE: {
-      name: 'DOUBLE',
       minArgs: 1,
       maxArgs: 1,
       evaluate: (args, context, evaluator) => Number(evaluator.evaluate(args[0], context)) * 2,
     },
     COMMISSION: {
-      name: 'COMMISSION',
       minArgs: 1,
       maxArgs: 2,
       // Optional: shown by formula autocomplete and argument hints.
@@ -255,6 +275,21 @@ Register your own functions and use them alongside built-ins:
 ```
 
 Then use `=DOUBLE(A1)` or `=COMMISSION(B2, 0.15)` in any cell. Arguments arrive unevaluated, as in `IF`, so a function only computes the ones it needs: get each value with `evaluator.evaluate(args[i], context)`.
+
+Set `oneValue` when an argument is a single value: `true` for all, or the positions, counted from zero. A range or array given there then produces one result for each of its values, as in `=ABS(A1:A5)`. `category` groups the function in what `listFunctions` returns.
+
+### More Excel functions
+
+The [built-in functions](#built-in-functions) are the ones that most sheets use. 288 more, from `NORM.DIST` and `PRICE` to `HEX2DEC` and `REGEXEXTRACT`, are a separate import, so that you only load them when you want them. [The list](#in-the-separate-import) is at the end of this page.
+
+```tsx
+import { OGrid } from '@alaarab/ogrid-react-radix';
+import { excelFunctions } from '@alaarab/ogrid-core/formula/excel-functions';
+
+<OGrid columns={columns} data={data} getRowId={(row) => row.id} formulas formulaFunctions={excelFunctions} />
+```
+
+Add functions of your own with `{ ...excelFunctions, DOUBLE: … }`. The [spreadsheet grid](./xlsx-import) loads them by itself when a formula needs one.
 
 ## Cross-sheet references
 
@@ -275,7 +310,50 @@ Then write:
 - `=SUM(Sheet2!A1:A10)` — range from Sheet2
 - `='Sales Data'!B5` — quoted name for sheets with spaces
 
-Referencing an unregistered sheet produces a `#REF!` error.
+Referencing an unregistered sheet produces a `#REF!` error. Case doesn't matter in sheet names: `=sheet2!a1` works too.
+
+### One engine for several sheets
+
+A `FormulaEngine` can hold the formulas of all sheets of a workbook. A change on one then updates the others:
+
+```ts
+import { FormulaEngine, type IGridDataAccessor } from '@alaarab/ogrid-core/formula';
+
+const accessorOf = (rows: unknown[][]): IGridDataAccessor => ({
+  getCellValue: (col, row) => rows[row]?.[col],
+  getRowCount: () => rows.length,
+  getColumnCount: () => rows[0]?.length ?? 0,
+});
+const orderRows = [['Region', 'Net'], ['North', 10], ['South', 20]];
+const orders = accessorOf(orderRows);
+const summary = accessorOf([[null, null]]);
+
+const engine = new FormulaEngine({
+  tables: [{ name: 'Sales', sheet: 'Orders', start: { col: 0, row: 0 }, end: { col: 1, row: 2 }, columns: ['Region', 'Net'] }],
+});
+engine.registerSheet('Orders', orders);
+engine.registerSheet('Summary', summary, { Rate: '0.21' }); // names of this sheet only, elsewhere Summary!Rate
+engine.setFormula(0, 0, '=SUM(Sales[Net])', summary, 'Summary');
+engine.getValue(0, 0, 'Summary'); // 30
+
+orderRows[1] = ['North', 100];
+engine.onCellChanged(1, 1, orders, 'Orders');
+engine.getValue(0, 0, 'Summary'); // 120
+```
+
+Columns and rows count from zero. For a workbook that is already calculated, `engine.take(formulas)` keeps the results you have instead of working them all out again, and `engine.update(cells)` applies many changes at once.
+
+| Engine option | What it does |
+|---|---|
+| `customFunctions`, `namedRanges`, `limits` | As `formulaFunctions`, `namedRanges` and `formulaLimits` of the grid |
+| `tables` | Tables that formulas can name, or a function that returns them |
+| `iterations` | Calculates circular formulas up to `count` times, or until nothing changes by more than `maxChange` |
+| `blankAsZero` | `=A1` of a blank cell is 0, as in Excel, instead of blank |
+| `date1904` | Day numbers count from 1904, as in the files of old Macs |
+
+An accessor can say more about its sheet: `isRowHidden` and `isRowFiltered` for `SUBTOTAL` (the grid passes what its own filters hide to `setRowFilter`), and `hasEmptyText` when empty text is text and not a blank cell.
+
+To show one of the sheets, give the grid your engine as `formulaEngine={{ engine, sheet, accessor, version }}`, with `onUndo`. The grid then only reads it: formulas that people type arrive in `onCellValueChanged` as text, and moved cells in `onCellsMoved`. Change `version` when results changed. This is how the [spreadsheet grid](./xlsx-import) works.
 
 ## Limits for large or untrusted data
 
@@ -312,14 +390,17 @@ Formula errors display in red (controlled by `--ogrid-formula-error-color`):
 
 | Error | What caused it |
 |-------|---------|
-| `#REF!` | Cell reference points outside the grid, or unregistered sheet |
+| `#REF!` | The cell or sheet that a reference names doesn't exist (any more) |
 | `#DIV/0!` | Division by zero |
 | `#VALUE!` | Wrong argument type — text where a number was expected |
-| `#NAME?` | Unknown function name — check spelling |
+| `#NAME?` | Unknown function or name — check spelling |
 | `#CIRC!` | Circular reference detected |
 | `#N/A` | No match found (VLOOKUP, MATCH, XLOOKUP) |
 | `#NUM!` | Invalid numeric argument — e.g., LARGE with k larger than the list |
-| `#ERROR!` | General parse or eval error |
+| `#SPILL!` | Something is in the way of an array |
+| `#CALC!` | An array without any values, such as `FILTER` with no matches |
+| `#NULL!` | Two ranges with a space between them that share no cells |
+| `#ERROR!` | The formula can't be read |
 
 :::tip Pro tip
 `#NAME?` is almost always a typo. Formula function names are case-insensitive — `sum`, `SUM`, and `Sum` all work — but `=SUMM(A1:A5)` gives `#NAME?`.
@@ -330,11 +411,11 @@ Formula errors display in red (controlled by `--ogrid-formula-error-color`):
 ### Math and trigonometry (53)
 `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `PRODUCT`, `SUMPRODUCT`, `SUMSQ`, `SUBTOTAL`, `MEDIAN`, `LARGE`, `SMALL`, `RANK`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `INT`, `TRUNC`, `MROUND`, `CEILING`, `CEILING.MATH`, `FLOOR`, `FLOOR.MATH`, `EVEN`, `ODD`, `ABS`, `MOD`, `POWER`, `SQRT`, `SIGN`, `QUOTIENT`, `LOG`, `LOG10`, `LN`, `EXP`, `PI`, `RAND`, `RANDBETWEEN`, `COMBIN`, `PERMUT`, `FACT`, `GCD`, `LCM`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN`, `ATAN2`, `RADIANS`, `DEGREES`
 
-### Logical (11)
-`IF`, `AND`, `OR`, `NOT`, `XOR`, `IFERROR`, `IFNA`, `IFS`, `SWITCH`, `CHOOSE`, `LET`
+### Logical (13)
+`IF`, `AND`, `OR`, `NOT`, `XOR`, `IFERROR`, `IFNA`, `IFS`, `SWITCH`, `CHOOSE`, `LET`, `TRUE`, `FALSE`
 
-### Text (32)
-`CONCATENATE`, `CONCAT`, `UPPER`, `LOWER`, `TRIM`, `LEFT`, `RIGHT`, `MID`, `LEN`, `REPT`, `EXACT`, `PROPER`, `CLEAN`, `SUBSTITUTE`, `FIND`, `SEARCH`, `REPLACE`, `CHAR`, `CODE`, `TEXT`, `VALUE`, `NUMBERVALUE`, `TEXTJOIN`, `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, `DOLLAR`, `FIXED`, `T`, `N`, `FORMULATEXT`, `PHONETIC`
+### Text (34)
+`CONCATENATE`, `CONCAT`, `UPPER`, `LOWER`, `TRIM`, `LEFT`, `RIGHT`, `MID`, `LEN`, `REPT`, `EXACT`, `PROPER`, `CLEAN`, `SUBSTITUTE`, `FIND`, `SEARCH`, `REPLACE`, `CHAR`, `CODE`, `UNICHAR`, `UNICODE`, `TEXT`, `VALUE`, `NUMBERVALUE`, `TEXTJOIN`, `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, `DOLLAR`, `FIXED`, `T`, `N`, `FORMULATEXT`, `PHONETIC`
 
 ### Lookup and reference (24)
 `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `LOOKUP`, `INDEX`, `MATCH`, `XMATCH`, `INDIRECT`, `OFFSET`, `ADDRESS`, `ROW`, `COLUMN`, `ROWS`, `COLUMNS`, `UNIQUE`, `FILTER`, `SORT`, `SORTBY`, `SEQUENCE`, `RANDARRAY`, `TRANSPOSE`, `MMULT`, `MDETERM`, `MINVERSE`
@@ -345,23 +426,48 @@ Formula errors display in red (controlled by `--ogrid-formula-error-color`):
 ### Conditional aggregation (8)
 `SUMIF`, `SUMIFS`, `COUNTIF`, `COUNTIFS`, `AVERAGEIF`, `AVERAGEIFS`, `MAXIFS`, `MINIFS`
 
-Criteria use Excel syntax in all of these: `">5"`, `"<>done"`, `"=apple"`, and the wildcards `*`, `?` and `~`.
+Criteria use Excel syntax in all of these: `">5"`, `"<>done"`, `"=apple"`, and the wildcards `*`, `?` and `~`. A list of criteria gives a result for each: `=SUM(COUNTIF(A:A,{"North","South"}))`.
 
 ### Statistics (17)
 `STDEV`, `STDEV.S`, `STDEVP`, `STDEV.P`, `VAR`, `VAR.S`, `VARP`, `VAR.P`, `CORREL`, `PERCENTILE`, `PERCENTILE.INC`, `QUARTILE`, `QUARTILE.INC`, `MODE`, `MODE.SNGL`, `GEOMEAN`, `HARMEAN`
 
-### Information (14)
-`ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISNONTEXT`, `ISLOGICAL`, `ISERROR`, `ISERR`, `ISNA`, `ISODD`, `ISEVEN`, `ISREF`, `ISFORMULA`, `COUNTBLANK`, `TYPE`
+### Information (15)
+`ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISNONTEXT`, `ISLOGICAL`, `ISERROR`, `ISERR`, `ISNA`, `ISODD`, `ISEVEN`, `ISREF`, `ISFORMULA`, `COUNTBLANK`, `TYPE`, `NA`
 
 ### Financial (8)
 `PMT`, `FV`, `PV`, `NPER`, `RATE`, `NPV`, `IRR`, `SLN`
 
-### Where OGrid differs from Excel
+### In the separate import
 
-- **No array constants.** Literal arrays such as `{1,2,3}` are not supported. Ranges and array-returning functions can be used instead. Optional arguments can be skipped, for example `TEXTSPLIT(A1,,";")`.
-- **`SUBTOTAL` 101-111 skip hidden rows** (rows in [`hiddenRowIds`](./hiding#hidden-rows)), and 1-11 count them, as in Excel. Rows removed by a filter are still counted by both. Like Excel, `SUBTOTAL` skips cells that contain their own `SUBTOTAL`, so nested subtotals aren't counted twice.
-- **`XMATCH` binary search.** Search modes `2` and `-2` are accepted but run as a normal first-to-last search, which returns the same position on sorted data.
+These come with [`excelFunctions`](#more-excel-functions). Without it they are `#NAME?`.
+
+**Math (32):** `ACOSH`, `ACOT`, `ACOTH`, `AGGREGATE`, `ARABIC`, `ASINH`, `ATANH`, `BASE`, `CEILING.PRECISE`, `COMBINA`, `COSH`, `COT`, `COTH`, `CSC`, `CSCH`, `DECIMAL`, `FACTDOUBLE`, `FLOOR.PRECISE`, `ISO.CEILING`, `MULTINOMIAL`, `MUNIT`, `PERCENTOF`, `ROMAN`, `SEC`, `SECH`, `SERIESSUM`, `SINH`, `SQRTPI`, `SUMX2MY2`, `SUMX2PY2`, `SUMXMY2`, `TANH`
+
+**Statistical (111):** `AVEDEV`, `AVERAGEA`, `BETA.DIST`, `BETA.INV`, `BETADIST`, `BETAINV`, `BINOM.DIST`, `BINOM.DIST.RANGE`, `BINOM.INV`, `BINOMDIST`, `CHIDIST`, `CHIINV`, `CHISQ.DIST`, `CHISQ.DIST.RT`, `CHISQ.INV`, `CHISQ.INV.RT`, `CHISQ.TEST`, `CHITEST`, `CONFIDENCE`, `CONFIDENCE.NORM`, `CONFIDENCE.T`, `COVAR`, `COVARIANCE.P`, `COVARIANCE.S`, `CRITBINOM`, `DEVSQ`, `EXPON.DIST`, `EXPONDIST`, `F.DIST`, `F.DIST.RT`, `F.INV`, `F.INV.RT`, `F.TEST`, `FDIST`, `FINV`, `FISHER`, `FISHERINV`, `FORECAST`, `FORECAST.LINEAR`, `FREQUENCY`, `FTEST`, `GAMMA`, `GAMMA.DIST`, `GAMMA.INV`, `GAMMADIST`, `GAMMAINV`, `GAMMALN`, `GAMMALN.PRECISE`, `GAUSS`, `GROWTH`, `HYPGEOM.DIST`, `HYPGEOMDIST`, `INTERCEPT`, `KURT`, `LINEST`, `LOGEST`, `LOGINV`, `LOGNORM.DIST`, `LOGNORM.INV`, `LOGNORMDIST`, `MAXA`, `MINA`, `MODE.MULT`, `NEGBINOM.DIST`, `NEGBINOMDIST`, `NORM.DIST`, `NORM.INV`, `NORM.S.DIST`, `NORM.S.INV`, `NORMDIST`, `NORMINV`, `NORMSDIST`, `NORMSINV`, `PEARSON`, `PERCENTILE.EXC`, `PERCENTRANK`, `PERCENTRANK.EXC`, `PERCENTRANK.INC`, `PERMUTATIONA`, `PHI`, `POISSON`, `POISSON.DIST`, `PROB`, `QUARTILE.EXC`, `RANK.AVG`, `RANK.EQ`, `RSQ`, `SKEW`, `SKEW.P`, `SLOPE`, `STANDARDIZE`, `STDEVA`, `STDEVPA`, `STEYX`, `T.DIST`, `T.DIST.2T`, `T.DIST.RT`, `T.INV`, `T.INV.2T`, `T.TEST`, `TDIST`, `TINV`, `TREND`, `TRIMMEAN`, `TTEST`, `VARA`, `VARPA`, `WEIBULL`, `WEIBULL.DIST`, `Z.TEST`, `ZTEST`
+
+**Financial (47):** `ACCRINT`, `ACCRINTM`, `AMORDEGRC`, `AMORLINC`, `COUPDAYBS`, `COUPDAYS`, `COUPDAYSNC`, `COUPNCD`, `COUPNUM`, `COUPPCD`, `CUMIPMT`, `CUMPRINC`, `DB`, `DDB`, `DISC`, `DOLLARDE`, `DOLLARFR`, `DURATION`, `EFFECT`, `FVSCHEDULE`, `INTRATE`, `IPMT`, `ISPMT`, `MDURATION`, `MIRR`, `NOMINAL`, `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, `ODDLYIELD`, `PDURATION`, `PPMT`, `PRICE`, `PRICEDISC`, `PRICEMAT`, `RECEIVED`, `RRI`, `SYD`, `TBILLEQ`, `TBILLPRICE`, `TBILLYIELD`, `VDB`, `XIRR`, `XNPV`, `YIELD`, `YIELDDISC`, `YIELDMAT`
+
+**Engineering (54):** `BESSELI`, `BESSELJ`, `BESSELK`, `BESSELY`, `BIN2DEC`, `BIN2HEX`, `BIN2OCT`, `BITAND`, `BITLSHIFT`, `BITOR`, `BITRSHIFT`, `BITXOR`, `COMPLEX`, `CONVERT`, `DEC2BIN`, `DEC2HEX`, `DEC2OCT`, `DELTA`, `ERF`, `ERF.PRECISE`, `ERFC`, `ERFC.PRECISE`, `GESTEP`, `HEX2BIN`, `HEX2DEC`, `HEX2OCT`, `IMABS`, `IMAGINARY`, `IMARGUMENT`, `IMCONJUGATE`, `IMCOS`, `IMCOSH`, `IMCOT`, `IMCSC`, `IMCSCH`, `IMDIV`, `IMEXP`, `IMLN`, `IMLOG10`, `IMLOG2`, `IMPOWER`, `IMPRODUCT`, `IMREAL`, `IMSEC`, `IMSECH`, `IMSIN`, `IMSINH`, `IMSQRT`, `IMSUB`, `IMSUM`, `IMTAN`, `OCT2BIN`, `OCT2DEC`, `OCT2HEX`
+
+**Database (12):** `DAVERAGE`, `DCOUNT`, `DCOUNTA`, `DGET`, `DMAX`, `DMIN`, `DPRODUCT`, `DSTDEV`, `DSTDEVP`, `DSUM`, `DVAR`, `DVARP`
+
+**Lookup (14):** `AREAS`, `CHOOSECOLS`, `CHOOSEROWS`, `DROP`, `EXPAND`, `HSTACK`, `HYPERLINK`, `TAKE`, `TOCOL`, `TOROW`, `TRIMRANGE`, `VSTACK`, `WRAPCOLS`, `WRAPROWS`
+
+**Text (17):** `ARRAYTOTEXT`, `ASC`, `BAHTTEXT`, `DBCS`, `ENCODEURL`, `FINDB`, `JIS`, `LEFTB`, `LENB`, `MIDB`, `REGEXEXTRACT`, `REGEXREPLACE`, `REGEXTEST`, `REPLACEB`, `RIGHTB`, `SEARCHB`, `VALUETOTEXT`
+
+**Information (1):** `ERROR.TYPE`
+
+
+### Good to know
+
+- **`SUBTOTAL` 101-111 skip hidden rows** (rows in [`hiddenRowIds`](./hiding#hidden-rows)), and 1-11 count them, as in Excel. Rows that a filter hides are skipped by both: those of the grid's column filters and quick filter, and those of a filter in an Excel file. `SUBTOTAL` skips cells that contain their own `SUBTOTAL`, so nested subtotals aren't counted twice.
 - **`LET`** binds names to values for the rest of the call: `=LET(rate, B1, qty, C1, rate * qty)`. A name bound to a range stays a range, so `=LET(r, A1:A10, SUM(r) / COUNT(r))` works. A `LET` name takes priority over a named range with the same name, and it can't look like a cell reference (`x1` is cell X1).
+- **Binary search.** With search mode `2` or `-2`, `XMATCH` and `XLOOKUP` expect sorted values, as `MATCH` and `VLOOKUP` do for an approximate match. In an unsorted list they can miss a value, as in Excel.
+- **`TEXT`** knows all of Excel's number formats, such as `=TEXT(A1,"#,##0.00")`, `"0.0,,\M"` for millions, `"[h]:mm"` and `"# ?/?"`.
+- **`INDIRECT` and `ADDRESS`** also take the `R1C1` style, for example `=INDIRECT("R1C1",FALSE)`.
+- **`MMULT`, `MDETERM` and `MINVERSE`** need a number in every cell. Text or a blank gives `#VALUE!`.
+- Optional arguments can be skipped, for example `TEXTSPLIT(A1,,";")`.
+- **Not supported:** `LAMBDA` and the functions that take one (`MAP`, `REDUCE`, `BYROW`, …), `CELL`, `INFO`, and functions that load data, such as `WEBSERVICE`. In Excel files such cells keep showing the saved result.
 
 ## Props reference
 
@@ -371,9 +477,12 @@ Criteria use Excel syntax in all of these: `">5"`, `"<>done"`, `"=apple"`, and t
 | `initialFormulas` | `Array<{ col, row, formula }>` | — | Pre-load formulas on mount (0-based col/row indices). |
 | `onFormulaRecalc` | `(result: IRecalcResult) => void` | — | Called after each recalculation with the updated cell list. |
 | `formulaFunctions` | `Record<string, IFormulaFunction>` | — | Custom functions to register alongside built-ins. |
-| `namedRanges` | `Record<string, string>` | — | Named ranges: name → cell or range reference string. |
+| `namedRanges` | `Record<string, string>` | — | Named ranges: name → cell, range, value or formula. |
 | `formulaLimits` | `IFormulaLimits` | `{ maxRangeCells: 5_000_000, maxWork: 20_000_000 }` | Per-formula limits. Lower them for untrusted workbooks. See [Limits](#limits-for-large-or-untrusted-data). |
 | `sheets` | `Record<string, IGridDataAccessor>` | — | Sheet accessors for cross-sheet references. |
+| `sheetName` | `string` | active sheet's name | What formulas call the sheet that the grid shows. |
+| `firstRowNumber` | `number` | `1` | Row number of the first row of `data`. Pass `2` when row 1 of the sheet holds the column names; `=A1` then reads the name of the first column. |
+| `formulaEngine` | `IHostFormulaEngine` | — | An [engine that you run yourself](#one-engine-for-several-sheets). |
 
 ## Next steps
 

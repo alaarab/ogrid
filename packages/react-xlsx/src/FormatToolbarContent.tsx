@@ -6,15 +6,14 @@
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { colorToCss, cssToArgb, styleHas, NUMBER_FORMAT_PRESETS, themePaletteOf, COMMON_FONTS, type BorderLineStyle, type BorderOptions, type BorderScope, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { FORMAT_TOOLBAR_CSS } from './formatToolbarStyles';
-import type { XlsxSelection } from './gridAdapter';
-import { cellKey } from './sheetMapper';
+import type { SelectionStore } from './gridAdapter';
 import type { XlsxWorkbookDocument } from './xlsxDocument';
 
 export interface FormatToolbarProps {
   document: XlsxWorkbookDocument;
   sheetName: string;
-  /** Reads the grid's current selection. */
-  getSelection: () => XlsxSelection | null;
+  /** The grid's selected cells: pass its `set` to the grid as `onCellSelectionChange`. */
+  selection: SelectionStore;
   /** Shows an Export button that downloads the workbook under this name. */
   exportFileName?: string;
 }
@@ -26,16 +25,10 @@ const GROUP_ORDER: Group[] = ['history', 'fonts', 'emphasis', 'colors', 'alignme
 
 type Menu = 'fill' | 'fontColor' | 'numFmt' | 'fontFamily' | 'fontSize' | 'borders';
 
-export function FormatToolbar({ document: doc, sheetName, getSelection, exportFileName }: FormatToolbarProps) {
+export function FormatToolbar({ document: doc, sheetName, selection, exportFileName }: FormatToolbarProps) {
   useSyncExternalStore(doc.subscribe, doc.getVersion, doc.getVersion);
   const rootRef = useRef<HTMLDivElement>(null);
-  // The selection is captured whenever it changes and when the pointer or
-  // focus enters the toolbar, so a menu that takes focus from the grid still
-  // knows what to format.
-  // A lazy toolbar can mount after the grid already has a selection. Seed
-  // its first paint from that selection, then follow subsequent changes.
-  const [live, setLive] = useState<XlsxSelection | null>(getSelection);
-  const captured = useRef<XlsxSelection | null>(live);
+  const current = useSyncExternalStore(selection.subscribe, selection.get, selection.get);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [overflowCount, setOverflowCount] = useState(0);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -100,36 +93,9 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
     (items.find(item => item.getAttribute('aria-label') === label) ?? items.find(item => item.getAttribute('aria-label') === 'More') ?? items[0])?.focus();
   });
 
-  const capture = () => {
-    const sel = getSelection();
-    if (sel) captured.current = sel;
-    setLive((prev) => (sameSelection(prev, sel) ? prev : sel));
-  };
-  const captureRef = useRef(capture);
-  captureRef.current = capture;
-
-  // Follow the grid's selection: it lives in the DOM (data-active-cell /
-  // data-in-range), so watch those attributes next to the toolbar.
-  useEffect(() => {
-    const root = rootRef.current?.parentElement;
-    const refresh = () => captureRef.current();
-    refresh();
-    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(refresh);
-    if (root) observer?.observe(root, { subtree: true, attributes: true, attributeFilter: ['data-active-cell', 'data-in-range'] });
-    globalThis.document?.addEventListener('pointerup', refresh);
-    globalThis.document?.addEventListener('keyup', refresh);
-    return () => {
-      observer?.disconnect();
-      globalThis.document?.removeEventListener('pointerup', refresh);
-      globalThis.document?.removeEventListener('keyup', refresh);
-    };
-  }, []);
-
-  const current = live ?? captured.current;
-  const selection = () => getSelection() ?? captured.current;
   const noSelection = !current;
   const activeStyle: XlsxCellStyle | undefined = current
-    ? doc.sheet(sheetName)?.styles.get(cellKey(current.rowIds[0] as string | number, current.columnIds[0] as string))
+    ? doc.sheet(sheetName)?.styleAt(current.activeCell?.rowId ?? current.rowIds[0] as string | number, current.activeCell?.columnId ?? current.columnIds[0] as string)
     : undefined;
   const { name: fontName, size: fontSize } = activeStyle?.font ?? {};
   const fontChoices = useMemo(() => [...new Set([...COMMON_FONTS, ...doc.workbook.styles.fontNames])], [doc]);
@@ -141,12 +107,10 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
   const formatLabel = preset?.label ?? (numFmt ? 'Custom' : 'General');
 
   const style = (edit: StyleEdit | { kind: Toggle }) => {
-    const sel = selection();
-    if (sel) doc.applyStyle(sheetName, sel, edit);
+    if (current) doc.applyStyle(sheetName, current, edit);
   };
   const applyBorder = (opts: BorderOptions) => {
-    const sel = selection();
-    if (sel) doc.applyBorders(sheetName, sel, opts);
+    if (current) doc.applyBorders(sheetName, current, opts);
   };
 
   const iconButton = (label: string, icon: React.ReactNode, onClick: () => void, opts: { pressed?: boolean; disabled?: boolean } = {}) => (
@@ -205,8 +169,8 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
       case 'borders': return <BorderMenu {...menuProps('borders')} onPick={applyBorder} />;
       case 'numFmt': return <NumberFormatMenu {...menuProps('numFmt')} current={preset?.id} currentLabel={formatLabel} onPick={(value) => style({ kind: 'numFmt', value })} />;
       case 'merge': return <>
-        {iconButton('Merge cells', <MergeIcon />, () => { const sel = selection(); if (sel) doc.mergeCells(sheetName, sel); }, { disabled: noSelection })}
-        {iconButton('Unmerge cells', <UnmergeIcon />, () => { const sel = selection(); if (sel) doc.unmergeCells(sheetName, sel); }, { disabled: noSelection })}
+        {iconButton('Merge cells', <MergeIcon />, () => { if (current) doc.mergeCells(sheetName, current); }, { disabled: !current || !doc.canMerge(sheetName, current) })}
+        {iconButton('Unmerge cells', <UnmergeIcon />, () => { if (current) doc.unmergeCells(sheetName, current); }, { disabled: noSelection })}
       </>;
       case 'export': return <button
         type="button"
@@ -239,8 +203,6 @@ export function FormatToolbar({ document: doc, sheetName, getSelection, exportFi
       role="toolbar"
       aria-label="Cell formatting"
       className="ogrid-xtb"
-      onMouseDownCapture={capture}
-      onFocusCapture={capture}
       onKeyDown={onToolbarKeyDown}
     >
       <style>{FORMAT_TOOLBAR_CSS}</style>
@@ -733,12 +695,6 @@ function BorderMenu(props: BorderMenuProps) {
 function keepFocus(e: React.MouseEvent) {
   if (e.target instanceof Element && e.target.closest('input, select')) return;
   e.preventDefault();
-}
-
-function sameSelection(a: XlsxSelection | null, b: XlsxSelection | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.rowIds.join('\u0000') === b.rowIds.join('\u0000') && a.columnIds.join('\u0000') === b.columnIds.join('\u0000');
 }
 
 function fillCss(style: XlsxCellStyle | undefined, palette: string[]): string | undefined {

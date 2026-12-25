@@ -11,6 +11,7 @@ export function InlineCellEditor<T>(props: InlineCellEditorProps<T>): React.Reac
       {...props}
       renderCheckbox={(checked, onCommit, onCancel) => (
         <Checkbox
+          aria-label={props.column.name}
           checked={checked}
           onChange={(_, data) => onCommit(!!data.checked)}
           onKeyDown={(e: React.KeyboardEvent) => {

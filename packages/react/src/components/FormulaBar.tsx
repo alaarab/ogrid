@@ -114,6 +114,12 @@ export function FormulaBar({
             onInputChange(formulaText + e.key);
           }
         }}
+        onBlur={(e) => {
+          // Leaving the bar enters what was typed, like leaving an editor in a cell.
+          // A click on a cell adds its reference to a formula instead.
+          const isPickingCell = formulaText.startsWith('=') && !!(e.relatedTarget as Element | null)?.closest?.('[data-ogrid-scroll-container]');
+          if (isEditing && !isPickingCell && e.currentTarget.ownerDocument.hasFocus()) onCommit();
+        }}
         onClick={() => { if (!isEditing) startEditing(); }}
         onDoubleClick={() => { if (!isEditing) startEditing(); }}
         aria-label="Formula input"

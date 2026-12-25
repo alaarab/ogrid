@@ -1,4 +1,5 @@
 import type { IDataValidationRule, IDataValidationContext, OnValidationFail } from '@alaarab/ogrid-core';
+import type { FormulaEngine } from '@alaarab/ogrid-core/formula';
 import type { FilterOption, ICellConditionalFormat, IConditionalFormatRule } from '@alaarab/ogrid-core';
 import type { ReactNode } from 'react';
 import type { IColumnDef, IColumnGroupDef, ICellValueChangedEvent } from './columnTypes';
@@ -38,6 +39,8 @@ export type {
   ISheetDef,
   IVirtualScrollConfig,
   IColumnReorderConfig,
+  ICellSelection,
+  IGridView,
   IOGridApi,
   IRowsChangeEvent,
   IRowOrderChange,
@@ -63,6 +66,9 @@ import type {
   ICellNote,
   IRowsChangeEvent,
   IColumnVisibilityState,
+  ICellSelection,
+  IGridView,
+  IOGridApi,
 } from '@alaarab/ogrid-core';
 
 // --- Structure edits ---
@@ -160,6 +166,32 @@ export interface IGridFreezeActions {
   setFreeze: (rows: number, columns: number) => void;
 }
 
+/** A formula engine that the host runs, see `formulaEngine`. */
+export interface IHostFormulaEngine {
+  engine: FormulaEngine;
+  /** The sheet that the grid shows, in an engine that holds the formulas of several. */
+  sheet?: string;
+  /** The data of the sheet, for conditional formats and validation with formulas. */
+  accessor: IGridDataAccessor;
+  /** Change it when results changed, so that the grid shows them. */
+  version: number;
+}
+
+/** Cells that got another place, by column in `columns` and row in `data`. */
+export interface ICellsMovedEvent {
+  cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
+}
+
+/** How much is missing for cells that are being pasted past the end of the grid. */
+export interface IPasteOverflowEvent { rows: number; columns: number }
+
+/** Cells that got what others have, by column in `columns` and row in `data`. */
+export interface ICellsCopiedEvent {
+  cells: Array<{ from: { col: number; row: number }; to: { col: number; row: number } }>;
+  /** The sheet they were copied from, when that isn't the one they are on. */
+  sheet?: string;
+}
+
 /** @internal The grid's edit path and undo history, handed to OGrid's imperative API. */
 export interface IGridEditBridge<T> {
   /**
@@ -202,8 +234,6 @@ export interface IDataValidationProps<T> {
   onValidationFail?: OnValidationFail<T>;
   /** Optional external source resolver, primarily for workbook integration. */
   validationSourceResolver?: IDataValidationContext<T>['resolveSource'];
-  /** Workbook coordinates for references qualified with the current sheet name. */
-  validationSheet?: { name: string; rowOffset: number };
 }
 
 interface IOGridBaseProps<T> extends IDataValidationProps<T> {
@@ -242,6 +272,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   editable?: boolean;
   /** Enable spreadsheet-like cell selection (active cell, range, fill handle, clipboard, context menu). Default: true. */
   cellSelection?: boolean;
+  /** Called when other cells are selected, also when sorting puts other rows in their place. */
+  onCellSelectionChange?: (selection: ICellSelection | null) => void;
   onCellValueChanged?: (event: ICellValueChangedEvent<T>) => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -257,6 +289,14 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
 
   /** Enable Excel-style cell references: column letter headers (A, B, C...), row number gutter, and a name box showing the active cell (e.g. "A1"). Implies showRowNumbers. */
   cellReferences?: boolean;
+  /**
+   * Number of the first row of `data`, in row numbers, references and formulas.
+   * Pass 2 when row 1 of the sheet holds the column names: formulas then find
+   * the names there, or what `formulaDataAccessor` has. Coordinates of cells and
+   * ranges (`initialFormulas`, conditional formats, validation rules) count from
+   * the first row of the sheet as well. Default: 1.
+   */
+  firstRowNumber?: number;
 
   statusBar?: boolean | IStatusBarProps;
 
@@ -516,6 +556,34 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   sheets?: Record<string, IGridDataAccessor>;
   /** Full local worksheet access in formula coordinates, including cells outside the loaded grid. */
   formulaDataAccessor?: IGridDataAccessor;
+  /**
+   * A formula engine that you run yourself, for example one that calculates a
+   * whole workbook. The grid only reads it. Needs `formulas` and `onUndo`:
+   * formulas arrive in `onCellValueChanged` as text. `namedRanges` is still
+   * used, for editing; the other formula props are not.
+   */
+  formulaEngine?: IHostFormulaEngine;
+  /**
+   * Called when cells were cut and pasted, or dragged elsewhere, after their
+   * values were reported. Update the references to them in your formulas; the
+   * grid does so by itself without this handler.
+   */
+  onCellsMoved?: (event: ICellsMovedEvent) => void;
+  /**
+   * Called when cells were copied and pasted, filled, or dragged with Ctrl,
+   * after their values were reported. Copy along what else your cells have,
+   * such as formatting. Not called for "paste values only", or for what comes
+   * from elsewhere than this grid. With a `formulaEngine`, all grids that use
+   * it count as one.
+   */
+  onCellsCopied?: (event: ICellsCopiedEvent) => void;
+  /**
+   * Called before cells are pasted that don't fit below or right of where they
+   * go. Add rows or columns at the end, and return a promise if that takes
+   * time: the paste goes on afterwards. Without this handler, and for what
+   * still doesn't fit, the cells past the end are left out.
+   */
+  onPasteOverflow?: (event: IPasteOverflowEvent) => void | Promise<void>;
 
   /**
    * Spreadsheet-style structure editing from the UI: the cell context menu gets
@@ -582,6 +650,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   sheetDefs?: ISheetDef[];
   /** Currently active sheet id. */
   activeSheet?: string;
+  /** What formulas call the sheet that the grid shows. Default: the name of the active sheet in `sheetDefs`. */
+  sheetName?: string;
   /** Called when the user switches sheets. */
   onSheetChange?: (sheetId: string) => void;
   /** Called when the user clicks the add-sheet button. */
@@ -597,6 +667,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
 
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** ID of an element that describes the grid. */
+  'aria-describedby'?: string;
   /**
    * Texts read out by screen readers after sorting, editing, paging and
    * selecting rows, for example to translate them. Any left out keep their
@@ -619,11 +691,13 @@ export interface IGridAnnouncements {
   pageChanged?: (rows: { from: number; to: number; total: number; page: number; pageCount: number }) => string;
   /** The selected rows changed. */
   rowsSelected?: (count: number) => string;
+  /** The filters or the quick filter changed, and `count` rows are left. `isFiltered` is false once there are none anymore. */
+  filtered?: (result: { count: number; isFiltered: boolean }) => string;
 }
 
-/** Client-side mode: pass a data array. */
+/** Client-side mode: pass a data array, or leave it out and fill the grid with `setRowData` of its API. */
 export interface IOGridClientProps<T> extends IOGridBaseProps<T> {
-  data: T[];
+  data?: T[];
   dataSource?: never;
   dataSourceKey?: never;
 }
@@ -680,6 +754,9 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   validationContext?: IDataValidationContext<T>;
   /** @internal Connects the table's scroll implementation to the grid API. */
   scrollToRowRef?: React.RefObject<((index: number, options?: { align?: 'start' | 'center' | 'end' }) => void) | null>;
+  /** @internal Filled by the table with the selection and scroll part of the grid API. */
+  viewSlot?: IGridViewSlot;
+  onCellSelectionChange?: (selection: ICellSelection | null) => void;
   items: T[];
   /** @internal Full client dataset for managed row reorder callbacks across pages/filters. */
   rowOrderRows?: T[];
@@ -794,6 +871,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   filters: IFilters;
   /** Single callback for all filter changes. Pass undefined to clear. */
   onFilterChange: (key: string, value: FilterValue | undefined) => void;
+  /** @internal Text of the quick filter, which OGrid applies. */
+  quickFilterText?: string;
   filterOptions: Record<string, FilterOption[]>;
   loadingFilterOptions: Record<string, boolean>;
   peopleSearch?: (query: string) => Promise<UserLike[]>;
@@ -837,6 +916,12 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   freezeActions?: IGridFreezeActions;
   /** Header corner menu, extra column menu items and the fullscreen shortcut (from OGrid). */
   gridMenus?: IGridMenusConfig;
+  /** Which sheet the rows are of. Undo history, a pending cut and a dropped row order are kept per sheet. */
+  sheetKey?: string;
+  /** The name by which formulas refer to the sheet that the rows are of. */
+  sheetName?: string;
+  /** @internal Changes when rows were added, removed or moved from outside, for the selection to stay on its records. */
+  rowsVersion?: unknown;
   /** @internal Filled by the grid with its edit path and undo history (OGrid's cell API uses it). */
   gridEditBridgeRef?: React.MutableRefObject<IGridEditBridge<T> | null>;
   /** Cell spacing/density preset. Controls cell padding throughout the grid. Default: 'normal'. */
@@ -847,6 +932,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   onClipboardError?: (error: unknown) => void;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** ID of an element that describes the grid. */
+  'aria-describedby'?: string;
   /**
    * Texts read out by screen readers after sorting, editing, paging and
    * selecting rows, for example to translate them. Any left out keep their
@@ -870,6 +957,18 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   setFormula?: (col: number, row: number, formula: string | null) => void;
   /** Notify the formula engine that a non-formula cell changed. */
   onFormulaCellChanged?: (col: number, row: number) => void;
+  /** Every formula, for references to follow the cells that move. */
+  getAllFormulas?: () => Array<{ col: number; row: number; formula: string }>;
+  /** The records of all sheet rows, also those that are not displayed. */
+  getSheetItems?: () => readonly (T | undefined)[];
+  /** Names of ranges, in capitals: `Q1` is not a cell when it is a name. */
+  formulaNames?: ReadonlySet<string>;
+  /** Called when cells were cut and pasted, or dragged elsewhere. Without it the grid updates its formulas. */
+  onCellsMoved?: (event: ICellsMovedEvent) => void;
+  onCellsCopied?: (event: ICellsCopiedEvent) => void;
+  onPasteOverflow?: IOGridProps<T>['onPasteOverflow'];
+  /** What copies come from: grids with the same one share what cells have besides values. */
+  copyOwner?: object;
   /** Get all cells that a cell depends on (deep, transitive). */
   getPrecedents?: (col: number, row: number) => IAuditEntry[];
   /** Get all cells that depend on a cell (deep, transitive). */
@@ -904,6 +1003,16 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
    * name box jumps through it.
    */
   cellNavigatorRef?: React.MutableRefObject<IGridCellNavigator | null>;
+}
+
+/** What the grid's API has of the table: the selected cells and the scroll position. */
+export type IGridViewHandle = Pick<IOGridApi<unknown>, 'getCellSelection' | 'setCellSelection' | 'getView' | 'setView'>;
+
+/** Connects the grid's API to the table that is shown now. */
+export interface IGridViewSlot {
+  handle: IGridViewHandle | null;
+  /** The view for the next table, when one takes the place of another (the drag code loads later). */
+  view: IGridView | null;
 }
 
 /** Selects a range given in sheet coordinates (the name box's jump). */

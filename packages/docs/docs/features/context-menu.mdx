@@ -14,15 +14,11 @@ Right-click any cell to open a context menu with clipboard operations, undo/redo
 
 <ContextMenuDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
 import { useCallback, useState } from 'react';
-import { OGrid, useUndoRedo, type ICellValueChangedEvent } from '@alaarab/ogrid-react-radix';
+import { OGrid, type ICellValueChangedEvent } from '@alaarab/ogrid-react-radix';
 
 function App() {
   const [data, setData] = useState<Row[]>(initialData);
@@ -30,8 +26,6 @@ function App() {
     setData((prev) => prev.map((row) => (row.id === e.item.id ? { ...row, [e.columnId]: e.newValue } : row)));
     // persist change...
   }, []);
-  // Wraps your writer: edits go through it, and so do undo and redo.
-  const undoRedo = useUndoRedo({ onCellValueChanged: applyEdit });
 
   return (
     <OGrid
@@ -39,11 +33,7 @@ function App() {
       data={data}
       getRowId={(r) => r.id}
       editable
-      onCellValueChanged={undoRedo.onCellValueChanged}
-      onUndo={undoRedo.undo}
-      onRedo={undoRedo.redo}
-      canUndo={undoRedo.canUndo}
-      canRedo={undoRedo.canRedo}
+      onCellValueChanged={applyEdit}
     />
   );
 }
@@ -82,7 +72,9 @@ The "Select all" menu item selects all **cells** for copy/paste/fill operations.
 
 ### Undo/Redo State
 
-The Undo and Redo items reflect their availability through the `canUndo` and `canRedo` props. When `canUndo` is `false`, the Undo item appears disabled (grayed out). Same for Redo.
+The Undo and Redo items use the grid's own history and are disabled (grayed out) while there is nothing to undo or redo.
+
+If you keep the history yourself, pass `onUndo` and `onRedo`, and say with `canUndo` and `canRedo` whether there is a step:
 
 ```tsx
 <OGrid
@@ -94,7 +86,7 @@ The Undo and Redo items reflect their availability through the `canUndo` and `ca
 />
 ```
 
-If `onUndo` and `onRedo` are not provided, the undo/redo items still appear but do nothing.
+See [Editing: undo / redo](./editing#undo--redo).
 
 ### Cell-Only Activation
 
@@ -112,8 +104,8 @@ The Copy and Cut items are disabled when no cells are selected. Once the user cl
 
 | Type | Field | Description |
 |---|---|---|
-| `IOGridProps<T>` | `onUndo` | Callback invoked when Undo is clicked |
-| `IOGridProps<T>` | `onRedo` | Callback invoked when Redo is clicked |
+| `IOGridProps<T>` | `onUndo` | Called when Undo is clicked, in place of the grid's own undo |
+| `IOGridProps<T>` | `onRedo` | Called when Redo is clicked, in place of the grid's own redo |
 | `IOGridProps<T>` | `canUndo` | `boolean` -- disables Undo item when `false` |
 | `IOGridProps<T>` | `canRedo` | `boolean` -- disables Redo item when `false` |
 | `IOGridProps<T>` | `cellSelection` | `boolean` -- context menu requires cell selection (default `true`) |

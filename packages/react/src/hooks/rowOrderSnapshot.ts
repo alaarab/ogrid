@@ -43,6 +43,12 @@ export type RowOrderSnapshot<T> = IndexSnapshot<T> | IdSnapshot<T>;
 /** Where `applySnapshot` puts rows. */
 export type SnapshotOrder = 'keep' | 'insert' | 'source';
 
+/** The row that rows were inserted next to, and the side they are on. */
+export interface InsertPlace {
+  rowId: unknown;
+  position: 'above' | 'below';
+}
+
 /**
  * True when `next` looks like `prev` after in-place cell edits (same rows at
  * the same positions) rather than a different dataset. Used for index
@@ -182,8 +188,8 @@ export function createSnapshot<T>(
  * `order` says where rows go:
  * - `keep`: the snapshot's order, new rows at the end.
  * - `insert` (rows inserted through the grid's structure edits): the snapshot's
- *   order, each new row right after the row that precedes it in `data`, so
- *   "Insert row above/below" shows the row there.
+ *   order, with the new rows at `place` ("Insert row above/below"), or each
+ *   right after the row that precedes it in `data`.
  * - `source` (no sort is active): the order of `data`, so a host that prepends,
  *   reverses or moves rows sees them where it put them.
  *
@@ -197,6 +203,7 @@ export function applySnapshot<T>(
   getRowId: ((row: T) => unknown) | undefined,
   filterRows: (rows: T[]) => T[],
   order: SnapshotOrder = 'keep',
+  place?: InsertPlace | null,
 ): { rows: T[]; snapshot: RowOrderSnapshot<T> } | null {
   if (snapshot.data === data) return { rows: snapshot.rows, snapshot };
 
@@ -240,7 +247,7 @@ export function applySnapshot<T>(
     return { rows: sourceRows, snapshot: { kind: 'ids', data, ids: inOrder.map(([id]) => id), knownIds: new Set(byId.keys()), rows: sourceRows } };
   }
   if (added.length > 0 && order === 'insert') {
-    return placeAdded(data, ids, rows, filterRows(added), getRowId, byId);
+    return placeAdded(data, ids, rows, filterRows(added), getRowId, byId, place);
   }
   if (added.length > 0) {
     for (const row of filterRows(added)) {
@@ -255,6 +262,7 @@ export function applySnapshot<T>(
 /**
  * Merges `added` rows into the kept order: each goes after the nearest row
  * before it in `data` that is shown (rows with none go first), in data order.
+ * With a `place` that is shown, all of them go there.
  */
 function placeAdded<T>(
   data: readonly T[],
@@ -263,7 +271,15 @@ function placeAdded<T>(
   added: T[],
   getRowId: (row: T) => unknown,
   byId: Map<unknown, T>,
+  place?: InsertPlace | null,
 ): { rows: T[]; snapshot: RowOrderSnapshot<T> } {
+  const at = place ? ids.indexOf(place.rowId) : -1;
+  if (at >= 0) {
+    const index = place?.position === 'below' ? at + 1 : at;
+    const placedRows = [...rows.slice(0, index), ...added, ...rows.slice(index)];
+    const placedIds = [...ids.slice(0, index), ...added.map(getRowId), ...ids.slice(index)];
+    return { rows: placedRows, snapshot: { kind: 'ids', data, ids: placedIds, knownIds: new Set(byId.keys()), rows: placedRows } };
+  }
   const shown = new Set(ids);
   const addedSet = new Set(added);
   // Added rows grouped by the shown row they follow (null: before every shown row).

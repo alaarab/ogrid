@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { renderHook, act } from '@testing-library/react';
-import type { IColumnDef } from '@alaarab/ogrid-core';
+import type { IColumnDef } from '../../types/columnTypes';
 import { useTableLayout } from '../useTableLayout';
 
 type Row = { id: string };

@@ -3,4 +3,4 @@ import styles from './DataGridTable.module.scss';
 
 export type StatusBarProps = StyledStatusBarProps;
 
-export const StatusBar = createStatusBar(styles);
+export const StatusBar = /* @__PURE__ */ createStatusBar(styles);

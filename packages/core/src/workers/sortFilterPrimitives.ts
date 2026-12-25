@@ -12,23 +12,33 @@
 
 /**
  * Timestamp for a date-column cell value (NaN when missing or invalid).
- * Bare `YYYY-MM-DD` strings are read as UTC midnight to match date display
- * and UTC filter bounds. Dates and numeric timestamps represent instants.
+ * Text without a time zone is read as UTC, the zone that dates are shown in:
+ * it has to be the same day wherever the browser is. Dates and numbers are instants.
  */
 export function toDateTimestamp(value: unknown): number {
   if (value == null) return NaN;
   if (value instanceof Date) return value.getTime();
   if (typeof value === 'number') return value;
-  return new Date(String(value)).getTime();
+  const text = String(value).trim();
+  if (/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(text)) return new Date(text + 'Z').getTime();
+  const date = new Date(text);
+  // ISO dates without a time are UTC already.
+  if (/^\d{4}(-\d\d){0,2}$|Z$|\b(GMT|UTC?|[ECMP][SD]T)\b|:\d\d.*[+-]\d\d:?\d\d$/i.test(text)) return date.getTime();
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds());
 }
 
 /**
  * Default (no custom `compare`, non-date) sort key: numbers as-is, everything
- * else lowercased text, null/undefined/NaN as `undefined`.
+ * else lowercased text, blanks (null, '', NaN) as `undefined`. In a numeric
+ * column text such as "12.50" is a number too.
  */
-export function toSortKey(value: unknown): string | number | undefined {
-  if (value == null) return undefined;
+export function toSortKey(value: unknown, isNumeric?: boolean): string | number | undefined {
+  if (value == null || value === '') return undefined;
   if (typeof value === 'number') return Number.isNaN(value) ? undefined : value;
+  if (isNumeric || typeof value === 'bigint') {
+    const n = toFilterNumber(value);
+    if (!Number.isNaN(n)) return n;
+  }
   return String(value).toLowerCase();
 }
 
@@ -82,12 +92,13 @@ export interface PreparedConditionFilter {
   conditions: PreparedCondition[];
 }
 
-/** Blank for condition filters: null/undefined, whitespace-only text, or NaN. */
+/** Blank for condition filters: null/undefined, whitespace-only text, NaN, an invalid Date or an empty array. */
 export function isBlankCellValue(value: unknown): boolean {
   if (value == null) return true;
   if (typeof value === 'string') return value.trim() === '';
   if (typeof value === 'number') return Number.isNaN(value);
-  return false;
+  if (value instanceof Date) return Number.isNaN(value.getTime());
+  return Array.isArray(value) && value.length === 0;
 }
 
 /**
@@ -96,6 +107,7 @@ export function isBlankCellValue(value: unknown): boolean {
  */
 export function toFilterNumber(value: unknown): number {
   if (typeof value === 'number') return value;
+  if (typeof value === 'bigint') return Number(value);
   if (typeof value !== 'string') return NaN;
   const text = value.trim().replace(/,/g, '');
   return text === '' ? NaN : Number(text);

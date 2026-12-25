@@ -1,6 +1,6 @@
 import type { FilterOption, MultiSelectFilterMode } from '@alaarab/ogrid-core';
 const POPOVER_FOCUSABLE =
-  'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"]):not([data-tabster-dummy])';
 
 /**
  * Headless column header filter state and handlers for Fluent, Material, and Radix.
@@ -27,6 +27,7 @@ import { useDateFilterState } from './useDateFilterState';
 import { useConditionFilterState } from './useConditionFilterState';
 import type { ConditionDraft } from './useConditionFilterState';
 import type { ConditionFilterKind, IConditionFilterValue } from '@alaarab/ogrid-core';
+import { activeElementOf, targetOf } from '../utils/domScope';
 
 /** Pointer travel (px) between press and click above which a header click is a drag, not a sort. */
 const SORT_CLICK_SLOP = 5;
@@ -204,16 +205,18 @@ export function useColumnHeaderFilterState(
       // After the popover mounts (and after the people filter's own focus).
       const id = window.setTimeout(() => {
         const pop = popoverRef.current;
-        if (!pop || pop.contains(document.activeElement)) return;
+        if (!pop || pop.contains(activeElementOf(pop))) return;
         pop.querySelector<HTMLElement>(POPOVER_FOCUSABLE)?.focus({ preventScroll: true });
       }, 60);
       return () => window.clearTimeout(id);
     }
     if (!wasOpenRef.current) return;
     wasOpenRef.current = false;
-    const active = document.activeElement;
-    if (!active || active === document.body || popoverRef.current?.contains(active)) {
-      headerRef.current
+    const header = headerRef.current;
+    const active = activeElementOf(header);
+    // Lost focus is on <body>, or on the grid when that has already taken it back.
+    if (!active || active.contains(header) || popoverRef.current?.contains(active)) {
+      header
         ?.querySelector<HTMLElement>('[data-ogrid-filter-trigger]')
         ?.focus({ preventScroll: true });
     }
@@ -223,7 +226,7 @@ export function useColumnHeaderFilterState(
   useEffect(() => {
     if (!isFilterOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
+      const target = targetOf(e);
       if (
         popoverRef.current &&
         !popoverRef.current.contains(target) &&
@@ -240,12 +243,13 @@ export function useColumnHeaderFilterState(
         setFilterOpen(false);
       }
     };
-    const timeoutId = setTimeout(() => document.addEventListener('mousedown', handleClickOutside), 0);
-    document.addEventListener('keydown', handleKeyDown, true);
+    const page = headerRef.current?.ownerDocument ?? document;
+    const timeoutId = setTimeout(() => page.addEventListener('mousedown', handleClickOutside), 0);
+    page.addEventListener('keydown', handleKeyDown, true);
     return () => {
       clearTimeout(timeoutId);
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown, true);
+      page.removeEventListener('mousedown', handleClickOutside);
+      page.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isFilterOpen]);
 

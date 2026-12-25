@@ -1,5 +1,4 @@
-import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTimePickerEditor } from '../DateTimePicker/DateTimePickerEditor';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
@@ -46,7 +45,7 @@ describe('DateTimePickerEditor', () => {
       const { props } = renderEditor({ value: 'not-a-date' });
 
       // No date is selected, so choosing a time must not emit today + that time.
-      await user.click(screen.getByRole('button', { name: '05' }));
+      await user.click(screen.getByRole('option', { name: '05' }));
 
       expect(props.onValueChange).not.toHaveBeenCalled();
     });
@@ -160,6 +159,53 @@ describe('DateTimePickerEditor', () => {
     it('keeps an epoch-millisecond cell a number', async () => {
       const epoch = new Date(2024, 0, 15, 10, 30).getTime();
       expect(await recommit(epoch)).toHaveBeenLastCalledWith(epoch);
+    });
+  });
+
+  describe('blank cells and emptied boxes', () => {
+    const pick = (list: string, option: string) => fireEvent.click(within(screen.getByRole('listbox', { name: list })).getByRole('option', { name: option }));
+
+    it('a time picked in a blank cell is for today, and Apply saves it', async () => {
+      const { props } = renderEditor({ value: null });
+      pick('Hour', '3');
+      pick('Minute', '05');
+      pick('AM or PM', 'PM');
+      const now = new Date();
+      const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+      expect(getInput().value).toBe(`${today} 3:05 PM`);
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Apply' }));
+      expect(props.onValueChange).toHaveBeenLastCalledWith(`${today} 3:05 PM`);
+      expect(props.onCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it('emptying the box clears the cell, with Enter or Apply', async () => {
+      const user = userEvent.setup();
+      const { props } = renderEditor({ value: '2024-01-15 2:30 PM' });
+      await user.clear(getInput());
+      expect(props.onValueChange).toHaveBeenLastCalledWith('');
+      await user.keyboard('{Enter}');
+      await user.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(props.onCommit).toHaveBeenCalledTimes(2);
+    });
+
+    it('half-typed text reports the stored value and Apply refuses it', async () => {
+      const { props } = renderEditor({ value: '2024-01-15 2:30 PM' });
+      fireEvent.change(getInput(), { target: { value: '2024-01-1' } });
+      expect(props.onValueChange).toHaveBeenLastCalledWith('2024-01-15 2:30 PM');
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Apply' }));
+      expect(props.onCommit).not.toHaveBeenCalled();
+    });
+
+    it('a Date cell gets its own value back when the first day is picked again', () => {
+      const original = new Date(2024, 0, 15, 10, 30, 12);
+      const props = createMockProps({ value: original });
+      const { rerender } = render(<DateTimePickerEditor {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'January 16, 2024' }));
+      // The grid hands the pending value back as `value`.
+      const pending = (props.onValueChange as jest.Mock).mock.calls.at(-1)?.[0];
+      rerender(<DateTimePickerEditor {...props} value={pending} />);
+      fireEvent.click(screen.getByRole('button', { name: 'January 15, 2024' }));
+      expect(props.onValueChange).toHaveBeenLastCalledWith(original);
     });
   });
 });

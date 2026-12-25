@@ -1,6 +1,7 @@
 ---
 sidebar_position: 4
 title: Grid API
+description: Methods of the grid's ref, to read and change rows, sorting, filters, selection, cells and column state
 ---
 
 # Grid API
@@ -61,6 +62,10 @@ interface IOGridApi<T> {
   resetGridState: (options?: { keepSelection?: boolean }) => void;
   getSelectedRows: () => RowId[];
   setSelectedRows: (rowIds: RowId[]) => void;
+  getCellSelection: () => ICellSelection | null;
+  setCellSelection: (selection: ICellSelection | null, options?: { scroll?: boolean; focus?: boolean }) => boolean;
+  getView: () => IGridView;
+  setView: (view: IGridView) => void;
   selectAll: () => void;
   deselectAll: () => void;
   getDisplayedRows: () => T[];
@@ -81,7 +86,7 @@ interface IOGridApi<T> {
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `setRowData` | `(data: T[]) => void` | Replaces the grid's data with a new array. Useful for client-side mode when you want to update data imperatively rather than through the `data` prop. |
+| `setRowData` | `(data: T[]) => void` | Sets the rows of a grid that gets no `data` prop. Client-side only. Has no effect while the `data` prop is set, because the grid then shows `data`: change `data` instead. |
 | `setLoading` | `(loading: boolean) => void` | Sets the loading state of the grid. When `true`, the grid displays a loading indicator. |
 | `getDisplayedRows` | `() => T[]` | Returns the currently displayed (filtered, sorted, paginated) rows. Windowed data sources return all loaded records in absolute row order, excluding unloaded placeholders. |
 | `refreshData` | `() => void` | Re-triggers a data fetch. Server-side only; no-op for client-side grids. |
@@ -119,7 +124,7 @@ Insert and delete rows and columns. Each call is one undo step, and with `formul
 |--------|-----------|-------------|
 | `setFilterModel` | `(filters: IFilters) => void` | Sets the filter state. Pass an empty object `{}` to clear all filters. See [Types](./types) for `IFilters`. |
 | `clearFilters` | `() => void` | Clears all active filters. Shorthand for `setFilterModel({})`. |
-| `clearSort` | `() => void` | Resets the sort to the default (no active sort). |
+| `clearSort` | `() => void` | Goes back to the default sort: `defaultSortModel` or `defaultSortBy`, otherwise the first sortable column, ascending. |
 | `resetGridState` | `(options?: { keepSelection?: boolean }) => void` | Resets all grid state (filters, sort, and optionally selection). |
 
 ### Row Selection Methods
@@ -130,6 +135,17 @@ Insert and delete rows and columns. Each call is one undo step, and with `formul
 | `setSelectedRows` | `(rowIds: RowId[]) => void` | Sets the selected rows to the given IDs. Any previously selected rows not in the array are deselected. |
 | `selectAll` | `() => void` | Selects all filtered client-side rows across pages, or loaded server-side records. Windowed data sources select loaded records only. |
 | `deselectAll` | `() => void` | Deselects all rows. |
+
+### Cell Selection and View Methods
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `getCellSelection` | `() => ICellSelection \| null` | Returns the selected cells: `rowIds` from top to bottom, `columnIds` in display order, and `activeCell` (`{ rowId, columnId }`). `null` when no cell is selected. |
+| `setCellSelection` | `(selection: ICellSelection \| null, options?: { scroll?: boolean; focus?: boolean }) => boolean` | Selects the cells between the first and the last of the given rows and columns, and scrolls to the active cell unless `scroll` is `false`. `activeCell` defaults to the first cell. `focus: true` moves the keyboard to the grid. Pass `null` to select nothing. Returns `false` when none of the cells is displayed. |
+| `getView` | `() => IGridView` | Returns the selected cells, the scroll position and whether focus is in the grid. |
+| `setView` | `(view: IGridView) => void` | Goes back to a view from `getView`. Focus only moves to the grid when nothing else on the page has it. |
+
+`onCellSelectionChange` reports the same selection when it changes. See [Spreadsheet Selection](../features/spreadsheet-selection#reading-and-setting-the-selection).
 
 ### Virtual Scrolling Methods
 
@@ -145,6 +161,7 @@ Represents the complete column state of the grid. Returned by `getColumnState()`
 interface IGridColumnState {
   visibleColumns: string[];
   sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   filters?: IFilters;
@@ -156,7 +173,8 @@ interface IGridColumnState {
 | Name | Type | Description |
 |------|------|-------------|
 | `visibleColumns` | `string[]` | Array of visible column IDs. |
-| `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | Current sort configuration, or `undefined` if no sort is active. |
+| `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | The first sort level. Left out when the grid is not sorted. |
+| `sortModel` | `SortModel` | Every sort level, the first level first. Left out when `sort` says it all, and empty when the grid is not sorted. |
 | `columnOrder` | `string[]` | Current column display order as an array of column IDs. |
 | `columnWidths` | `Record<string, number>` | Map of column IDs to their current pixel widths. Only includes columns that have been explicitly sized. |
 | `filters` | `IFilters` | Current filter state. |
@@ -165,37 +183,37 @@ interface IGridColumnState {
 
 ## Save and Restore State
 
-A common use case is persisting the grid's column state to `localStorage` so it survives page reloads.
+This grid keeps its column state in `localStorage`, so it survives page reloads:
 
-```typescript
-import { useRef, useCallback, useEffect } from 'react';
-import { OGrid, IOGridApi, IGridColumnState } from '@alaarab/ogrid-react-radix';
+```tsx
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { OGrid, type IGridColumnState, type IOGridApi } from '@alaarab/ogrid-react-radix';
 
 const STORAGE_KEY = 'employee-grid-state';
 
 function EmployeeGrid() {
   const apiRef = useRef<IOGridApi<Employee>>(null);
 
-  // Restore state on mount
+  // Restore the state on mount
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const state: Partial<IGridColumnState> = JSON.parse(saved);
-        apiRef.current?.applyColumnState(state);
-      } catch {
-        // Ignore corrupted state
-      }
+    if (!saved) return;
+    try {
+      const state: Partial<IGridColumnState> = JSON.parse(saved);
+      apiRef.current?.applyColumnState(state);
+    } catch {
+      // Ignore a corrupted state
     }
   }, []);
 
-  // Save state on any column change
-  const handleSaveState = useCallback(() => {
-    const state = apiRef.current?.getColumnState();
-    if (state) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-  }, []);
+  // The callbacks run before the grid has applied the change, so getColumnState()
+  // still returns the old state there. Count the changes and save in an effect.
+  const [changes, setChanges] = useState(0);
+  const noteChange = useCallback(() => setChanges((n) => n + 1), []);
+  useEffect(() => {
+    if (changes === 0) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(apiRef.current?.getColumnState()));
+  }, [changes]);
 
   return (
     <OGrid<Employee>
@@ -203,11 +221,12 @@ function EmployeeGrid() {
       columns={columns}
       data={data}
       getRowId={(e) => e.id}
-      onSortChange={handleSaveState}
-      onFiltersChange={handleSaveState}
-      onVisibleColumnsChange={handleSaveState}
-      onColumnOrderChange={handleSaveState}
-      onColumnResized={handleSaveState}
+      onSortChange={noteChange}
+      onFiltersChange={noteChange}
+      onVisibleColumnsChange={noteChange}
+      onColumnOrderChange={noteChange}
+      onColumnResized={noteChange}
+      onColumnPinned={noteChange}
     />
   );
 }
@@ -215,33 +234,26 @@ function EmployeeGrid() {
 
 ## Dynamic Data Updates
 
-Use `setRowData` and `setLoading` for imperative data updates, such as polling or WebSocket-driven refresh.
+Keep the rows in state and pass them as `data`. The grid keeps its sort, filters, selection and scroll position when `data` changes:
 
-```typescript
+```tsx
+import { useEffect, useState } from 'react';
+import { OGrid } from '@alaarab/ogrid-react-radix';
+
 function LiveGrid() {
-  const apiRef = useRef<IOGridApi<StockQuote>>(null);
+  const [quotes, setQuotes] = useState<StockQuote[] | null>(null);
 
   useEffect(() => {
     const ws = new WebSocket('wss://quotes.example.com');
-
-    ws.onmessage = (event) => {
-      const quotes: StockQuote[] = JSON.parse(event.data);
-      apiRef.current?.setRowData(quotes);
-    };
-
-    ws.onopen = () => {
-      apiRef.current?.setLoading(false);
-    };
-
+    ws.onmessage = (event) => setQuotes(JSON.parse(event.data));
     return () => ws.close();
   }, []);
 
   return (
     <OGrid<StockQuote>
-      ref={apiRef}
       columns={columns}
-      data={[]}
-      isLoading={true}
+      data={quotes ?? []}
+      isLoading={quotes === null}
       getRowId={(q) => q.symbol}
     />
   );

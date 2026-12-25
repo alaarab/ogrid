@@ -1,0 +1,319 @@
+/**
+ * Layout, layering and touch behaviour of both kits that happy-dom can't show,
+ * on the example page of packages/examples/src/shared/LayoutExample.tsx.
+ */
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { getCellContentByColumnId, getContextMenu, openColumnChooser, waitForGrid } from './helpers';
+
+async function open(page: Page, query = ''): Promise<void> {
+  await page.goto(`/?layout${query}`);
+  await waitForGrid(page);
+}
+
+const cell = (page: Page, row: number, columnId: string): Locator => getCellContentByColumnId(page, row, columnId);
+const activeCell = (page: Page): Locator => page.locator('td:focus, td[tabindex="0"]').first();
+
+/** True when the point `x`, `y` (0 to 1) of an element belongs to it, so nothing covers or clips it there. */
+function shows(locator: Locator, x = 0.5, y = 0.5): Promise<boolean> {
+  return locator.evaluate((el, [fx, fy]) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+    return !!hit && el.contains(hit);
+  }, [x, y] as const);
+}
+const showsEdges = async (locator: Locator) => (await shows(locator, 0.08)) && (await shows(locator, 0.92));
+
+/** A finger that moves from the middle of an element. Chromium only. */
+async function touchDrag(page: Page, from: Locator, dx: number): Promise<void> {
+  const box = await from.boundingBox();
+  if (!box) throw new Error('nothing to drag');
+  const session = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 6; i++) {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (i * dx) / 6, y }] });
+  }
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test.describe('Grid in a modal <dialog>', () => {
+  test.beforeEach(async ({ page }) => open(page, '&dialog'));
+
+  test('menus, filters and editors can be seen and clicked', async ({ page }) => {
+    await cell(page, 1, 'choice').click({ button: 'right' });
+    expect(await shows(getContextMenu(page))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(getContextMenu(page)).toHaveCount(0);
+    expect(await page.locator('dialog').evaluate((el: HTMLDialogElement) => el.open)).toBe(true);
+
+    await cell(page, 1, 'choice').dblclick();
+    await page.getByRole('option', { name: 'Choice 3', exact: true }).click();
+    await expect(cell(page, 1, 'choice')).toHaveText('Choice 3');
+
+    await cell(page, 1, 'due').dblclick();
+    await page.getByRole('button', { name: 'March 20, 2026' }).click();
+    await expect(cell(page, 1, 'due')).toHaveText('2026-03-20');
+
+    await page.getByRole('button', { name: 'Filter Name' }).click();
+    const filter = page.getByRole('textbox', { name: 'Filter Name' });
+    expect(await shows(filter)).toBe(true);
+    await filter.fill('Row 30');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(cell(page, 0, 'name')).toHaveText('Row 30');
+  });
+});
+
+test('Escape in a menu, an editor or a text box is not for a dialog around the grid', async ({ page }) => {
+  // Dialogs of UI libraries listen here, and close unless the default is prevented.
+  await page.addInitScript(() => document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.documentElement.dataset.escape = String(e.defaultPrevented);
+  }, true));
+  await open(page, '&groups');
+  const expectEscape = async (kept: boolean) => {
+    await page.evaluate(() => { delete document.documentElement.dataset.escape; });
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.documentElement.dataset.escape)).toBe(String(kept));
+  };
+  await cell(page, 1, 'c0').click({ button: 'right' });
+  await expect(getContextMenu(page)).toBeVisible();
+  await expectEscape(true);
+  await expect(getContextMenu(page)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Choice column options' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expectEscape(true);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  for (const columnId of ['c0', 'choice', 'search']) {
+    await cell(page, 1, columnId).dblclick();
+    await expect(columnId === 'c0' ? page.locator('td input[type="text"], td textarea') : page.getByRole('listbox')).toBeVisible();
+    await expectEscape(true);
+    await expect(columnId === 'c0' ? page.locator('td input[type="text"], td textarea') : page.getByRole('listbox')).toHaveCount(0);
+  }
+  await page.getByRole('textbox', { name: 'Active cell reference' }).fill('Z9');
+  await expectEscape(true);
+
+  // Nothing is left to close.
+  await cell(page, 1, 'c0').click();
+  await expectEscape(false);
+});
+
+test.describe('Cells next to pinned columns', () => {
+  test('the active cell is never under a pinned column', async ({ page }) => {
+    await open(page);
+    await cell(page, 1, 'choice').click();
+    for (const key of ['ArrowRight', 'ArrowLeft']) {
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press(key);
+        await expect.poll(() => showsEdges(activeCell(page)), { message: `${key} ${i + 1}` }).toBe(true);
+      }
+    }
+  });
+
+  test('group names stay over their pinned columns', async ({ page }) => {
+    await open(page, '&groups');
+    const group = (name: string) => page.getByRole('columnheader', { name, exact: true });
+    const header = (columnId: string) => page.locator(`th[data-column-id="${columnId}"]`);
+    await page.locator('[data-ogrid-scroll-container]').evaluate((el) => { el.scrollLeft = 500; });
+    for (const [name, columnId] of [['Item', 'name'], ['Values', 'total']] as const) {
+      const cells = await group(name).evaluateAll((els) => els.map((el) => {
+        const { x, width } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, el.getBoundingClientRect().y + 5);
+        return { x, width, shown: el === hit };
+      }));
+      const box = await header(columnId).boundingBox();
+      expect(cells).toContainEqual({ x: box?.x, width: box?.width, shown: true });
+    }
+  });
+
+  test('right to left: columns are resized and moved the way the pointer goes', async ({ page }) => {
+    await open(page, '&rtl&reorder');
+    const header = (columnId: string) => page.locator(`th[data-column-id="${columnId}"]`);
+    const box = async (target: Locator) => {
+      const found = await target.boundingBox();
+      if (!found) throw new Error('not on screen');
+      return found;
+    };
+    const drag = async (from: { x: number; y: number }, x: number) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(x, from.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const separator = header('choice').getByRole('separator');
+    const before = await box(header('choice'));
+    const handle = await box(separator);
+    // At the end of the header, which is its left edge here.
+    expect(Math.abs(handle.x + handle.width / 2 - before.x)).toBeLessThan(6);
+    await drag({ x: handle.x + handle.width / 2, y: handle.y + 10 }, handle.x + handle.width / 2 - 40);
+    await expect.poll(async () => Math.round((await box(header('choice'))).width)).toBe(Math.round(before.width + 40));
+    await separator.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => Math.round((await box(header('choice'))).width)).toBeLessThan(Math.round(before.width + 40));
+
+    const search = await box(header('search'));
+    const at = await box(header('at'));
+    await drag({ x: search.x + search.width / 2, y: search.y + search.height - 6 }, at.x + at.width * 0.25);
+    await expect.poll(() => page.locator('th[data-column-id]').evaluateAll((els) => els.slice(0, 5).map((el) => el.getAttribute('data-column-id')))).toEqual(['name', 'choice', 'due', 'at', 'search']);
+  });
+
+  test('right to left: pinned columns stay in place and the arrows follow the screen', async ({ page }) => {
+    await open(page, '&rtl');
+    const name = page.locator('tbody tr').nth(1).locator('td[data-column-id="name"]');
+    const before = await name.boundingBox();
+    expect(await page.locator('[data-ogrid-scroll-container]').evaluate((el) => { el.scrollLeft = -400; return el.scrollLeft; })).toBe(-400);
+    expect(Math.abs(((await name.boundingBox())?.x ?? 0) - (before?.x ?? 0))).toBeLessThanOrEqual(1);
+    expect(await showsEdges(name)).toBe(true);
+    await cell(page, 1, 'c1').click();
+    await page.keyboard.press('ArrowLeft');
+    await expect(activeCell(page)).toHaveAttribute('data-column-id', 'c2');
+  });
+});
+
+test('virtual rows lower than their content keep the active cell in view', async ({ page }) => {
+  await open(page, '&virtual=24');
+  await cell(page, 0, 'choice').click();
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
+  await expect(activeCell(page)).toHaveText('Choice 1');
+  await expect.poll(async () => (await shows(activeCell(page), 0.5, 0.1)) && (await shows(activeCell(page), 0.5, 0.8))).toBe(true);
+  expect((await activeCell(page).boundingBox())?.height).toBe(24);
+  await expect(activeCell(page).locator('xpath=..').locator('td[data-column-id="name"]')).toHaveText('Row 41');
+});
+
+test.describe('Keyboard inside overlays', () => {
+  test('the highlighted choice scrolls into view', async ({ page }) => {
+    await open(page);
+    for (const columnId of ['choice', 'search']) {
+      await cell(page, 1, columnId).dblclick();
+      await expect(page.getByRole('option', { name: 'Choice 2', exact: true })).toBeVisible();
+      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowDown');
+      await expect.poll(() => shows(page.getByRole('option', { name: 'Choice 21', exact: true }), 0.5, 0.2)).toBe(true);
+      await page.keyboard.press('Escape');
+    }
+  });
+
+  test('Tab stays in an open note and in a popover editor', async ({ page }) => {
+    await open(page);
+    await cell(page, 1, 'c1').click();
+    await page.keyboard.press('Shift+F2');
+    const note = page.getByRole('textbox', { name: 'Note text' });
+    await expect(note).toBeFocused();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    await expect(note).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    await cell(page, 1, 'due').dblclick();
+    const editor = page.getByRole('dialog', { name: 'Due' });
+    await expect(editor.getByRole('textbox')).toBeFocused();
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab');
+      expect(await editor.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+  });
+});
+
+test.describe('Short and narrow screens', () => {
+  test('a menu taller than the screen stays inside it and scrolls to the focused item', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 300 });
+    await open(page);
+    await cell(page, 1, 'choice').click({ button: 'right' });
+    const box = await getContextMenu(page).boundingBox();
+    expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(300);
+    await page.keyboard.press('End');
+    expect(await shows(page.locator('[role="menuitem"]:focus'))).toBe(true);
+  });
+
+  test('the last buttons of a tall editor can be reached', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 360 });
+    await open(page);
+    await cell(page, 0, 'at').dblclick();
+    const apply = page.getByRole('dialog', { name: 'At' }).getByRole('button', { name: 'Apply' });
+    await apply.scrollIntoViewIfNeeded();
+    expect(await shows(apply)).toBe(true);
+  });
+
+  test('the column chooser fits on the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 420, height: 320 });
+    await open(page);
+    await openColumnChooser(page);
+    const chooser = page.getByRole('dialog', { name: 'Column visibility' });
+    await expect.poll(async () => { const box = await chooser.boundingBox(); return (box?.y ?? 0) + (box?.height ?? 320); }).toBeLessThanOrEqual(320);
+    const total = chooser.getByText('Total', { exact: true });
+    await total.scrollIntoViewIfNeeded();
+    expect(await shows(total)).toBe(true);
+  });
+
+  test('every page button can be clicked at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page);
+    const buttons = await page.getByRole('button', { name: /^(Page \d+|(First|Previous|Next|Last) page)$/ }).all();
+    expect(buttons.length).toBeGreaterThan(6);
+    for (const button of buttons) {
+      await button.scrollIntoViewIfNeeded();
+      expect(await showsEdges(button), (await button.getAttribute('aria-label')) ?? '').toBe(true);
+    }
+  });
+});
+
+test('page rules for buttons and inputs leave the row checkbox alone', async ({ page }) => {
+  await open(page);
+  const checkbox = page.locator('tbody tr').first().getByRole('checkbox');
+  const size = async () => { const box = await checkbox.boundingBox(); return [box?.width, box?.height]; };
+  const before = await size();
+  await page.addStyleTag({ content: 'button { min-width: 80px; min-height: 60px } input { width: 100% }' });
+  expect(await size()).toEqual(before);
+});
+
+test.describe('Touch', () => {
+  test.use({ hasTouch: true });
+  test.skip(({ browserName }) => browserName !== 'chromium', 'touch moves need the DevTools protocol');
+
+  test('a finger resizes a column and drags the slider', async ({ page }) => {
+    await open(page);
+    const header = page.locator('th[data-column-id="choice"]');
+    const width = async () => Math.round((await header.boundingBox())?.width ?? 0);
+    const before = await width();
+    await touchDrag(page, page.getByRole('separator', { name: 'Resize column Choice' }), 60);
+    await expect.poll(width).toBe(before + 60);
+
+    await cell(page, 1, 'progress').dblclick();
+    const thumb = page.getByRole('slider', { name: 'Slider' });
+    await touchDrag(page, thumb, 60);
+    await expect(cell(page, 1, 'progress')).not.toHaveText('40');
+    await expect(thumb).toHaveCount(0);
+  });
+});
+
+test('all rows of the header stay in view, below each other', async ({ page }) => {
+  await open(page, '&groups&virtual=28');
+  const rows = page.locator('thead tr');
+  await expect(rows).toHaveCount(3);
+  const tops = () => rows.evaluateAll((all) => all.map((row) => Math.round((row.lastElementChild as HTMLElement).getBoundingClientRect().top)));
+  const before = await tops();
+  expect(new Set(before).size).toBe(3);
+  const scroller = page.locator('[data-ogrid-scroll-container]');
+  await scroller.evaluate((el) => { el.scrollTop = 1500; el.scrollLeft = 300; });
+  await expect(page.getByText('Row 55', { exact: true })).toBeVisible();
+  expect(await tops()).toEqual(before);
+  expect(await shows(rows.nth(0).locator('th').nth(6))).toBe(true);
+  // Cells of the pinned column go below the header too.
+  expect(await shows(page.locator('thead th[data-column-id="name"]'))).toBe(true);
+});
+
+test('text and numbers that do not fit end in an ellipsis', async ({ page }) => {
+  await open(page, '&groups');
+  for (const columnId of ['c0', 'total']) {
+    const content = cell(page, 0, columnId);
+    const style = await content.evaluate((el) => {
+      const { display, textOverflow, textAlign } = getComputedStyle(el);
+      const middle = (box: DOMRect) => box.top + box.height / 2;
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return { display, textOverflow, textAlign, offCentre: Math.abs(middle(text.getBoundingClientRect()) - middle(el.getBoundingClientRect())) };
+    });
+    expect(style).toMatchObject({ display: 'block', textOverflow: 'ellipsis', textAlign: columnId === 'total' ? 'end' : 'start' });
+    expect(style.offCentre).toBeLessThan(2);
+  }
+});

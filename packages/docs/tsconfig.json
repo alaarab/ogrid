@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "exclude": ["src/__tests__"],
+  "include": ["src", "docusaurus.config.ts", "sidebars.ts", "../../bun-test.d.ts"],
   "compilerOptions": {
     "allowJs": true,
     "esModuleInterop": true,
@@ -23,7 +23,9 @@
     "types": [
       "node",
       "react",
-      "@docusaurus/module-type-aliases"
+      "@docusaurus/module-type-aliases",
+      "../react/node_modules/@types/jest",
+      "@testing-library/jest-dom"
     ]
   }
 }

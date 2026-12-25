@@ -7,6 +7,9 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import type { IGridMenuItem } from '../types/gridMenuTypes';
+import { useOwnEscape } from '../hooks/useOwnEscape';
+import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
+import { activeElementOf, isFocusLost, targetOf, viewOf } from '../utils/domScope';
 
 export interface GridMenuClassNames {
   content?: string;
@@ -28,7 +31,7 @@ export interface BaseGridMenuProps {
   onClose: () => void;
   ariaLabel: string;
   classNames?: GridMenuClassNames;
-  /** Portal target. Defaults to document.body. */
+  /** Portal target. Defaults to the dialog the grid is in, else document.body. */
   getPortalTarget?: (anchorElement: HTMLElement) => HTMLElement;
   /** Where the menu sits against its anchor. Submenus open to the right. */
   placement?: 'below-start' | 'below-end' | 'right';
@@ -52,6 +55,7 @@ const VIEWPORT_MARGIN = 8;
 
 function focusItem(el: HTMLElement | null | undefined) {
   el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: 'nearest' });
 }
 
 export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | null {
@@ -89,8 +93,7 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     if (!menu || !anchorElement) return;
     const rect = anchorElement.getBoundingClientRect();
     const { width, height } = menu.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const { innerWidth: vw, innerHeight: vh } = viewOf(menu);
     const maxHeight = Math.max(120, vh - 2 * VIEWPORT_MARGIN);
     const h = Math.min(height, maxHeight);
     let left: number;
@@ -109,6 +112,9 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     }
     left = Math.min(Math.max(VIEWPORT_MARGIN, left), Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN));
     top = Math.min(Math.max(VIEWPORT_MARGIN, top), Math.max(VIEWPORT_MARGIN, vh - h - VIEWPORT_MARGIN));
+    const box = getFixedBox(menu.parentElement ?? menu);
+    left -= box.left;
+    top -= box.top;
     setPosition((prev) => (prev && prev.top === top && prev.left === left && prev.maxHeight === maxHeight ? prev : { top, left, maxHeight }));
   }, [anchorElement, placement, shownItems.length]);
 
@@ -128,9 +134,9 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     return () => {
       menu.removeEventListener('pointerdown', onPointerDown);
       if (isSubmenu) return;
-      const current = document.activeElement;
+      const current = activeElementOf(anchorElement);
       // Restore only when focus is still in a menu (or dropped to body); never steal it from a click target.
-      if (current && current !== document.body && !current.closest('[data-ogrid-grid-menu]')) return;
+      if (current && !isFocusLost(current) && !current.closest('[data-ogrid-grid-menu]')) return;
       if (anchorElement?.isConnected) anchorElement.focus({ preventScroll: true });
     };
   }, [placed]);
@@ -143,12 +149,14 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     else focusItem(menu.querySelector<HTMLElement>(ITEM_SELECTOR));
   }, [focusRequest, placed, searchable]);
 
+  useOwnEscape(menuRef);
+
   // Root only: close on outside press, page/grid scroll that moves the anchor, and resize.
   React.useEffect(() => {
     if (isSubmenu || !anchorElement) return;
     const start = anchorElement.getBoundingClientRect();
     const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Element | null;
+      const target = targetOf(e);
       if (target?.closest?.('[data-ogrid-grid-menu]')) return;
       if (anchorElement.contains(target)) return; // the trigger toggles itself
       onCloseRef.current();
@@ -157,20 +165,22 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
       if (e.key === 'Escape') onCloseRef.current();
     };
     const handleScroll = (e: Event) => {
-      if (e.target instanceof Node && (e.target as Element).closest?.('[data-ogrid-grid-menu]')) return;
+      if (targetOf(e)?.closest?.('[data-ogrid-grid-menu]')) return;
       const now = anchorElement.getBoundingClientRect();
       if (Math.abs(now.top - start.top) >= 1 || Math.abs(now.left - start.left) >= 1) onCloseRef.current();
     };
     const handleResize = () => onCloseRef.current();
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleScroll, true);
-    window.addEventListener('resize', handleResize);
+    const page = anchorElement.ownerDocument;
+    const view = viewOf(anchorElement);
+    page.addEventListener('mousedown', handleMouseDown);
+    page.addEventListener('keydown', handleKeyDown);
+    view.addEventListener('scroll', handleScroll, true);
+    view.addEventListener('resize', handleResize);
     return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('scroll', handleScroll, true);
-      window.removeEventListener('resize', handleResize);
+      page.removeEventListener('mousedown', handleMouseDown);
+      page.removeEventListener('keydown', handleKeyDown);
+      view.removeEventListener('scroll', handleScroll, true);
+      view.removeEventListener('resize', handleResize);
     };
   }, [isSubmenu, anchorElement]);
 
@@ -197,7 +207,7 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     menu.dataset.ogridMenuKeyboard = 'true';
     const inSearch = e.target === searchRef.current;
     const own = Array.from(menu.querySelectorAll<HTMLElement>(ITEM_SELECTOR));
-    const idx = own.indexOf(document.activeElement as HTMLElement);
+    const idx = own.indexOf(activeElementOf(menu) as HTMLElement);
     const active = idx >= 0 ? own[idx] : null;
     switch (e.key) {
       case 'ArrowDown':
@@ -241,7 +251,7 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
 
   // Nothing to place against (and no document during SSR): render nothing.
   if (!anchorElement || typeof document === 'undefined') return null;
-  const portalTarget = getPortalTarget ? getPortalTarget(anchorElement) : document.body;
+  const portalTarget = (getPortalTarget ?? getOverlayContainer)(anchorElement);
   const subItem = openSub ? items.find((item) => item.id === openSub.id) : undefined;
 
   return createPortal(

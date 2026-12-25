@@ -367,14 +367,9 @@ describe('DatePickerEditor', () => {
       expect(input.value).toBe('2024-01-05');
     });
 
-    it('numeric value is coerced to string and parsed', () => {
-      // The component does String(value), so a number like 20240315 would be "20240315"
-      // which is not valid YYYY-MM-DD, so it should fall back to current month
-      renderEditor({ value: 20240315 });
-
-      const today = new Date();
-      const expectedHeader = `${MONTH_NAMES[today.getMonth()]} ${today.getFullYear()}`;
-      expect(screen.getByText(expectedHeader)).toBeInTheDocument();
+    it('reads a timestamp, as the grid does', () => {
+      renderEditor({ value: Date.UTC(2024, 2, 15) });
+      expect(screen.getByText('March 2024')).toBeInTheDocument();
     });
   });
 
@@ -461,8 +456,9 @@ describe('DatePickerEditor', () => {
         const { props } = renderEditor({ value: new Date('2024-01-15T00:00:00Z') });
         const input = screen.getByPlaceholderText('YYYY-MM-DD') as HTMLInputElement;
         expect(input.value).toBe('2024-01-15');
+        fireEvent.change(input, { target: { value: '2024-01-16' } });
         fireEvent.keyDown(input, { key: 'Enter' });
-        expect(props.onValueChange).toHaveBeenLastCalledWith('2024-01-15');
+        expect(props.onValueChange).toHaveBeenLastCalledWith(new Date('2024-01-16T00:00:00Z'));
         expect(props.onCommit).toHaveBeenCalledTimes(1);
       });
     }
@@ -512,6 +508,48 @@ describe('DatePickerEditor', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('the stored value keeps its shape', () => {
+    const input = () => screen.getByPlaceholderText('YYYY-MM-DD') as HTMLInputElement;
+    const type = (text: string) => fireEvent.change(input(), { target: { value: text } });
+    const lastValue = (props: ICellEditorProps<{ id: number }>) => (props.onValueChange as jest.Mock).mock.calls.at(-1)?.[0];
+
+    it.each([new Date('2024-03-15T09:30:00Z'), '2024-03-15T09:30:00Z', '2024-03-15', 'soon', null])('Enter without a change reports nothing for %p', (value) => {
+      const { props } = renderEditor({ value });
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(props.onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('gives back the stored value when its own day is typed again', () => {
+      const value = new Date('2024-03-15T09:30:00Z');
+      const { props } = renderEditor({ value });
+      type('2024-03-16');
+      expect(lastValue(props)).toEqual(new Date('2024-03-16T09:30:00Z'));
+      type('2024-03-15');
+      expect(lastValue(props)).toBe(value);
+    });
+
+    it('keeps the time of a text value when another day is picked', () => {
+      const { props } = renderEditor({ value: '2024-03-15T09:30:00Z' });
+      fireEvent.click(screen.getByRole('button', { name: 'March 20, 2024' }));
+      expect(lastValue(props)).toBe('2024-03-20T09:30:00Z');
+    });
+
+    it('emptying the box and pressing Enter clears the cell', () => {
+      const { props } = renderEditor({ value: '2024-03-15' });
+      type('');
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(lastValue(props)).toBe('');
+      expect(props.onCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it('a half-typed date reports the stored value, not the blank box before it', () => {
+      const { props } = renderEditor({ value: '2024-03-15' });
+      type('');
+      type('2024-0');
+      expect(lastValue(props)).toBe('2024-03-15');
     });
   });
 });

@@ -11,6 +11,8 @@ export type InlineCellEditorType = 'text' | 'select' | 'checkbox' | 'richSelect'
 /** Where the active cell goes after the editor commits: Enter moves down, Shift+Enter up. */
 export interface InlineCellEditorCommitOptions {
   move?: 'down' | 'up';
+  /** Nothing was typed, and `value` is not what the cell holds: it got another value meanwhile, or a date has a time too. */
+  unchanged?: boolean;
 }
 
 export interface UseInlineCellEditorStateParams {
@@ -82,6 +84,17 @@ export function useInlineCellEditorState(
     return value instanceof Date ? dateToEditText(value) : String(value);
   });
 
+  // Leaving an editor without typing must not write back what the cell held
+  // when it opened: the value may be newer by now.
+  const openedRef = useRef({ value, text: initialText === undefined ? localValue : undefined });
+  const commitText = useCallback((text: string, options?: InlineCellEditorCommitOptions) => {
+    const { value: opened, text: openedText } = openedRef.current;
+    const isUnchanged = localValue === openedText && (!Object.is(opened, value) || (editorType === 'date' && text !== (value ?? '')));
+    if (isUnchanged) onCommit(text, { ...options, unchanged: true });
+    else if (options) onCommit(text, options);
+    else onCommit(text);
+  }, [localValue, value, editorType, onCommit]);
+
   // Set once Escape/Enter has cancelled or committed, so a blur that follows
   // (focus moving as the editor closes) doesn't commit a second time or
   // commit a cancelled edit.
@@ -140,26 +153,26 @@ export function useInlineCellEditorState(
         const committed = editorType === 'date' && dateEditorType !== 'native'
           ? commitDateValue(localValue, effectiveDateFormat)
           : localValue;
-        if (e.key === 'Enter') onCommit(committed, { move: e.shiftKey ? 'up' : 'down' });
-        else onCommit(committed);
+        if (e.key === 'Enter') commitText(committed, { move: e.shiftKey ? 'up' : 'down' });
+        else commitText(committed);
       }
     },
-    [onCancel, onCommit, localValue, editorType, effectiveDateFormat, dateEditorType]
+    [onCancel, commitText, localValue, editorType, effectiveDateFormat, dateEditorType]
   );
 
   const handleBlur = useCallback(() => {
     // The input is being swapped for a textarea after Alt+Enter, not left.
     if (settledRef.current || pendingCaretRef.current != null) return;
     if (editorType === 'text') {
-      onCommit(localValue);
+      commitText(localValue);
     } else if (editorType === 'date') {
       if (dateEditorType === 'native') {
-        onCommit(localValue);
+        commitText(localValue);
       } else {
-        onCommit(commitDateValue(localValue, effectiveDateFormat));
+        commitText(commitDateValue(localValue, effectiveDateFormat));
       }
     }
-  }, [editorType, localValue, onCommit, effectiveDateFormat, dateEditorType]);
+  }, [editorType, localValue, commitText, effectiveDateFormat, dateEditorType]);
 
   // Typing again means a new edit, in case the editor instance is reused.
   const setLocalValueAndReopen = useCallback((next: string) => {

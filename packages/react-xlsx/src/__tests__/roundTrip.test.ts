@@ -8,6 +8,7 @@ import ExcelJS from 'exceljs';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
 import { workbookFromBlob } from '../loadWorkbook';
 import { listSheets, sheetToGridData } from '../sheetMapper';
+import { sharedFormula } from './fixtures/excelJsTypes';
 
 async function toBlob(wb: ExcelJS.Workbook): Promise<Blob> {
   const buf = await wb.xlsx.writeBuffer();
@@ -17,24 +18,21 @@ async function toBlob(wb: ExcelJS.Workbook): Promise<Blob> {
 }
 
 describe('xlsx round-trip through serialization', () => {
-  test('shared formulas expand per cell before header rebasing', async () => {
+  test('shared formulas expand per cell, whether or not there is a header', async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([['x', 'y', 'sum', 'copy'], [1, 2], [3, 4], [5, 6]]);
-    ws.getCell('C2').value = { formula: 'A2+$B2+A$2+$B$2', result: 6, shareType: 'shared', ref: 'C2:D4' };
+    ws.getCell('C2').value = sharedFormula({ formula: 'A2+$B2+A$2+$B$2', result: 6, shareType: 'shared', ref: 'C2:D4' });
     for (const address of ['D2', 'C3', 'D3', 'C4', 'D4']) {
       ws.getCell(address).value = { sharedFormula: 'C2', result: 10 };
     }
     const parsed = await workbookFromBlob(await toBlob(wb));
     const sheet = parsed.getWorksheet('Calc');
-    const raw = sheetToGridData(sheet, { headerRow: 'none' });
-    expect(raw.initialFormulas.find((f) => f.col === 3 && f.row === 2)?.formula)
-      .toBe('=B3+$B3+B$2+$B$2');
-    const out = sheetToGridData(sheet);
-    expect(out.initialFormulas.find((f) => f.col === 2 && f.row === 1)?.formula)
-      .toBe('=A2+$B2+A$1+$B$1');
-    expect(out.initialFormulas.find((f) => f.col === 3 && f.row === 2)?.formula)
-      .toBe('=B3+$B3+B$1+$B$1');
+    for (const headerRow of ['none', 'auto'] as const) {
+      const { initialFormulas } = sheetToGridData(sheet, { headerRow });
+      expect(initialFormulas.find((f) => f.col === 3 && f.row === 2)?.formula).toBe('=B3+$B3+B$2+$B$2');
+      expect(initialFormulas.find((f) => f.col === 2 && f.row === 3)?.formula).toBe('=A4+$B4+A$2+$B$2');
+    }
   });
 
   test('shared formulas leave string literals and quoted sheet names untouched', async () => {
@@ -42,9 +40,9 @@ describe('xlsx round-trip through serialization', () => {
     const ws = wb.addWorksheet('Calc');
     wb.addWorksheet('FY2024 Budget');
     ws.addRows([['x', 'label', 'budget'], [1], [3]]);
-    ws.getCell('B2').value = { formula: 'IF(A2>2,"A1 big","small")', result: 'small', shareType: 'shared', ref: 'B2:B3' };
+    ws.getCell('B2').value = sharedFormula({ formula: 'IF(A2>2,"A1 big","small")', result: 'small', shareType: 'shared', ref: 'B2:B3' });
     ws.getCell('B3').value = { sharedFormula: 'B2', result: 'A1 big' };
-    ws.getCell('C2').value = { formula: "'FY2024 Budget'!A2*2", result: 0, shareType: 'shared', ref: 'C2:C3' };
+    ws.getCell('C2').value = sharedFormula({ formula: "'FY2024 Budget'!A2*2", result: 0, shareType: 'shared', ref: 'C2:C3' });
     ws.getCell('C3').value = { sharedFormula: 'C2', result: 0 };
     const parsed = await workbookFromBlob(await toBlob(wb));
     const out = sheetToGridData(parsed.getWorksheet('Calc'), { headerRow: 'none' });
@@ -54,7 +52,7 @@ describe('xlsx round-trip through serialization', () => {
       .toBe("='FY2024 Budget'!A3*2");
   });
 
-  test('auto and explicit headers rebase relative, absolute and range references', async () => {
+  test('formulas under a header count the rows of the sheet', async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([['x', 'y', 'sum'], [1, 2], [3, 4]]);
@@ -64,17 +62,17 @@ describe('xlsx round-trip through serialization', () => {
     for (const headerRow of ['auto', 'header'] as const) {
       const out = sheetToGridData(parsed.getWorksheet('Calc'), { headerRow });
       expect(out.initialFormulas).toEqual([
-        { col: 2, row: 0, formula: '=SUM(A1:B1)+$A$1' },
-        { col: 2, row: 1, formula: '=A2+B2' },
+        { col: 2, row: 1, formula: '=SUM(A2:B2)+$A$2' },
+        { col: 2, row: 2, formula: '=A3+B3' },
       ]);
       const engine = new FormulaEngine();
       engine.loadFormulas(out.initialFormulas, {
-        getCellValue: (col, row) => out.rows[row]?.[out.columns[col]?.columnId ?? ''],
-        getRowCount: () => out.rows.length,
+        getCellValue: (col, row) => out.rows[row + 1 - out.firstRowNumber]?.[out.columns[col]?.columnId ?? ''],
+        getRowCount: () => out.rows.length + 1,
         getColumnCount: () => out.columns.length,
       });
-      expect(engine.getValue(2, 0)).toBe(4);
-      expect(engine.getValue(2, 1)).toBe(7);
+      expect(engine.getValue(2, 1)).toBe(4);
+      expect(engine.getValue(2, 2)).toBe(7);
     }
   });
 
@@ -95,7 +93,7 @@ describe('xlsx round-trip through serialization', () => {
     expect(out.rows[0].D).toBeUndefined();
   });
 
-  test('header rebasing preserves literals, function names and qualified ranges', async () => {
+  test('references to the header row, literals, function names and qualified ranges stay as they are', async () => {
     const wb = new ExcelJS.Workbook();
     wb.addWorksheet('Calc').addRows([
       ['x', 'header ref', 'range'],
@@ -106,11 +104,11 @@ describe('xlsx round-trip through serialization', () => {
     wb.addWorksheet('Other').addRows([[1], [2]]);
     const parsed = await workbookFromBlob(await toBlob(wb));
     const out = sheetToGridData(parsed.getWorksheet('Calc'));
-    expect(out.initialFormulas[0].formula).toBe('=#REF!');
-    expect(out.initialFormulas[1].formula).toBe('=LOG10(A1)+LEN("A2")+SUM(Other!A1:A2)');
+    expect(out.initialFormulas[0].formula).toBe('=$A$1');
+    expect(out.initialFormulas[1].formula).toBe('=LOG10(A2)+LEN("A2")+SUM(Other!A1:A2)');
   });
 
-  test('ranges starting on the promoted header shrink like an Excel row delete', async () => {
+  test('ranges can start on the header row', async () => {
     const wb = new ExcelJS.Workbook();
     wb.addWorksheet('Calc').addRows([
       ['Qty', 'Sum'],
@@ -119,7 +117,7 @@ describe('xlsx round-trip through serialization', () => {
     ]);
     const parsed = await workbookFromBlob(await toBlob(wb));
     expect(sheetToGridData(parsed.getWorksheet('Calc')).initialFormulas[0].formula)
-      .toBe('=SUM(A1:A2)+SUM($A$1:$A$2)');
+      .toBe('=SUM(A1:A3)+SUM($A$1:$A$3)');
   });
 
   test('prefix normalization leaves string literals and cross-sheet coordinates intact', async () => {

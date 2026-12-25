@@ -14,6 +14,8 @@ export interface WorkbookLoadOptions extends SheetToGridDataOptions {
   maxFileBytes?: number;
   /** Maximum total size of an .xlsx file once unpacked (default 200 MiB). */
   maxUncompressedBytes?: number;
+  /** How to read dates such as 3/4/2024 in a CSV file. They stay text without it. */
+  dateOrder?: 'mdy' | 'dmy';
 }
 
 export function checkFileSize(blob: Blob, options: WorkbookLoadOptions): void {
@@ -36,5 +38,6 @@ export async function workbookFromBlob(blob: Blob, options: WorkbookLoadOptions 
     maxRows: limitOf(options.maxRows, DEFAULT_MAX_ROWS),
     maxColumns: limitOf(options.maxCols, DEFAULT_MAX_COLS),
     maxCells: limitOf(options.maxCells, DEFAULT_MAX_CELLS),
+    dateOrder: options.dateOrder,
   }), signal);
 }

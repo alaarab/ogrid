@@ -14,6 +14,17 @@ const { useColumnResize } = await import('../useColumnResize');
 const { measureColumnContentWidth } = await import('@alaarab/ogrid-core');
 void measureColumnContentWidth;
 
+/** The press of a resize handle in a header cell that is `width` wide. */
+function pressHandle(width: number, clientX: number, dir = 'ltr'): React.MouseEvent {
+  const th = document.createElement('th');
+  th.dataset.columnId = 'name';
+  th.style.direction = dir;
+  th.getBoundingClientRect = () => ({ width }) as DOMRect;
+  const handle = th.appendChild(document.createElement('div'));
+  document.body.appendChild(th);
+  return { preventDefault: jest.fn(), stopPropagation: jest.fn(), clientX, currentTarget: handle } as unknown as React.MouseEvent;
+}
+
 describe('useColumnResize', () => {
   const mockColumn: IColumnDef<{ id: string; name: string }> = {
     columnId: 'name',
@@ -111,24 +122,7 @@ describe('useColumnResize', () => {
       })
     );
 
-    const mockWrapper = { focus: jest.fn() };
-    const mockTh = {
-      getBoundingClientRect: () => ({ width: 150 }),
-      closest: (sel: string) => {
-        if (sel === 'thead') return null;
-        if (sel === '[tabindex]') return mockWrapper;
-        return mockTh;
-      },
-      dataset: { columnId: 'name' },
-    };
-    const mockEvent = {
-      preventDefault: jest.fn(),
-      stopPropagation: jest.fn(),
-      clientX: 100,
-      currentTarget: {
-        closest: (sel: string) => sel === 'th' ? mockTh : null,
-      },
-    } as unknown as React.MouseEvent;
+    const mockEvent = pressHandle(150, 100);
 
     act(() => {
       result.current.handleResizeStart(mockEvent, mockColumn);
@@ -147,6 +141,17 @@ describe('useColumnResize', () => {
     expect(onColumnResized).toHaveBeenCalledWith('name', 180);
   });
 
+  it('follows the pointer the other way on a right-to-left page', () => {
+    const onColumnResized = jest.fn();
+    const { result } = renderHook(() =>
+      useColumnResize<{ id: string; name: string }>({ columnSizingOverrides: {}, setColumnSizingOverrides: jest.fn(), onColumnResized })
+    );
+    act(() => { result.current.handleResizeStart(pressHandle(150, 100, 'rtl'), mockColumn); });
+    act(() => { document.dispatchEvent(new PointerEvent('pointermove', { clientX: 70, bubbles: true })); });
+    act(() => { document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); });
+    expect(onColumnResized).toHaveBeenCalledWith('name', 180);
+  });
+
   it('pointercancel ends the resize and restores the body cursor', () => {
     const onColumnResized = jest.fn();
     const { result } = renderHook(() =>
@@ -156,17 +161,7 @@ describe('useColumnResize', () => {
         onColumnResized,
       })
     );
-    const mockTh = {
-      getBoundingClientRect: () => ({ width: 150 }),
-      closest: (sel: string) => (sel === 'th' ? mockTh : null),
-      dataset: { columnId: 'name' },
-    };
-    const mockEvent = {
-      preventDefault: jest.fn(),
-      stopPropagation: jest.fn(),
-      clientX: 100,
-      currentTarget: { closest: (sel: string) => (sel === 'th' ? mockTh : null) },
-    } as unknown as React.MouseEvent;
+    const mockEvent = pressHandle(150, 100);
     document.body.style.cursor = '';
     act(() => { result.current.handleResizeStart(mockEvent, mockColumn); });
     expect(document.body.style.cursor).toBe('col-resize');

@@ -51,10 +51,10 @@ export {
   workbookFromGridData,
   type XlsxExportOptions,
 } from './exportToXlsx';
-export { XlsxWorkbookDocument, type XlsxSheetState } from './xlsxDocument';
+export { XlsxWorkbookDocument, type SheetFormulaEngine, type XlsxDocumentOptions, type XlsxSheetState } from './xlsxDocument';
 export { conditionalFormatsOf, type ConditionalFormatLayout } from './conditionalFormats';
 export { FormatToolbar, type FormatToolbarProps } from './FormatToolbar';
-export { formatWithNumFmt, formatGeneral, isDateFormat, type FormattedValue } from './numFmt';
+export { formatWithNumFmt, formatGeneral, isDateFormat, type FormattedValue } from '@alaarab/ogrid-core/number-format';
 export {
   styleToCss,
   colorToCss,
@@ -72,7 +72,7 @@ export {
   type BorderScope,
   type BorderLineStyle,
 } from './cellStyles';
-export { readSelection, type IMergedCell, type XlsxSelection } from './gridAdapter';
+export { SelectionStore, type IMergedCell, type XlsxSelection } from './gridAdapter';
 
 export interface MountOptions {
   streaming?: XlsxWorkbookGridProps['streaming'];
@@ -86,6 +86,8 @@ export interface MountOptions {
   density?: 'compact' | 'normal' | 'comfortable';
   height?: number | string;
   onSheetChange?: (sheetName: string) => void;
+  /** How to read typed and pasted dates such as 3/4/2024, and those in CSV files; see {@link XlsxWorkbookGridProps.dateOrder}. */
+  dateOrder?: XlsxWorkbookGridProps['dateOrder'];
   /** See {@link SheetToGridDataOptions.headerRow}. Defaults to 'auto'. */
   headerRow?: 'auto' | 'header' | 'none';
   /** Load limits for untrusted files; see {@link XlsxWorkbookGridProps.limits}. */

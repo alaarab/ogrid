@@ -1,6 +1,7 @@
 ---
 sidebar_position: 2
 title: Column Definition
+description: "Reference for IColumnDef: display, sorting, filters, editing, widths, pinning and column groups."
 ---
 
 # Column Definition
@@ -16,13 +17,16 @@ interface IColumnMeta {
   columnId: string;
   name: string;
   type?: 'text' | 'numeric' | 'date' | 'boolean';
+  dateFormat?: DateFormat;
   sortable?: boolean;
   filterable?: IColumnFilterDef;
   defaultVisible?: boolean;
   required?: boolean;
+  responsivePriority?: number;
   minWidth?: number;
   defaultWidth?: number;
   idealWidth?: number;
+  width?: string;
   pinned?: 'left' | 'right';
 }
 ```
@@ -32,13 +36,16 @@ interface IColumnMeta {
 | `columnId` | `string` | **Required** | Unique identifier for the column. Used as the key for sorting, filtering, visibility, and state persistence. Also used as the default field name for `valueGetter` if none is provided. |
 | `name` | `string` | **Required** | Display name shown in the column header. |
 | `type` | `'text' \| 'numeric' \| 'date' \| 'boolean'` | `undefined` | Column data type. Affects alignment, default editor, default filter, and display formatting. `'numeric'` right-aligns cells; `'date'` applies date formatting and a date picker editor; `'boolean'` centers cells and uses a checkbox editor. |
+| `dateFormat` | `DateFormat` | `'YYYY-MM-DD'` | Display format of a `'date'` column: `'MM/DD/YYYY'`, `'DD/MM/YYYY'`, `'YYYY-MM-DD'` or a pattern of your own. |
 | `sortable` | `boolean` | `true` | Whether the column header is clickable for sorting. |
 | `filterable` | `IColumnFilterDef` | `undefined` | Filter configuration. When provided, a filter icon appears in the column header. See [IColumnFilterDef](#icolumnfilterdef) below. |
 | `defaultVisible` | `boolean` | `true` | Whether the column is visible by default. Columns with `defaultVisible: false` can be shown via the column chooser. |
 | `required` | `boolean` | `false` | When `true`, the column cannot be hidden via the column chooser. |
+| `responsivePriority` | `number` | `undefined` | Order in which columns hide in a narrow grid when `responsiveColumns` is on. Higher numbers hide first. Columns without it never hide. See [Responsive Columns](../features/responsive-columns). |
 | `minWidth` | `number` | `undefined` | Minimum column width in pixels. The column cannot be resized below this value. |
 | `defaultWidth` | `number` | `undefined` | Default column width in pixels. |
 | `idealWidth` | `number` | `undefined` | Preferred column width in pixels. Used by the grid's auto-sizing algorithm. |
+| `width` | `string` | `undefined` | CSS width, such as `'100%'` to let a column fill the space that is left. |
 | `pinned` | `'left' \| 'right'` | `undefined` | Pin the column to the left or right edge of the grid. Pinned columns remain visible when scrolling horizontally. |
 
 ## IColumnDef&lt;T&gt;
@@ -52,11 +59,11 @@ interface IColumnDef<T> extends IColumnMeta {
   valueGetter?: (item: T) => unknown;
   valueFormatter?: (value: unknown, item: T) => string;
   clipboardFormatter?: (value: unknown, item: T) => string;
+  editFormatter?: (value: unknown, item: T) => string;
   valueParser?: (params: IValueParserParams<T>) => unknown;
   cellStyle?: CSSProperties | ((item: T) => CSSProperties);
   editable?: boolean | ((item: T) => boolean);
   cellEditor?: 'text' | 'select' | 'checkbox' | 'richSelect' | 'date' | ComponentType<ICellEditorProps<T>>;
-  cellEditorPopup?: boolean;
   cellEditorParams?: CellEditorParams;
   wrapText?: boolean | ((item: T) => boolean);
 }
@@ -76,16 +83,16 @@ interface IColumnDef<T> extends IColumnMeta {
 | `valueGetter` | `(item: T) => unknown` | `undefined` | Extracts the raw value from a row for sorting, filtering, editing, and display. When not provided, the grid reads `item[columnId]`. |
 | `valueFormatter` | `(value: unknown, item: T) => string` | `undefined` | Formats the raw value for display. Receives the value from `valueGetter` and the row data. Also used for clipboard copy when `clipboardFormatter` is not set. |
 | `clipboardFormatter` | `(value: unknown, item: T) => string` | `undefined` | Formats the raw value specifically for clipboard copy. When set, overrides `valueFormatter` for copy/paste operations. |
-| `valueParser` | `(params: IValueParserParams<T>) => unknown` | `undefined` | Parses a user-entered string back into the data type expected by your model. Used during cell editing and paste operations. |
+| `editFormatter` | `(value: unknown, item: T) => string` | `undefined` | Text that the text editor and the formula bar start with, for example `15%` for 0.15. Leaving it as it is keeps the value. Not used for formulas. |
+| `valueParser` | `(params: IValueParserParams<T>) => unknown` | `undefined` | Parses a user-entered string back into the data type expected by your model. Runs on edit, paste, fill and delete; return `undefined` to reject. `params` has `newValue`, `oldValue`, `data` (the row), `column`, and `sourceValue`: the value itself when it comes from a cell of the grid. |
 | `compare` | `(a: T, b: T) => number` | `undefined` | Custom sort comparator. Returns a negative number if `a` comes before `b`, positive if after, or `0` if equal. When not provided, the grid uses a default comparison on the `valueGetter` result. |
 
 ### Editing
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `editable` | `boolean \| ((item: T) => boolean)` | `false` | Whether cells in this column are editable. A function allows per-row control. The grid-level `editable` prop must also be `true` for editing to work. |
+| `editable` | `boolean \| ((item: T) => boolean)` | `false` | Whether cells in this column are editable. A function allows per-row control. The grid also needs `editable` and `onCellValueChanged`. |
 | `cellEditor` | `'text' \| 'select' \| 'checkbox' \| 'richSelect' \| 'date' \| ComponentType<ICellEditorProps<T>>` | `'text'` | The editor to use when a cell enters edit mode. Built-in editors: `'text'` (text input), `'select'` (dropdown), `'checkbox'` (toggle), `'richSelect'` (searchable dropdown), `'date'` (date picker). You can also pass a custom React component. |
-| `cellEditorPopup` | `boolean` | - | Custom (component) editors always render in a popup overlay; built-in editors render inline. The flag currently has no effect, so `false` does not make a custom editor inline. |
 | `wrapText` | `boolean \| ((item: T) => boolean)` | `false` | Excel's Wrap Text: the text wraps at the column width, keeps line breaks and sits at the top; the row grows to fit unless it has a manual height. See [Wrap Text](../features/wrap-text). |
 | `cellEditorParams` | `CellEditorParams` | `undefined` | Additional parameters passed to the cell editor. The shape depends on the editor type. See [CellEditorParams](#celleditorparams) below. |
 
@@ -95,21 +102,19 @@ Configuration for column header filters.
 
 ```typescript
 interface IColumnFilterDef {
-  type: 'text' | 'multiSelect' | 'people' | 'date';
+  type: 'text' | 'multiSelect' | 'people' | 'date' | 'number' | 'condition';
   filterField?: string;
-  optionsSource?: 'api' | 'static' | 'years';
-  options?: string[];
-  yearsCount?: number;
+  options?: FilterOption[];
+  multiValue?: boolean;
 }
 ```
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `type` | `'text' \| 'multiSelect' \| 'people' \| 'date'` | **Required** | Filter type. `'text'` shows a text input. `'multiSelect'` shows a list of checkboxes. `'people'` shows a people picker with search. `'date'` shows a date range picker with from/to date inputs. |
+| `type` | `'text' \| 'multiSelect' \| 'people' \| 'date' \| 'number' \| 'condition'` | **Required** | Filter type. `'text'` shows a text input. `'multiSelect'` shows a list of checkboxes. `'people'` shows a people picker with search. `'date'` shows from and to date inputs. `'number'` shows conditions with numeric operators, such as greater than and between. `'condition'` does the same with operators for the column's `type`. |
 | `filterField` | `string` | `columnId` | The field name to use in the `IFilters` record. Defaults to the column's `columnId`. Useful when multiple columns filter on the same field. |
-| `optionsSource` | `'api' \| 'static' \| 'years'` | `undefined` | Where multiSelect options come from. `'static'` uses the `options` array. `'api'` calls `dataSource.fetchFilterOptions()`. `'years'` auto-generates a list of years. |
-| `options` | `string[]` | `undefined` | Static list of filter options for `optionsSource: 'static'`. |
-| `yearsCount` | `number` | `undefined` | Number of years to generate when `optionsSource: 'years'`. |
+| `options` | `FilterOption[]` | `undefined` | Choices of a `'multiSelect'` filter, as strings or `{ value, label }` objects. Without it the grid calls `dataSource.fetchFilterOptions()`, or collects the values from its data when there is no such method. |
+| `multiValue` | `boolean` | `false` | For `'multiSelect'` filters on a column whose values are arrays. Each item becomes a choice, and the filter also offers "All of". See [Columns with array values](../features/filtering#columns-with-array-values). |
 
 ### Filter Type Examples
 
@@ -117,22 +122,21 @@ interface IColumnFilterDef {
 // Text filter
 { columnId: 'name', name: 'Name', filterable: { type: 'text' } }
 
-// Multi-select with static options
+// Multi-select with a fixed list of options
 {
   columnId: 'status',
   name: 'Status',
   filterable: {
     type: 'multiSelect',
-    optionsSource: 'static',
     options: ['Active', 'Inactive', 'Pending'],
   },
 }
 
-// Multi-select with server-side options
+// Multi-select with options from the data source, or from the rows in `data`
 {
   columnId: 'department',
   name: 'Department',
-  filterable: { type: 'multiSelect', optionsSource: 'api' },
+  filterable: { type: 'multiSelect' },
 }
 
 // People filter
@@ -142,11 +146,12 @@ interface IColumnFilterDef {
   filterable: { type: 'people' },
 }
 
-// Year filter
+// Conditions with numeric operators
 {
-  columnId: 'year',
-  name: 'Year',
-  filterable: { type: 'multiSelect', optionsSource: 'years', yearsCount: 10 },
+  columnId: 'price',
+  name: 'Price',
+  type: 'numeric',
+  filterable: { type: 'number' },
 }
 ```
 
@@ -299,16 +304,18 @@ interface ICellValueChangedEvent<T> {
   oldValue: unknown;
   newValue: unknown;
   rowIndex: number;
+  isFormulaResult?: boolean;
 }
 ```
 
 | Name | Type | Description |
 |------|------|-------------|
-| `item` | `T` | The row data object (before the change). |
+| `item` | `T` | The row data object as it was before the change. |
 | `columnId` | `string` | The column ID of the edited cell. |
 | `oldValue` | `unknown` | The value before editing. |
 | `newValue` | `unknown` | The value after editing. |
 | `rowIndex` | `number` | The row index of the edited cell. |
+| `isFormulaResult` | `boolean` | `true` when the formula engine calculated `newValue`. |
 
 ## Complete Column Definition Example
 
@@ -344,7 +351,6 @@ const columns: (IColumnDef<Employee> | IColumnGroupDef<Employee>)[] = [
         name: 'Department',
         filterable: {
           type: 'multiSelect',
-          optionsSource: 'static',
           options: ['Engineering', 'Marketing', 'Sales', 'HR'],
         },
         editable: true,

@@ -7,11 +7,10 @@
  *   const columns = [{
  *     columnId: 'priority',
  *     cellEditor: RatingEditor,
- *     cellEditorPopup: true,
  *     cellEditorParams: { maxStars: 5, allowHalf: false },
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
@@ -43,15 +42,11 @@ const starsRowStyle: React.CSSProperties = {
   padding: '8px 0',
 };
 
-const starBtnStyle: React.CSSProperties = {
-  background: 'none',
-  border: 'none',
+const starStyle: React.CSSProperties = {
   cursor: 'pointer',
   padding: '2px',
   fontSize: '28px',
   lineHeight: 1,
-  transition: 'transform 0.1s ease',
-  color: 'inherit',
 };
 
 const labelStyle: React.CSSProperties = {
@@ -101,24 +96,21 @@ export function RatingEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
 
   const displayRating = hoverRating ?? rating;
 
-  const handleStarClick = (starIndex: number, e: React.MouseEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const offsetX = e.clientX - rect.left;
-    const starWidth = rect.width;
-    const newRating = getRatingFromPosition(starIndex, offsetX, starWidth, allowHalf);
-    const clamped = clampRating(newRating, maxStars);
-    setRating(clamped);
-    onValueChange(clamped);
-    // Auto-commit on click
-    commitTimerRef.current = setTimeout(() => onCommit(), 0);
+  /** The rating at the pointer, or null between the stars. */
+  const ratingAt = (e: React.MouseEvent): number | null => {
+    const star = (e.target as Element).closest<HTMLElement>('[data-star]');
+    if (!star) return null;
+    const { left, width } = star.getBoundingClientRect();
+    return clampRating(getRatingFromPosition(Number(star.dataset.star), e.clientX - left, width, allowHalf), maxStars);
   };
 
-  const handleStarHover = (starIndex: number, e: React.MouseEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const offsetX = e.clientX - rect.left;
-    const starWidth = rect.width;
-    const hoverVal = getRatingFromPosition(starIndex, offsetX, starWidth, allowHalf);
-    setHoverRating(clampRating(hoverVal, maxStars));
+  const handleStarsClick = (e: React.MouseEvent) => {
+    const next = ratingAt(e);
+    if (next === null) return;
+    setRating(next);
+    onValueChange(next);
+    // Auto-commit on click
+    commitTimerRef.current = setTimeout(() => onCommit(), 0);
   };
 
   const handleMouseLeave = () => {
@@ -148,6 +140,8 @@ export function RatingEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
         e.preventDefault();
         onCancel();
       } else if (e.key === 'Enter') {
+        // Enter on Clear presses that button.
+        if ((e.target as Element).tagName === 'BUTTON') return;
         e.preventDefault();
         onCommit();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
@@ -187,49 +181,19 @@ export function RatingEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
       starColor = 'var(--ogrid-muted, #ccc)';
     }
 
-    const style: React.CSSProperties = {
-      ...starBtnStyle,
-      color: starColor,
-    };
-
-    if (fill === 'half') {
-      // Use a gradient mask to show half-filled star
-      return (
-        <button
-          key={starIndex}
-          type="button"
-          style={style}
-          onClick={(e) => handleStarClick(starIndex, e)}
-          onMouseMove={(e) => handleStarHover(starIndex, e)}
-          tabIndex={-1}
-          aria-label={`${starIndex + 1} of ${maxStars} stars`}
-        >
-          <span
-            style={{
-              background: `linear-gradient(90deg, #F59E0B 50%, var(--ogrid-muted, #ccc) 50%)`,
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              backgroundClip: 'text',
-            }}
-          >
-            {'\u2605'}
-          </span>
-        </button>
-      );
-    }
-
+    // A half star is a full one in two colors.
+    const half: React.CSSProperties | undefined = fill === 'half'
+      ? {
+        background: 'linear-gradient(90deg, #F59E0B 50%, var(--ogrid-muted, #ccc) 50%)',
+        WebkitBackgroundClip: 'text',
+        WebkitTextFillColor: 'transparent',
+        backgroundClip: 'text',
+      }
+      : undefined;
     return (
-      <button
-        key={starIndex}
-        type="button"
-        style={style}
-        onClick={(e) => handleStarClick(starIndex, e)}
-        onMouseMove={(e) => handleStarHover(starIndex, e)}
-        tabIndex={-1}
-        aria-label={`${starIndex + 1} of ${maxStars} stars`}
-      >
-        {starChar}
-      </button>
+      <span key={starIndex} data-star={starIndex} style={{ ...starStyle, color: starColor }}>
+        <span style={half}>{starChar}</span>
+      </span>
     );
   };
 
@@ -237,11 +201,14 @@ export function RatingEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: popup editor root; onMouseDown only stops propagation so the grid does not treat clicks as outside-clicks. Keyboard is handled by the role="slider" stars row below.
     // biome-ignore lint/a11y/noStaticElementInteractions: see above — propagation guard, not an interactive control
     <div ref={rootRef} style={rootStyle} onMouseDown={(e) => e.stopPropagation()}>
-      {/* Stars row: the role="slider" element, kept separate from Clear so the
-          button is not flattened as a presentational slider child. */}
+      {/* Stars row: the role="slider" element. What is in a slider is only looks for
+          a screen reader, so the stars aren't buttons, and Clear is outside. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: keys are handled by the listener on the root (arrow keys, Enter) */}
       <div
         ref={starsRef}
         style={starsRowStyle}
+        onClick={handleStarsClick}
+        onMouseMove={(e) => setHoverRating(ratingAt(e) ?? hoverRating)}
         onMouseLeave={handleMouseLeave}
         tabIndex={0}
         role="slider"

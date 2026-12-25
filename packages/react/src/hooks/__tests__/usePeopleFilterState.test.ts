@@ -453,7 +453,7 @@ describe('usePeopleFilterState', () => {
 describe('usePeopleFilterState with an inline peopleSearch (D17)', () => {
   it('a re-render with a new search function does not cancel the search in flight', async () => {
     let resolve: (users: UserLike[]) => void = () => {};
-    const search = jest.fn(() => new Promise<UserLike[]>((r) => { resolve = r; }));
+    const search = jest.fn((_query: string) => new Promise<UserLike[]>((r) => { resolve = r; }));
     const { result, rerender } = renderHook(
       ({ tick }: { tick: number }) =>
         usePeopleFilterState({

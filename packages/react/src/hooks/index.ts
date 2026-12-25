@@ -200,7 +200,6 @@ export { useGridDragDrop, OGRID_ROW_DRAG_MIME } from './useGridDragDrop';
 export type {
   UseGridDragDropParams,
   UseGridDragDropResult,
-  CellDropEvent,
   RowDropLine,
 } from './useGridDragDrop';
 export { useVirtualScroll } from './useVirtualScroll';

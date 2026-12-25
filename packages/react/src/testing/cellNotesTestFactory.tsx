@@ -5,6 +5,7 @@
  * createCellNotesTests(OGrid).
  */
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 import { render, fireEvent, act, screen, waitFor } from '@testing-library/react';
 import type { IOGridProps, IOGridApi, IColumnDef, ICellNote } from '../types';
 
@@ -200,6 +201,15 @@ export function createCellNotesTests(OGrid: OGridComponent): void {
       fireEvent.keyDown(textarea, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(onCellNotesChange).not.toHaveBeenCalled();
+    });
+
+    it('a grid rendered on the server is the same in the browser', () => {
+      const grid = <OGrid {...({ columns, data: rows, getRowId: (r: Row) => r.id, defaultCellNotes: notes, sideBar: true } as IOGridProps<Row>)} />;
+      // A server keeps counting between requests, so counted ids would differ.
+      const ids = () => Array.from(renderToString(grid).matchAll(/ id="(ogrid-[^"]+)"/g), (match) => match[1]);
+      const first = ids();
+      expect(first.length).toBeGreaterThan(notes.length);
+      expect(ids()).toEqual(first);
     });
 
     it('saving empty text deletes the note', async () => {

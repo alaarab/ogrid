@@ -9,6 +9,7 @@
  * change.
  */
 
+import { toDateTimestamp } from '../workers/sortFilterPrimitives';
 import type { IColumnDef } from '../types/columnTypes';
 import type {
   ConditionalFormatDatePeriod,
@@ -115,14 +116,10 @@ function toNumber(v: unknown): number | undefined {
   return undefined;
 }
 
-function toDate(v: unknown): Date | undefined {
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? undefined : v;
-  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) {
-    // Date-only ISO strings are local dates, not UTC midnight.
-    const d = v.length === 10 ? new Date(`${v}T00:00:00`) : new Date(v);
-    return Number.isNaN(d.getTime()) ? undefined : d;
-  }
-  return undefined;
+/** The day a cell shows, as days since 1970. That is the UTC day, as everywhere in the grid. */
+function dayOf(v: unknown): number | undefined {
+  const time = v instanceof Date || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) ? toDateTimestamp(v) : Number.NaN;
+  return Number.isNaN(time) ? undefined : Math.floor(time / DAY_MS);
 }
 
 function textOf(v: unknown): string {
@@ -165,24 +162,25 @@ function compareValues(a: unknown, b: unknown): number | undefined {
 // Date periods
 // ---------------------------------------------------------------------------
 
-function dayStart(d: Date, addDays = 0): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + addDays).getTime();
-}
+const DAY_MS = 86_400_000;
 
-/** [start, end) of a period in local time. Weeks start on Sunday, as in Excel. */
-function periodBounds(period: ConditionalFormatDatePeriod, now: Date): [number, number] {
-  const weekStart = -now.getDay();
+/** [first, last] day of a period, as days since 1970. "Today" is the one on the user's calendar. Weeks start on Sunday, as in Excel. */
+function periodDays(period: ConditionalFormatDatePeriod, now: Date): [number, number] {
+  const [year, month] = [now.getFullYear(), now.getMonth()];
+  const today = Date.UTC(year, month, now.getDate()) / DAY_MS;
+  const sunday = today - now.getDay();
+  const monthDays = (offset: number): [number, number] => [Date.UTC(year, month + offset, 1) / DAY_MS, Date.UTC(year, month + offset + 1, 0) / DAY_MS];
   switch (period) {
-    case 'yesterday': return [dayStart(now, -1), dayStart(now)];
-    case 'today': return [dayStart(now), dayStart(now, 1)];
-    case 'tomorrow': return [dayStart(now, 1), dayStart(now, 2)];
-    case 'last7Days': return [dayStart(now, -6), dayStart(now, 1)];
-    case 'lastWeek': return [dayStart(now, weekStart - 7), dayStart(now, weekStart)];
-    case 'thisWeek': return [dayStart(now, weekStart), dayStart(now, weekStart + 7)];
-    case 'nextWeek': return [dayStart(now, weekStart + 7), dayStart(now, weekStart + 14)];
-    case 'lastMonth': return [new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth(), 1).getTime()];
-    case 'thisMonth': return [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime()];
-    case 'nextMonth': return [new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth() + 2, 1).getTime()];
+    case 'yesterday': return [today - 1, today - 1];
+    case 'today': return [today, today];
+    case 'tomorrow': return [today + 1, today + 1];
+    case 'last7Days': return [today - 6, today];
+    case 'lastWeek': return [sunday - 7, sunday - 1];
+    case 'thisWeek': return [sunday, sunday + 6];
+    case 'nextWeek': return [sunday + 7, sunday + 13];
+    case 'lastMonth': return monthDays(-1);
+    case 'thisMonth': return monthDays(0);
+    case 'nextMonth': return monthDays(1);
   }
 }
 
@@ -240,8 +238,11 @@ interface RuleStats {
   counts: Map<string, number>;
 }
 
+interface RuleRange { columnIds: ReadonlySet<string>; start: number; end: number; isWhole: boolean }
+
 interface RuleState<T> {
   rule: IConditionalFormatRule<T>;
+  ranges: RuleRange[];
   anchorCol: number;
   anchorRow: number;
   stats?: RuleStats;
@@ -308,8 +309,9 @@ export function createConditionalFormatter<T>(
   const ordered = rules.map((rule, index) => ({ rule, index })).sort(compareRulePriority);
   for (const { rule } of ordered) {
     const anchorCol = rule.columnIds.reduce((m, id) => Math.min(m, colIndex.get(id) ?? Number.POSITIVE_INFINITY), Number.POSITIVE_INFINITY);
-    const state: RuleState<T> = { rule, anchorCol: Number.isFinite(anchorCol) ? anchorCol : 0, anchorRow: rule.rows?.start ?? 0 };
-    for (const id of new Set(rule.columnIds)) {
+    const ranges = [rule, ...(rule.moreRanges ?? [])].map(({ columnIds, rows }) => ({ columnIds: new Set(columnIds), start: Math.max(0, rows?.start ?? 0), end: rows?.end ?? Number.POSITIVE_INFINITY, isWhole: !rows }));
+    const state: RuleState<T> = { rule, ranges, anchorCol: Number.isFinite(anchorCol) ? anchorCol : 0, anchorRow: rule.rows?.start ?? 0 };
+    for (const id of new Set(ranges.flatMap(({ columnIds }) => [...columnIds]))) {
       if (!colIndex.has(id)) continue;
       let list = byColumn.get(id);
       if (!list) { list = []; byColumn.set(id, list); }
@@ -331,37 +333,34 @@ export function createConditionalFormatter<T>(
     return rowOf.get(item) ?? -1;
   };
 
-  const rowApplies = (rule: IConditionalFormatRule<T>, item: T, row: number): boolean => {
-    if (rule.rows) {
-      if (row < 0) return false;
-      if (rule.rows.start != null && row < rule.rows.start) return false;
-      if (rule.rows.end != null && row > rule.rows.end) return false;
-    }
-    return !rule.rowFilter || rule.rowFilter(item, row);
-  };
+  const isIn = ({ columnIds, start, end, isWhole }: RuleRange, row: number, columnId: string) => columnIds.has(columnId) && (isWhole || (row >= start && row <= end));
+  const cellApplies = ({ rule, ranges }: RuleState<T>, item: T, row: number, columnId: string): boolean =>
+    ranges.some((range) => isIn(range, row, columnId)) && (!rule.rowFilter || rule.rowFilter(item, row));
 
   const statsOf = (state: RuleState<T>): RuleStats => {
     if (state.stats) return state.stats;
     const { rule } = state;
     const numbers: number[] = [];
     const counts = new Map<string, number>();
-    const cols = rule.columnIds.map((id) => colIndex.get(id)).filter((i): i is number => i !== undefined);
     const wantsCounts = rule.type === 'duplicateValues';
-    const start = Math.max(0, rule.rows?.start ?? 0);
-    const end = Math.min(items.length - 1, rule.rows?.end ?? items.length - 1);
-    for (let r = start; r <= end; r++) {
-      const item = items[r];
-      // Server-side sheets hold only the current page; earlier rows are holes.
-      if (item === undefined) continue;
-      if (rule.rowFilter && !rule.rowFilter(item, r)) continue;
-      for (const c of cols) {
-        const v = readValue(item, columns[c] as IColumnDef<T>, r, c);
-        if (wantsCounts) {
-          const key = duplicateKey(v);
-          if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
-        } else {
-          const n = toNumber(v);
-          if (n !== undefined) numbers.push(n);
+    for (const [at, { columnIds, start, end }] of state.ranges.entries()) {
+      const before = state.ranges.slice(0, at);
+      for (let r = start; r <= Math.min(end, items.length - 1); r++) {
+        const item = items[r];
+        // Server-side sheets hold only the current page; earlier rows are holes.
+        if (item === undefined || (rule.rowFilter && !rule.rowFilter(item, r))) continue;
+        for (const id of columnIds) {
+          const c = colIndex.get(id);
+          // A cell in two of the ranges counts once.
+          if (c === undefined || before.some((range) => isIn(range, r, id))) continue;
+          const v = readValue(item, columns[c] as IColumnDef<T>, r, c);
+          if (wantsCounts) {
+            const key = duplicateKey(v);
+            if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+          } else {
+            const n = toNumber(v);
+            if (n !== undefined) numbers.push(n);
+          }
         }
       }
     }
@@ -425,12 +424,11 @@ export function createConditionalFormatter<T>(
         return ok ? { style: rule.style } : false;
       }
       case 'dateOccurring': {
-        const d = toDate(value);
-        if (!d) return false;
-        let bounds = state.resolved as [number, number] | undefined;
-        if (!bounds) { bounds = periodBounds(rule.period, now); state.resolved = bounds; }
-        const t = d.getTime();
-        return t >= bounds[0] && t < bounds[1] ? { style: rule.style } : false;
+        const day = dayOf(value);
+        if (day === undefined) return false;
+        let days = state.resolved as [number, number] | undefined;
+        if (!days) { days = periodDays(rule.period, now); state.resolved = days; }
+        return day >= days[0] && day <= days[1] ? { style: rule.style } : false;
       }
       case 'duplicateValues': {
         const key = duplicateKey(value);
@@ -561,7 +559,7 @@ export function createConditionalFormatter<T>(
     let hasValue = false;
     let result: ICellConditionalFormat | undefined;
     for (const state of list) {
-      if (!rowApplies(state.rule, item, row)) continue;
+      if (!cellApplies(state, item, row, columnId)) continue;
       if (!hasValue) { value = readValue(item, columns[col] as IColumnDef<T>, row, col); hasValue = true; }
       const hit = evaluate(state, value, item, row, col);
       if (!hit) continue;

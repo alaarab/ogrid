@@ -48,6 +48,8 @@ export type {
   IGridColumnState,
   IColumnVisibilityState,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IRowsChangeEvent,
   IColumnsChangeEvent,
   IGridHidingActions,
@@ -70,7 +72,73 @@ export type {
   IDateFilterValue,
   IVirtualScrollConfig,
   IColumnReorderConfig,
+  ISheetDef,
+  IHostFormulaEngine,
+  ICellsCopiedEvent,
+  ICellsMovedEvent,
+  IPasteOverflowEvent,
 } from '@alaarab/ogrid-react';
+// Types that the ones above refer to
+export type {
+  PageSize,
+  ISortModelItem,
+  SortModel,
+  ConditionFilterKind,
+  ConditionOperator,
+  IFilterCondition,
+  IConditionFilterValue,
+  DateFormat,
+  IResponsiveColumnsConfig,
+  IDataValidationContext,
+  IDataValidationChange,
+  IConditionalFormatRuleBase,
+  IConditionalFormatCellValueRule,
+  IConditionalFormatTextRule,
+  IConditionalFormatDateRule,
+  IConditionalFormatDuplicateRule,
+  IConditionalFormatTopBottomRule,
+  IConditionalFormatAverageRule,
+  IConditionalFormatBlankRule,
+  IConditionalFormatFormulaRule,
+  IConditionalFormatPredicateRule,
+  IConditionalFormatColorScaleRule,
+  IConditionalFormatDataBarRule,
+  IConditionalFormatIconSetRule,
+} from '@alaarab/ogrid-core';
+// Formulas: custom functions, limits, recalculation results and data accessors
+export type {
+  IFormulaFunction,
+  IFormulaContext,
+  IFormulaLimits,
+  IEvaluator,
+  IGridDataAccessor,
+  IRecalcResult,
+  ISpillRange,
+  ICellAddress,
+  ICellRange,
+  CellKey,
+  FormulaErrorType,
+  ASTNode,
+  BinaryOp,
+} from '@alaarab/ogrid-core';
+export type {
+  FormulaEngine,
+  FormulaError,
+  NumberLiteral,
+  StringLiteral,
+  BooleanLiteral,
+  ErrorNode,
+  NameNode,
+  ValueNode,
+  SpillRefNode,
+  AreasNode,
+  FormulaFunctionCategory,
+  CellRefNode,
+  RangeNode,
+  FunctionCallNode,
+  BinaryOpNode,
+  UnaryOpNode,
+} from '@alaarab/ogrid-core/formula';
 export { toUserLike, isInSelectionRange, normalizeSelectionRange, isWindowedDataSource } from '@alaarab/ogrid-react';
 
 // Hooks
@@ -414,7 +482,7 @@ export type {
 export { useCellDragSource, useGridDragDrop } from '@alaarab/ogrid-react';
 export type {
   IRowOrderChange, ICellDropEvent, UseCellDragSourceParams, CellDragSourceProps,
-  CellDragPayload, UseGridDragDropParams, UseGridDragDropResult, CellDropEvent, RowDropLine,
+  CellDragPayload, UseGridDragDropParams, UseGridDragDropResult, RowDropLine,
 } from '@alaarab/ogrid-react';
-export type { IDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
+export type { IDataValidationRule, IDataValidationRuleBase, IListDataValidationRule, IComparisonDataValidationRule, ICustomDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
 export type { IFilterValidationResult, IInvalidFilter } from '@alaarab/ogrid-core';

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { FormulaEngine } from '../formulaEngine';
 import { FormulaError } from '../types';
-import { adjustFormulaReferences, formatAddress } from '../cellAddressUtils';
+import { formatAddress } from '../cellAddressUtils';
+import { adjustFormulaReferences } from '../referenceRewriter';
 import { toNumber } from '../evaluator';
 
 function grid(data: unknown[][] = []) {
@@ -147,7 +148,7 @@ describe('T4/T5 cluster regressions', () => {
   });
   it('F19: every function maps non-finite results to NUM', () => {
     const { calc } = grid();
-    for (const f of ['POWER(10,400)', 'EXP(1000)', 'ROUND(1,400)', 'SQRT(-1)']) error(calc(`=${f}`), '#NUM!');
+    for (const f of ['POWER(10,400)', 'EXP(1000)', 'ROUNDUP(1,-400)', 'SQRT(-1)']) error(calc(`=${f}`), '#NUM!');
   });
   it('F20: ranges, single references and horizontal INDEX', () => {
     const { calc } = grid([[2, 20]]);
@@ -196,6 +197,16 @@ describe('T4/T5 cluster regressions', () => {
     expect(calc('=TEXT(7,"000")')).toBe('007');
     expect(calc('=TEXT(7,"""0""0")')).toBe('07');
     expect(calc('=TEXT(-7,"0;;0")')).toBe('');
+    expect(calc('=TEXT(1.5,".00")')).toBe('1.50');
+    expect(calc('=TEXT(1234567,"0.0,,")')).toBe('1.2');
+    expect(calc('=TEXT(1.5,"[h]:mm")')).toBe('36:00');
+    expect(calc('=TEXT(5551234567,"(000) 000-0000")')).toBe('(555) 123-4567');
+    expect(calc('=TEXT(12345,"0.00E+00")')).toBe('1.23E+04');
+    expect(calc('=TEXT(1.5,"General")')).toBe('1.5');
+    expect(calc('=TEXT("ab","@!")')).toBe('ab');
+    expect(calc('=TEXT(TRUE,"0")')).toBe('TRUE');
+    expect(calc('=TEXT(5,"")')).toBe('');
+    expect((calc('=TEXT(-1,"yyyy")') as FormulaError).type).toBe('#VALUE!');
   });
   it('F26: mixed types order number < text < boolean', () => {
     const { calc } = grid([[0], [null]]);
@@ -204,6 +215,40 @@ describe('T4/T5 cluster regressions', () => {
     expect(calc('=TRUE>5')).toBe(true);
     expect(calc('=IF(A1="","blank",A1*2)')).toBe(0);
     expect(calc('=A2=0')).toBe(true);
+  });
+  it('IRR finds rates Newton\'s method alone does not', () => {
+    const { calc } = grid();
+    expect(calc('=IRR({-100,39,59,55,20})')).toBeCloseTo(0.2809484, 6);
+    expect(calc('=IRR({-1000,5,5,5000})')).toBeCloseTo(0.7126199, 6);
+    expect(calc('=IRR({-100,20,20,20})')).toBeCloseTo(-0.2176272, 6);
+    expect(calc('=IRR({-1,50})')).toBeCloseTo(49, 6);
+    expect((calc('=IRR({1,2,3})') as FormulaError).type).toBe('#NUM!');
+  });
+  it('YEARFRAC counts days as Excel does', () => {
+    const { calc } = grid();
+    const fraction = (start: string, end: string, basis: number) => calc(`=YEARFRAC("${start}","${end}",${basis})`);
+    expect(fraction('2020-02-29', '2021-02-28', 1)).toBeCloseTo(365 / 366, 12);
+    expect(fraction('2023-02-28', '2023-08-31', 0)).toBeCloseTo(0.5, 12);
+    expect(fraction('2023-01-15', '2024-01-15', 1)).toBe(1);
+    expect(fraction('2024-02-01', '2025-01-31', 1)).toBeCloseTo(365 / 366, 12);
+    expect(fraction('2024-07-01', '2024-01-01', 0)).toBe(0.5);
+    expect(fraction('2023-01-31', '2023-03-31', 4)).toBeCloseTo(60 / 360, 12);
+  });
+  it('text of a number, a date or a time counts as one', () => {
+    const { calc } = grid();
+    for (const [text, expected] of [['1/15/2024', 45306], ['2024-01-15', 45306], ['15-Jan-24', 45306], ['Jan 15, 2024', 45306], ['1/1/1900', 1], ['3/1/1900', 61], ['6:00', 0.25], ['12:00 AM', 0], ['1/15/2024 6:00 PM', 45306.75], ['($1,200.50)', -1200.5], ['-5%', -0.05], ['€ 7', 7]] as const) {
+      expect(calc(`=VALUE("${text}")`)).toBeCloseTo(expected, 9);
+      expect(calc(`="${text}"*1`)).toBeCloseTo(expected, 9);
+    }
+    for (const text of ['', ' ', '1 2', 'abc', '2/30/2024', '13:00 PM', '0x10', 'Infinity', '1-2', '--5', '$', '5-6-7-8']) expect(calc(`=VALUE("${text}")`)).toBeInstanceOf(FormulaError);
+  });
+  it('XLOOKUP takes the last of equal matches when it searches from the end', () => {
+    const { calc } = grid();
+    expect(calc('=XLOOKUP(2,{1,2,2,3},{"a","b","c","d"},"none",0,-1)')).toBe('c');
+    expect(calc('=XLOOKUP(2.5,{1,2,2,3},{"a","b","c","d"},"none",-1,-1)')).toBe('c');
+    expect(calc('=XLOOKUP(2.5,{1,2,2,3},{"a","b","c","d"},"none",-1)')).toBe('b');
+    expect(calc('=XLOOKUP(2.5,{4,3,3},{"a","b","c"},"none",1,-1)')).toBe('c');
+    expect(calc('=XLOOKUP(9,{1,2},{"a","b"},"none",1)')).toBe('none');
   });
   it('F27: RATE converges for ordinary long loans', () => {
     const { calc } = grid();
@@ -245,7 +290,7 @@ describe('T4 resource bounds', () => {
     expect(calc('=MDETERM(A1:L12)', 13)).toBe(4096);
     error(calc('=MDETERM(A1:BM65)', 65), '#VALUE!');
     expect(grid([[0, 2], [3, 4]]).calc('=MDETERM(A1:B2)')).toBe(-6);
-    expect(grid().calc('=MDETERM(A1:L12)', 13)).toBe(0);
+    error(grid().calc('=MDETERM(A1:L12)', 13), '#VALUE!');
   });
   it('F03: matrix arrays preserve all results within the work limit', () => {
     const { engine, accessor } = grid([[1, 2, 3, 4, 5, 6], [0, 1, 0, 7, 8, 9], [0, 0, 1, 10, 11, 12]]);
@@ -267,7 +312,7 @@ describe('T4 resource bounds', () => {
   it('F08: small range reads never scan unrelated formula row sets', () => {
     const { engine, accessor } = grid([[1], [2]]);
     engine.setFormula(0, 1000, '=9', accessor);
-    const index = (engine as unknown as { formulaRowsByCol: Map<number, Set<number>> }).formulaRowsByCol;
+    const index = (engine as unknown as { formulaCells: Map<string, { byCol: Map<number, Set<number>> }> }).formulaCells.get('')!.byCol;
     const rows = index.get(0)!;
     rows[Symbol.iterator] = () => { throw new Error('scanned unrelated formula rows'); };
     engine.setFormula(10, 0, '=SUM(A1:A2)', accessor);
@@ -286,7 +331,7 @@ describe('T4 resource bounds', () => {
     engine.setFormula(10, 0, '=COUNTIF(A1:A1000000,"")', accessor);
     expect(engine.getValue(10, 0)).toBe(999998);
     engine.setFormula(10, 0, '=INDEX(A1:A1000000,1000000)', accessor);
-    expect(engine.getValue(10, 0)).toBeNull();
+    expect(engine.getValue(10, 0)).toBeUndefined();
     engine.setFormula(10, 0, '=ROWS(A1:A1000000)', accessor);
     expect(engine.getValue(10, 0)).toBe(1000000);
   });

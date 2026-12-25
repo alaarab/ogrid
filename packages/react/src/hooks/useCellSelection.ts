@@ -5,6 +5,7 @@ import { rangesEqual } from '../utils';
 import { createDragRangeMarker, dataCellAtPoint } from './dragRangeMarker';
 import { useLatestRef } from './useLatestRef';
 import type { ISelectionRange, IActiveCell } from '../types';
+import { viewOf } from '../utils/domScope';
 
 export interface UseCellSelectionParams {
   colOffset: number;
@@ -173,7 +174,7 @@ export function useCellSelection(params: UseCellSelectionParams): UseCellSelecti
 
       // Create overlay element on first use
       if (!overlayEl) {
-        overlayEl = document.createElement('div');
+        overlayEl = overlayContainer.ownerDocument.createElement('div');
         overlayEl.style.position = 'absolute';
         overlayEl.style.border = '2px solid var(--ogrid-selection, var(--ogrid-selection-color, #217346))';
         overlayEl.style.pointerEvents = 'none';
@@ -407,24 +408,24 @@ export function useCellSelection(params: UseCellSelectionParams): UseCellSelecti
 
     // Window listeners exist only for the duration of a drag (pointerDown to
     // pointerUp), so idle grids add no global per-pointermove work.
-    let listening = false;
+    let listening: Window | null = null;
     function attachListeners() {
       if (listening) return;
-      listening = true;
-      window.addEventListener('pointermove', onMove, true);
-      window.addEventListener('pointerup', onUp, true);
+      listening = viewOf(wrapperRef.current);
+      listening.addEventListener('pointermove', onMove, true);
+      listening.addEventListener('pointerup', onUp, true);
       // A cancelled pointer (touch pan takeover) or a lost window never sends
       // pointerup; end the drag at the last range instead of staying stuck.
-      window.addEventListener('pointercancel', onUp, true);
-      window.addEventListener('blur', onUp);
+      listening.addEventListener('pointercancel', onUp, true);
+      listening.addEventListener('blur', onUp);
     }
     function detachListeners() {
       if (!listening) return;
-      listening = false;
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onUp, true);
-      window.removeEventListener('blur', onUp);
+      listening.removeEventListener('pointermove', onMove, true);
+      listening.removeEventListener('pointerup', onUp, true);
+      listening.removeEventListener('pointercancel', onUp, true);
+      listening.removeEventListener('blur', onUp);
+      listening = null;
     }
     attachDragListenersRef.current = attachListeners;
     // Effect re-ran mid-drag: keep listening so the drag can still end.

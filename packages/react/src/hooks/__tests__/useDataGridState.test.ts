@@ -163,7 +163,7 @@ describe('useDataGridState', () => {
   });
 
   it('aggregates the selection when statusBar is on', () => {
-    const props: IOGridDataGridProps<Row> = { ...defaultProps, statusBar: true };
+    const props: IOGridDataGridProps<Row> = { ...defaultProps, statusBar: { totalCount: defaultProps.items.length } };
     const wrapperRef = { current: document.createElement('div') };
     const { result } = renderHook(() => useDataGridState<Row>({ props, wrapperRef }));
     act(() => {
@@ -655,7 +655,8 @@ describe('useDataGridState host-managed undo/redo (D03)', () => {
       { wrapper }
     );
     const item = defaultProps.items[0]!;
-    act(() => result.current.viewModels.cellDescriptorInput.onCellValueChanged?.({ item, columnId: 'name', oldValue: 'Alice', newValue: 'Al', rowIndex: 0 }));
+    const edit = result.current.viewModels.cellDescriptorInput.onCellValueChanged as NonNullable<IOGridDataGridProps<Row>['onCellValueChanged']>;
+    act(() => edit({ item, columnId: 'name', oldValue: 'Alice', newValue: 'Al', rowIndex: 0 }));
     expect(onCellValueChanged).toHaveBeenCalledTimes(1);
     act(() => result.current.interaction.onUndo?.());
     expect(onUndo).toHaveBeenCalledTimes(1);

@@ -6,12 +6,21 @@ Pure TypeScript types, grid algorithms and utilities, with no runtime dependenci
 npm install @alaarab/ogrid-core
 ```
 
-The formula engine has 191 registered built-in functions plus evaluator-level `LET` bindings, dynamic arrays/spill references, dependency recalculation and custom functions. Import it without React:
+The formula engine has more than 190 built-in functions, plus evaluator-level `LET` bindings, dynamic arrays/spill references, dependency recalculation and custom functions. Import it without React:
 
 ```ts
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
 
 export const engine = new FormulaEngine();
+```
+
+The engine has the functions that most sheets use. The rest of Excel's, such as `NORM.DIST`, `PRICE`, `HEX2DEC` and `TAKE`, are a separate download:
+
+```ts
+import { FormulaEngine } from '@alaarab/ogrid-core/formula';
+import { excelFunctions } from '@alaarab/ogrid-core/formula/excel-functions';
+
+export const engine = new FormulaEngine({ customFunctions: excelFunctions });
 ```
 
 Formula autocomplete metadata and helpers are also available at `@alaarab/ogrid-core/formula/assist`. The React kits re-export core's shared types and utilities; direct consumers can import `IColumnDef`, `IDataSource` and `IOGridApi` from the main entry.

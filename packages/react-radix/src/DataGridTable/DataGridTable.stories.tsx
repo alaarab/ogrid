@@ -356,7 +356,6 @@ export const EditableCustomPopup: Story = {
         name: 'Notes',
         editable: true,
         cellEditor: NotesPopupEditor as React.ComponentType<ICellEditorProps<RowWithNotes>>,
-        cellEditorPopup: true,
         renderCell: (item) => <span>{item.notes || '\u2014'}</span>,
       },
     ];
@@ -877,7 +876,6 @@ export const DatePickerEditorStory: Story = {
         type: 'date',
         editable: true,
         cellEditor: DatePickerEditor as React.ComponentType<ICellEditorProps<DatePickerRow>>,
-        cellEditorPopup: true,
         minWidth: 140,
       },
       {
@@ -959,7 +957,6 @@ export const PremiumInputs: Story = {
         name: 'Rating',
         editable: true,
         cellEditor: RatingEditor as React.ComponentType<ICellEditorProps<PremiumInputsItem>>,
-        cellEditorPopup: true,
         cellEditorParams: { maxStars: 5 },
         defaultWidth: 100,
       },
@@ -968,7 +965,6 @@ export const PremiumInputs: Story = {
         name: 'Color',
         editable: true,
         cellEditor: ColorPickerEditor as React.ComponentType<ICellEditorProps<PremiumInputsItem>>,
-        cellEditorPopup: true,
         defaultWidth: 100,
       },
       {
@@ -976,7 +972,6 @@ export const PremiumInputs: Story = {
         name: 'Progress',
         editable: true,
         cellEditor: SliderEditor as React.ComponentType<ICellEditorProps<PremiumInputsItem>>,
-        cellEditorPopup: true,
         cellEditorParams: { min: 0, max: 100, step: 5 },
         valueFormatter: (v: unknown) => v != null ? `${v}%` : '',
         defaultWidth: 100,
@@ -986,7 +981,6 @@ export const PremiumInputs: Story = {
         name: 'Tags',
         editable: true,
         cellEditor: TagsEditor as React.ComponentType<ICellEditorProps<PremiumInputsItem>>,
-        cellEditorPopup: true,
         cellEditorParams: {
           // Predefined tag set - allowCreate: false restricts to these values only.
           // This also enables multi-select dropdown mode (all options shown, checkboxes).
@@ -1070,7 +1064,6 @@ export const TimePickerEditorStory: Story = {
         name: 'Time (US 12-hr)',
         editable: true,
         cellEditor: TimePickerEditor as React.ComponentType<ICellEditorProps<ScheduleRow>>,
-        cellEditorPopup: true,
         cellEditorParams: { minuteStep: 15 },
         minWidth: 140,
       },
@@ -1153,7 +1146,6 @@ export const DateTimePickerEditorStory: Story = {
         name: 'Date & Time',
         editable: true,
         cellEditor: DateTimePickerEditor as React.ComponentType<ICellEditorProps<EventRow>>,
-        cellEditorPopup: true,
         cellEditorParams: { minuteStep: 15 },
         minWidth: 180,
       },

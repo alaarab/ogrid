@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 /** Shared WAI-ARIA sheet tabs for the loaded editor and progressive preview. */
 export function WorkbookSheetTabs({ sheetNames, active, onSelect, idBase, tabColors }: {
@@ -11,8 +11,9 @@ export function WorkbookSheetTabs({ sheetNames, active, onSelect, idBase, tabCol
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = sheetNames.length - 1;
-    const next = event.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
-      : event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
+    const isMirrored = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const next = event.key === (isMirrored ? 'ArrowLeft' : 'ArrowRight') ? (index === last ? 0 : index + 1)
+      : event.key === (isMirrored ? 'ArrowRight' : 'ArrowLeft') ? (index === 0 ? last : index - 1)
       : event.key === 'Home' ? 0
       : event.key === 'End' ? last : -1;
     const name = sheetNames[next];
@@ -21,6 +22,14 @@ export function WorkbookSheetTabs({ sheetNames, active, onSelect, idBase, tabCol
     onSelect(name);
     tabRefs.current.get(name)?.focus();
   };
+  // Only the row of tabs scrolls: scrollIntoView would move the page.
+  useLayoutEffect(() => {
+    const tab = tabRefs.current.get(active);
+    const row = tab?.parentElement;
+    if (!tab || !row) return;
+    const a = tab.getBoundingClientRect(), b = row.getBoundingClientRect();
+    row.scrollLeft += Math.min(0, a.left - b.left) || Math.max(0, a.right - b.right);
+  }, [active]);
   if (sheetNames.length < 2) return null;
   return (
     <div role="tablist" aria-label="Workbook sheets" style={tabsStyle}>

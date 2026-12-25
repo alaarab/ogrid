@@ -37,8 +37,8 @@ describe('core value regressions', () => {
   });
 
   it('derives a labeled blank option and sorts numeric options naturally', () => {
-    const rows = [10, 9, null, '', undefined, 'null', '(Blanks)'].map(value => ({ value }));
-    const options = deriveFilterOptionsFromData(rows, [{ ...column, filterable: { type: 'multiSelect' } }]).value;
+    const rows = [10, 9, null, '', undefined, 'null', '(Blanks)'].map((value): Row => ({ value }));
+    const options = deriveFilterOptionsFromData(rows, [{ ...column, filterable: { type: 'multiSelect' as const } }]).value;
     expect(options).toEqual(['', '(Blanks)', '9', '10', 'null']);
     expect(getFilterOptionLabel(options[0]!)).toBe('(Blanks)');
     expect(processClientSideData(rows, [column], { value: { type: 'multiSelect', value: [''] } })).toEqual(rows.slice(2, 5));
@@ -47,10 +47,10 @@ describe('core value regressions', () => {
 
   it('displays boolean strings using their parsed boolean value', () => {
     for (const value of [false, 'false', 'FALSE', '0', 0, '', 'no']) {
-      expect(resolveCellDisplayContent({ ...column, type: 'boolean' }, { value }, value)).toBe('False');
+      expect(resolveCellDisplayContent<Row>({ ...column, type: 'boolean' }, { value }, value)).toBe('False');
     }
     for (const value of [true, 'true', '1', 1, 'yes', 'Y', 2]) {
-      expect(resolveCellDisplayContent({ ...column, type: 'boolean' }, { value }, value)).toBe('True');
+      expect(resolveCellDisplayContent<Row>({ ...column, type: 'boolean' }, { value }, value)).toBe('True');
     }
   });
 
@@ -142,6 +142,7 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
       import { formatDateForDisplay, parseUserInputDate } from ${JSON.stringify(utils + 'dateFormatter.ts')};
       import { processClientSideData, toDateTimestamp } from ${JSON.stringify(utils + 'clientSideData.ts')};
       import { dateParser } from ${JSON.stringify(utils + 'valueParsers.ts')};
+      import { createConditionalFormatter } from ${JSON.stringify(utils + 'conditionalFormatting.ts')};
       import { buildWorkerSource, extractValueMatrix } from ${JSON.stringify(utils + 'workerSortFilter.ts')};
       assert.notEqual(new Date(2024, 0, 15).getTimezoneOffset(), 0);
       const column = { columnId: 'value', name: 'Date', type: 'date' };
@@ -159,6 +160,25 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
         new Function('self', buildWorkerSource())(self);
         self.onmessage({ data: { type: 'sort-filter', requestId: 1, values: extractValueMatrix(rows, [column]), columnMeta: [{ type: 'date', index: 0 }], filters: { 0: { type: 'date', value: { from: day, to: day } } } } });
         assert.deepEqual(response.indices, [0]);
+      }
+      for (const text of ['Thu Mar 12 2020', 'Mar 12, 2020', '3/12/2020', 'Tue, 12 Mar 2020 23:30:00 GMT', 'Thu, 12 Mar 2020 00:30:00 GMT']) {
+        assert.equal(dateParser({ newValue: text, oldValue: '', data: {}, column }), '2020-03-12');
+      }
+      // Text without a time zone is the same day everywhere, also at 2:30 when the clocks go forward.
+      for (const text of ['2024-03-10T00:30:00', '2024-03-10T02:30:00', '2024-03-10T23:30:00.5', '2024-03-10 23:30', '3/10/2024', 'Mar 10, 2024', '10 March 2024 1:00', '2024-03-10T23:30:00Z', '2024-03-10T01:30:00+01:00', new Date(2024, 2, 10, 12).toString()]) {
+        assert.equal(formatDateForDisplay(text, 'YYYY-MM-DD'), '2024-03-10', text);
+        assert.equal(toDateTimestamp(text), Date.parse(text.endsWith(')') || /Z$|\\+/.test(text) ? text : text + (text.includes('T') ? 'Z' : ' UTC')), text);
+        const rows = [{ value: text }];
+        assert.deepEqual(processClientSideData(rows, [column], { value: { type: 'date', value: { from: '2024-03-10', to: '2024-03-10' } } }), rows);
+      }
+      assert.deepEqual(['2024', '2024-03'].map(text => formatDateForDisplay(text, 'YYYY-MM-DD')), ['2024-01-01', '2024-03-01']);
+      const now = new Date(2024, 4, 15, 21);
+      for (const [period, days] of [['today', ['2024-05-15']], ['yesterday', ['2024-05-14']], ['thisMonth', ['2024-05-01', '2024-05-14', '2024-05-15', '2024-05-31']], ['lastWeek', []]]) {
+        for (const toCell of [day => day, day => new Date(day)]) {
+          const items = ['2024-04-30', '2024-05-01', '2024-05-14', '2024-05-15', '2024-05-31', '2024-06-01'].map(day => ({ day, value: toCell(day) }));
+          const formatter = createConditionalFormatter([{ type: 'dateOccurring', period, columnIds: ['value'], style: { color: 'red' } }], { items, columns: [column], now });
+          assert.deepEqual(items.filter(item => formatter.getCellFormat(item, 'value')).map(item => item.day), days);
+        }
       }
       assert.equal(toDateTimestamp('2024-01-15'), Date.UTC(2024, 0, 15));
       const rows = [{ value: '2024-01-15T03:00:00Z' }, { value: '2024-01-15' }];

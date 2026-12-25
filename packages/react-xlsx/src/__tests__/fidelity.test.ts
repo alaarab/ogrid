@@ -10,6 +10,7 @@ import { workbookFromBlob } from '../loadWorkbook';
 import { columnWidthToPx, pxToColumnWidth } from '../workbook/units';
 import type { Workbook } from '../workbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
+import { sharedFormula } from './fixtures/excelJsTypes';
 
 async function reload(wb: ExcelJS.Workbook): Promise<Workbook> {
   return workbookFromBlob(new Blob([await wb.xlsx.writeBuffer()]));
@@ -79,7 +80,7 @@ describe('import maps formatting into grid terms', () => {
     expect(formatting.styles.has('3:F')).toBe(false);
     expect(formatting.frozen).toEqual({ rows: 1, columns: 1 });
     expect(formatting.merges).toEqual([{ rowId: 3, columnId: 'A', colSpan: 3 }]);
-    expect(sheet.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['E'], rows: { start: 0, end: 3 }, values: ['Open', 'Closed'] })]);
+    expect(sheet.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['E'], rows: { start: 1, end: 4 }, values: ['Open', 'Closed'] })]);
     expect(formatting.rowHeights.get(1)).toBe(30);
     expect(formatting.tabColor).toBe('#FF0000');
 
@@ -127,12 +128,11 @@ describe('export after edits', () => {
   test('values, formulas, styles, merges and widths edited in the grid are written back', async () => {
     const doc = new XlsxWorkbookDocument(await reload(buildSource()));
     doc.sheet('Lookup'); // opened but unedited: stays as read
-    // Grid formula text uses data-row coordinates (row 1 = first row under the promoted header).
     doc.setCellValues('Data', [
       { rowId: 1, columnId: 'B', value: 99 },
-      { rowId: 1, columnId: 'F', value: '=SUM(B1:B3)' },
+      { rowId: 1, columnId: 'F', value: '=SUM(B2:B4)' },
       { rowId: 2, columnId: 'E', value: 'Closed' },
-      { rowId: 0, columnId: 'D', value: '=CONCAT(A1,"!")' },
+      { rowId: 0, columnId: 'D', value: '=CONCAT(A2,"!")' },
     ]);
     doc.applyStyle('Data', { rowIds: [0, 1], columnIds: ['C'] }, { kind: 'bold' });
     doc.applyStyle('Data', { rowIds: [2], columnIds: ['B'] }, { kind: 'fill', argb: 'FF00B050' });
@@ -218,7 +218,7 @@ describe('export after edits', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Calc');
     ws.addRows([[1, 2], [3, 4], [5, 6]]);
-    ws.getCell('C1').value = { formula: 'A1+B1', result: 3, shareType: 'shared', ref: 'C1:C3' };
+    ws.getCell('C1').value = sharedFormula({ formula: 'A1+B1', result: 3, shareType: 'shared', ref: 'C1:C3' });
     ws.getCell('C2').value = { sharedFormula: 'C1', result: 7 };
     ws.getCell('C3').value = { sharedFormula: 'C1', result: 11 };
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
@@ -234,7 +234,7 @@ describe('export after edits', () => {
     const ws = wb.addWorksheet('Calc');
     wb.addWorksheet('FY2024 Budget');
     ws.addRows([[1], [2], [3]]);
-    ws.getCell('C1').value = { formula: 'IF(A1>0,"Q1 2024",\'FY2024 Budget\'!A1)', result: 'Q1 2024', shareType: 'shared', ref: 'C1:C3' };
+    ws.getCell('C1').value = sharedFormula({ formula: 'IF(A1>0,"Q1 2024",\'FY2024 Budget\'!A1)', result: 'Q1 2024', shareType: 'shared', ref: 'C1:C3' });
     for (const row of [2, 3]) ws.getCell(`C${row}`).value = { sharedFormula: 'C1', result: 'Q1 2024' };
     const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
     doc.setCellValues('Calc', [{ rowId: 0, columnId: 'C', value: 100 }]);
@@ -254,7 +254,7 @@ describe('export after edits', () => {
     const sheet = doc.sheet('S');
     expect(sheet?.source.formatting.unmappedMerges).toEqual(['A1:B1']);
     // The validated cell is the first data row; the row below it has no rule.
-    expect(sheet?.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['C'], rows: { start: 0, end: 0 } })]);
+    expect(sheet?.dataValidations).toEqual([expect.objectContaining({ type: 'list', columnIds: ['C'], rows: { start: 1, end: 1 } })]);
     doc.setCellValues('S', [{ rowId: 0, columnId: 'A', value: 'z' }]);
     const out = (await exported(doc)).getWorksheet('S') as ExcelJS.Worksheet;
     expect(mergesOf(out)).toEqual(['A1:B1']);

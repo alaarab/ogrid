@@ -3,6 +3,7 @@
  * Each UI package calls createDataGridTableTests(DataGridTable) to run these.
  */
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { IColumnDef, UserLike, IOGridDataGridProps } from '../types';
 import { fixtureRows, getRowId, type FixtureRow } from './fixtures';
@@ -25,7 +26,7 @@ export function createDataGridTableTests(DataGridTable: React.ComponentType<IOGr
     },
   ];
 
-  function renderTable(overrides: Record<string, unknown> = {}) {
+  function tableWith(overrides: Record<string, unknown> = {}) {
     const defaultProps = {
       items: fixtureRows.slice(0, 2),
       columns: twoColumnColumns,
@@ -39,8 +40,9 @@ export function createDataGridTableTests(DataGridTable: React.ComponentType<IOGr
       filterOptions: { status: ['Active', 'Closed'] },
       loadingFilterOptions: {},
     };
-    return render(<DataGridTable {...defaultProps} {...overrides} />);
+    return <DataGridTable {...defaultProps} {...overrides} />;
   }
+  const renderTable = (overrides?: Record<string, unknown>) => render(tableWith(overrides));
 
   it('keyboard column moves respect a pin declared on the column def (no pinnedColumns prop)', () => {
     const onColumnOrderChange = jest.fn();
@@ -550,6 +552,19 @@ export function createDataGridTableTests(DataGridTable: React.ComponentType<IOGr
       });
       const cells = container.querySelectorAll('[data-testid="cell-name"]');
       expect(cells.length).toBeLessThan(manyRows.length);
+    });
+
+    it.each([40, 1_000_000])('draws the first rows where nothing has a size: in jsdom and on a server (rows of %ipx)', (rowHeight) => {
+      const table = { items: manyRows, virtualScroll: { enabled: true, rowHeight, threshold: 50 } };
+      const { container } = renderTable(table);
+      const page = document.createElement('div');
+      page.innerHTML = renderToString(tableWith(table));
+      for (const root of [container, page]) {
+        const names = [...root.querySelectorAll('[data-testid="cell-name"]')].map((cell) => cell.textContent);
+        expect(names[0]).toBe('Row 1');
+        expect(names.length).toBeGreaterThanOrEqual(20);
+        expect(names.length).toBeLessThan(40);
+      }
     });
 
     it('does not virtualize when item count is below threshold', () => {

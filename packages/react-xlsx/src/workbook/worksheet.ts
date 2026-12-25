@@ -4,10 +4,10 @@
 import { absoluteReference } from './definedNames';
 import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseAddress, toRange, type Range, type RangeInput } from './address';
 import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
-import { translateFormula } from './references';
+import { placeKey, translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
-import { Turns, type Steps } from './steps';
-import { applyMove, checkRoom, type Move } from './structure';
+import { runInTurns, runThrough, type Steps } from './steps';
+import { applyMove, hasRoom, type Move } from './structure';
 import { Table, type TableDefinition } from './tables';
 import { toFileFormula } from '../formulaReferences';
 import type { WorksheetChart } from './drawing';
@@ -17,8 +17,12 @@ import {
 } from './types';
 import type { DefinedName } from './definedNames';
 import type { Workbook } from './workbook';
+import { kids, type XmlElement } from './xml';
 
 type RangeArguments = [RangeInput] | [string, string] | [number, number, number, number];
+/** Most cells that merging makes, where there were none. */
+const STYLED_BLOCK = 100_000;
+
 export type RowInput = readonly CellInput[] | { readonly [key: string]: CellInput };
 /** Where a new row takes its look from. */
 export type RowStyleSource = 'none' | 'above' | 'below';
@@ -35,25 +39,45 @@ export class Worksheet {
   constructor(readonly workbook: Workbook, readonly id: number, private title: string, /** @internal The sheet's place in the source file. */ readonly part?: string) {}
 
   private reading: { content: SheetContent; steps: Steps | undefined } | undefined;
+  /** What is wrong with a damaged sheet, so that finding out takes time only once. */
+  private damage: { error: unknown } | undefined;
 
   /** @internal Everything on the sheet, read on first use. */
   get content(): SheetContent {
-    while (!this.opened) this.readOn();
-    return this.opened;
+    return this.opened ?? runThrough(this.readSteps());
   }
   /**
    * Read the sheet from its file, bit by bit, so that a page stays responsive.
    * Without this a sheet is read in one go when something first uses it.
    */
   async load(signal?: AbortSignal): Promise<void> {
-    const turns = new Turns(signal);
+    await runInTurns(this.readSteps(), signal);
+  }
+  /** @internal The same in steps, which can be shared by all that want the sheet. */
+  *readSteps(): Steps<SheetContent> {
     while (!this.opened) {
-      await turns.next();
       this.readOn();
+      if (!this.opened) yield;
     }
+    return this.opened;
+  }
+  /** @internal The sheet as the file has it, to read it without opening it here: a sheet that isn't open is saved as it is. */
+  twin(workbook = this.workbook): Worksheet {
+    const twin = new Worksheet(workbook, this.id, this.title, this.part);
+    twin.movesSeen = this.movesSeen;
+    twin.damage = this.damage;
+    return twin;
+  }
+  /** @internal Open the sheet with what its twin has read already. */
+  openAs(twin: Worksheet): void {
+    if (this.opened || !twin.opened) return;
+    this.opened = twin.opened.copyTo(this);
+    this.movesSeen = twin.movesSeen;
+    this.reading = undefined;
   }
   /** Read some more. `opened` is only set once all of it is in. */
   private readOn(): void {
+    if (this.damage) throw this.damage.error;
     if (!this.reading) {
       const content = new SheetContent(this);
       this.reading = { content, steps: this.workbook.source?.read(content) };
@@ -68,6 +92,7 @@ export class Worksheet {
     } catch (error) {
       this.reading = undefined;
       this.opened = undefined;
+      this.damage = { error };
       throw error;
     }
     if (more) { this.opened = undefined; return; }
@@ -124,6 +149,12 @@ export class Worksheet {
     // Criteria belong to the columns they were picked for.
     if (text === undefined || !content.autoFilter || decodeRange(text).left !== decodeRange(content.autoFilter).left) content.filterNode = undefined;
     content.autoFilter = text;
+  }
+  /** @internal Ranges, headers included, with a filter that is on. The rows it hides are like others in a file. */
+  get filteredRanges(): Range[] {
+    const { autoFilter, filterNode, tables } = this.content;
+    const isOn = (filter: XmlElement | undefined) => kids(filter, 'filterColumn').some((column) => kids(column).length > 0);
+    return [...(autoFilter && isOn(filterNode) ? [toRange([autoFilter])] : []), ...tables.filter((table) => isOn(table.filterNode)).map(({ range }) => range)];
   }
 
   // ---- Rows ---------------------------------------------------------------------
@@ -269,11 +300,22 @@ export class Worksheet {
     });
   }
 
+  /** @internal */
+  hasRoom(axis: 'row' | 'col', count: number): boolean { return hasRoom(this.content, axis, count); }
   private shift(axis: 'row' | 'col', at: number, count: number): void {
     if (!count) return;
     if (!Number.isInteger(at) || !Number.isInteger(count) || at < 1) throw new RangeError(`Invalid position: ${at}`);
-    if (count > 0) checkRoom(this.content, axis, count);
+    if (count > 0 && !this.hasRoom(axis, count)) throw new RangeError(`Inserting ${count} would push cells off the sheet`);
     this.workbook.move({ kind: 'shift', sheetId: this.id, sheet: this.title, axis, at, count });
+  }
+  /**
+   * Let everything that names a cell name its new place: formulas on all
+   * sheets, defined names, charts. For cells that were cut and pasted, whose
+   * values have moved already.
+   */
+  followCells(cells: Iterable<{ from: { row: number; col: number }; to: { row: number; col: number } }>): void {
+    const places = new Map([...cells].map(({ from, to }) => [placeKey(from.row, from.col), { row: to.row, col: to.col }] as const));
+    if (places.size) this.workbook.move({ kind: 'cells', sheetId: this.id, sheet: this.title, places });
   }
   /** @internal */
   follow(move: Move): void {
@@ -350,11 +392,16 @@ export class Worksheet {
     if (area.top === area.bottom && area.left === area.right) return;
     if (merges.crosses(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
     const master = this.getCell(area.top, area.left);
-    for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) {
-      const cell = master.styleId ? this.getCell(r, c) : this.findCell(r, c);
-      if (!cell || cell === master) continue;
-      cell.value = null;
-      cell.styleId = master.styleId;
+    // Borders are drawn from the cells of the block, so each has the look. A block can also be a whole sheet, with billions of them.
+    if (master.styleId && (area.bottom - area.top + 1) * (area.right - area.left + 1) <= STYLED_BLOCK) {
+      for (let r = area.top; r <= area.bottom; r++) for (let c = area.left; c <= area.right; c++) this.getCell(r, c);
+    }
+    for (const { cells } of this.content.rows.within(area.top, area.bottom)) {
+      for (const cell of cells.slice(area.left - 1, area.right)) {
+        if (!cell || cell === master) continue;
+        cell.value = null;
+        cell.styleId = master.styleId;
+      }
     }
     merges.add(area);
   }

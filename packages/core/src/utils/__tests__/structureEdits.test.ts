@@ -4,6 +4,7 @@ import {
   restoreRemovedRows,
   insertColumnAt,
   removeColumnById,
+  restoreColumns,
   createStructureColumn,
   countLeafColumns,
   remapMergedCells,
@@ -59,6 +60,18 @@ describe('column structure helpers', () => {
     expect(result?.columns).toHaveLength(2);
     expect(leafIds(result?.columns ?? [])).toEqual(['a', 'c']);
     expect(removeColumnById(tree, 'zzz')).toBeNull();
+  });
+
+  it('restoreColumns puts columns back in their group, with the other columns as they are now', () => {
+    type Tree = (IColumnDef<Row> | IColumnGroupDef<Row>)[];
+    const before: Tree = [col('a'), { headerName: 'G', children: [col('b'), col('c')] }, col('d')];
+    const removed = [col('c'), col('b')];
+    const after = removed.reduce<Tree>((tree, { columnId }) => removeColumnById(tree, columnId)?.columns ?? tree, before);
+    expect(leafIds(after)).toEqual(['a', 'd']);
+    expect(restoreColumns(before, removed, after)).toEqual(before);
+    const renamed = after.map((column) => ({ ...column, name: 'New' })) as Tree;
+    expect(restoreColumns(before, removed, renamed)?.[0]).toMatchObject({ columnId: 'a', name: 'New' });
+    expect(restoreColumns(before, removed, [...after].reverse())).toBeNull();
   });
 
   it('createStructureColumn picks the first free columnN id', () => {

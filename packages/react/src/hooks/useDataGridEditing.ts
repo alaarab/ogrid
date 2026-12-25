@@ -129,7 +129,9 @@ export function useDataGridEditing<T>(
   // Type-to-replace seeds the editor through pendingEditorValue; clear it once
   // no cell is being edited so the next F2/Enter opens with the cell's value.
   useEffect(() => {
-    if (editingCell == null) setPendingEditorValue(undefined);
+    if (editingCell != null) return;
+    setPendingEditorValue(undefined);
+    setPopoverAnchorEl(null);
   }, [editingCell, setPendingEditorValue]);
 
   const commitCellEdit = useCallback(
@@ -142,6 +144,14 @@ export function useDataGridEditing<T>(
       globalColIndex: number,
       options?: ICellEditCommitOptions
     ) => {
+      if (options?.unchanged) {
+        setEditingCell(null);
+        setPopoverAnchorEl(null);
+        setPendingEditorValue(undefined);
+        if (!options.skipAdvance) advance(rowIndex, globalColIndex, options.move);
+        return;
+      }
+
       // --- Formula detection ---
       if (formulas && typeof newValue === 'string' && newValue.startsWith('=') && setFormulaRef.current) {
         // Find column index in flat columns array

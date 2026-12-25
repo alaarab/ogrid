@@ -134,10 +134,12 @@ export function resolveSheetItems<T>(
   displayData: T[],
   displayItems: T[],
   pageOffset: number,
+  /** Rows of the sheet above the data. */
+  rowsAbove = 0,
 ): T[] {
-  if (windowed) return windowed.loadedRows ?? displayItems;
-  if (!isServerSide) return displayData;
-  return pageOffset > 0 ? new Array<T>(pageOffset).concat(displayItems) : displayItems;
+  const rows = windowed ? windowed.loadedRows ?? displayItems : isServerSide ? displayItems : displayData;
+  const holes = rowsAbove + (windowed || !isServerSide ? 0 : pageOffset);
+  return holes > 0 ? new Array<T>(holes).concat(rows) : rows;
 }
 
 /** Row id to its index in the full client-side dataset (its sheet row). */
@@ -162,10 +164,11 @@ export function selectFormulaRowMap<T>(
   pageOffset: number,
   displayItems: T[],
   getRowId: (item: T) => RowId,
+  rowsAbove = 0,
 ): IFormulaRowMap | undefined {
   if (!spreadsheetMode) return undefined;
-  if (windowedRowCount !== null) return createOffsetFormulaRowMap(0, windowedRowCount);
-  if (!sheetRowById) return createOffsetFormulaRowMap(pageOffset, displayItems.length);
+  if (windowedRowCount !== null) return createOffsetFormulaRowMap(rowsAbove, windowedRowCount);
+  if (!sheetRowById) return createOffsetFormulaRowMap(rowsAbove + pageOffset, displayItems.length);
   return createFormulaRowMap(sheetRowById, displayItems, getRowId);
 }
 

@@ -8,9 +8,12 @@ const shared: Options = {
   clean: false,
   dts: false,
   target: 'es2020',
-  minify: true,
   external: ['@alaarab/ogrid-core', '@alaarab/ogrid-core/formula', '@alaarab/ogrid-core/formula/assist', '@tanstack/react-virtual', 'react', 'react-dom', '@testing-library/react', './DragDataGridTable.js'],
   esbuildOptions(options) {
+    // Everything `minify` does except whitespace, which would also strip the
+    // PURE marks that let apps drop what they don't import.
+    options.minifySyntax = true;
+    options.minifyIdentifiers = true;
     options.jsx = 'automatic';
     // Resolve the JSX runtime to scripts/react-jsx so React 17 works under
     // strict ESM (see scripts/react-jsx/jsx-runtime.js).

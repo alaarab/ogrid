@@ -4,6 +4,7 @@
 import * as React from 'react';
 import { CHECKBOX_COLUMN_WIDTH, ROW_NUMBER_COLUMN_ID, ROW_NUMBER_COLUMN_MIN_WIDTH, ROW_NUMBER_COLUMN_WIDTH } from '@alaarab/ogrid-core';
 import { getHeaderFilterConfig, indexToColumnLetter } from '../utils';
+import { pinnedToStart } from '../utils/columnSides';
 import { useHeaderFilterConfigs } from '../hooks/useHeaderFilterConfigs';
 import { COLUMN_HEADER_INDEX_ATTR } from '../hooks/useSheetSelection';
 import type { useColumnMeta } from '../hooks/useColumnMeta';
@@ -42,7 +43,8 @@ function padLeafHeaderRows<T>(rows: HeaderRow<T>[]): HeaderRow<T>[] {
         nextParents.push({ start, span: cell.colSpan });
         out[r]?.push({ start, cell });
       } else if (r < last) {
-        const placeholder = { label: '', colSpan: 1, isGroup: false, depth: r } as HeaderRow<T>[number];
+        const id = cell.columnDef?.columnId ?? '';
+        const placeholder: HeaderRow<T>[number] = { label: '', colSpan: 1, isGroup: false, depth: r, columnIds: [id, id] };
         for (let k = r; k < last; k++) out[k]?.push({ start, cell: { ...placeholder, depth: k } });
         out[last]?.push({ start, cell });
       } else {
@@ -93,8 +95,8 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
   // They also stick to the left like the columns below them; otherwise they scroll away and
   // the letters/group labels of horizontally scrolled columns show over the leading columns.
   const leadingSpacerSticky: React.CSSProperties = { position: 'sticky', zIndex: 'var(--ogrid-z-selection-header-pinned, 12)' };
-  const checkboxSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, left: 0, boxSizing: 'border-box', width: CHECKBOX_COLUMN_WIDTH, minWidth: CHECKBOX_COLUMN_WIDTH, maxWidth: CHECKBOX_COLUMN_WIDTH };
-  const rowNumberSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, left: hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0, boxSizing: 'border-box', width: leadingRowNumWidth, minWidth: leadingRowNumWidth, maxWidth: leadingRowNumWidth };
+  const checkboxSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, ...pinnedToStart(0), boxSizing: 'border-box', width: CHECKBOX_COLUMN_WIDTH, minWidth: CHECKBOX_COLUMN_WIDTH, maxWidth: CHECKBOX_COLUMN_WIDTH };
+  const rowNumberSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), boxSizing: 'border-box', width: leadingRowNumWidth, minWidth: leadingRowNumWidth, maxWidth: leadingRowNumWidth };
   // Group-row placeholders have no cell class, so give them the header background to stay opaque.
   const placeholderBg: React.CSSProperties = { background: 'var(--ogrid-header-bg, #f5f5f5)' };
   // The row-number column is grid chrome with no IColumnDef; this stand-in gives the
@@ -124,6 +126,13 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
         }}
       />
     );
+  };
+  /** Class and offset of a cell above pinned columns, which stays with them when the others scroll. */
+  const pinnedProps = ([first, last]: readonly [string, string] = ['', ''], className = '') => {
+    // The offset counts from the side they are pinned to.
+    const id = columnMeta.hdrStyles[first]?.right === undefined ? first : last;
+    const { position, left, right, insetInlineStart, insetInlineEnd } = columnMeta.hdrStyles[id] ?? {};
+    return { className: `${className} ${columnMeta.hdrClasses[id] ?? ''}`.trim() || undefined, style: { position, left, right, insetInlineStart, insetInlineEnd } };
   };
   const rowNumberCol = React.useMemo(
     () => ({ columnId: ROW_NUMBER_COLUMN_ID, name: '#', defaultWidth: ROW_NUMBER_COLUMN_WIDTH }) as IColumnDef<T>,
@@ -155,7 +164,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
         <primitives.Tr key={rowIdx} aria-rowindex={rowIdx + 1 + (showColumnLetters ? 1 : 0)}>
           {/* Checkbox header: show in last row (leaf row) */}
           {rowIdx === headerRows.length - 1 && hasCheckboxCol && (
-            <primitives.Th className={styles.selectionHeaderCell} scope="col" rowSpan={1} key="__selection__" style={stickyPos ? { ...stickyPos, left: 0 } : undefined}>
+            <primitives.Th className={styles.selectionHeaderCell} scope="col" rowSpan={1} key="__selection__" style={{ ...stickyPos, ...pinnedToStart(0) }}>
               <div className={styles.selectionHeaderCellInner}>
                 {renderHeaderSelectAll({ allSelected, someSelected, onChange: handleSelectAll })}
               </div>
@@ -169,7 +178,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
           {rowIdx === headerRows.length - 1 && hasRowNumbersCol && (() => {
             const rowNumWidth = columnSizingOverrides?.[ROW_NUMBER_COLUMN_ID]?.widthPx ?? ROW_NUMBER_COLUMN_WIDTH;
             return (
-              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" style={{ ...stickyPos, left: hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0, width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
+              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" style={{ ...stickyPos, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
                 <div className={styles.rowNumberHeaderCellInner}>
                   #
                 </div>
@@ -202,7 +211,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
             if (cell.isGroup) {
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: group header cells have no stable id (labels may repeat) and the header layout is rebuilt wholesale when columns change — cells are never reordered in place
-                <th key={cellIdx} colSpan={cell.colSpan} className={styles.groupHeaderCell} scope="colgroup">
+                <th key={cellIdx} colSpan={cell.colSpan} {...pinnedProps(cell.columnIds, styles.groupHeaderCell)} scope="colgroup">
                   {cell.label}
                 </th>
               );
@@ -211,7 +220,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
             if (!cell.columnDef) {
               // Empty placeholder above a leaf that was moved to the bottom row (see padLeafHeaderRows).
               // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no id and are rebuilt wholesale with the header rows
-              return <th key={`__pad_${cellIdx}`} />;
+              return <th key={`__pad_${cellIdx}`} {...pinnedProps(cell.columnIds)} />;
             }
             const col = cell.columnDef as IColumnDef<T>;
             const leafRowSpan = primitives.omitLeafRowSpan

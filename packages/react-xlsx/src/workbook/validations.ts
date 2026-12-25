@@ -1,7 +1,7 @@
 // Reading and writing data validation. Rules that look at another sheet can
 // sit in Excel 2010's extension block instead of the main list.
 
-import { dateToSerial, serialToDate } from '../numFmt';
+import { dateToSerial, serialToDate } from '@alaarab/ogrid-core/number-format';
 import { parseRanges } from './address';
 import { XM_NS } from './conditionalFormatting';
 import type { DataValidations } from './sheetContent';

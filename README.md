@@ -45,7 +45,7 @@ const columns: IColumnDef<Employee>[] = [
   { columnId: 'name', name: 'Name', sortable: true, editable: true },
   { columnId: 'department', name: 'Department', filterable: { type: 'multiSelect' } },
   { columnId: 'salary', name: 'Salary', type: 'numeric', editable: true,
-    filterable: { type: 'number' }, valueParser: (value) => Number(value) },
+    filterable: { type: 'number' } },
 ];
 
 export default function App() {
@@ -128,7 +128,7 @@ Both React kits share the same behavior. Features are enabled through props and 
 
 **Formulas and workbooks**
 
-- [Formula engine](https://alaarab.github.io/ogrid/docs/features/formulas): **191 registered built-in functions**, plus evaluator-level `LET` bindings, custom functions, autocomplete, argument hints and dependency recalculation. Dynamic arrays spill into empty cells with `A1#` references, `@` intersection and `#SPILL!` collision errors.
+- [Formula engine](https://alaarab.github.io/ogrid/docs/features/formulas): **more than 190 built-in functions**, plus evaluator-level `LET` bindings, custom functions, autocomplete, argument hints and dependency recalculation. Dynamic arrays spill into empty cells with `A1#` references, `@` intersection and `#SPILL!` collision errors.
 - [XLSX/CSV/TSV import and XLSX export](https://alaarab.github.io/ogrid/docs/features/xlsx-import) through `@alaarab/ogrid-react-xlsx`: workbook styles, number formats, widths, row heights, merges, frozen panes, validation, conditional formatting and notes round-trip. Images display; charts, pivot tables, slicers, shapes and macros are kept. Inserting and deleting rows and columns moves everything that refers to them.
 - [Our own Excel engine](https://alaarab.github.io/ogrid/docs/features/workbook-engine), which also reads and writes `.xlsx` and CSV files without a grid or React. It reads about 4 times faster than ExcelJS, writes about 2.5 times faster and is a quarter of the size.
 - Large XLSX Blobs show their first rows while they load, with progress and Cancel. Enable editing loads the full document; an unedited export returns the original bytes. See [Large files](https://alaarab.github.io/ogrid/docs/features/xlsx-import#large-files) for measured load times, memory use and configurable limits.
@@ -143,7 +143,7 @@ Both React kits share the same behavior. Features are enabled through props and 
 
 ## Packages and dependencies
 
-All nine published packages are released together at one shared version. UI kits re-export the React adapter and shared core API; use the core formula subpath for a standalone engine.
+All nine published packages are released together at one shared version. The UI kits export the React hooks and the types and utilities that the grid's props and API use. Use the core formula subpath for a standalone engine.
 
 | Package | Purpose | Runtime peers |
 |---|---|---|
@@ -177,20 +177,21 @@ Regenerated with `npm run build && npm run size` using size-limit and esbuild. S
 
 | Entry | Minified + Brotli | Budget |
 |---|---|---|
-| core | 32.30 kB | 32.5 kB |
-| core formula assist (lazy) | 5.33 kB | 5.4 kB |
-| react | 158.07 kB | 158.4 kB |
-| react-radix | 191.57 kB | 192 kB |
-| react-radix (PaginationControls only) | 72.92 kB | 73 kB |
-| react-fluent | 231.27 kB | 231.7 kB |
-| react-fluent (PaginationControls only) | 125.42 kB | 125.5 kB |
-| react-xlsx | 327.86 kB | 328.5 kB |
-| react-xlsx workbook engine only | 61.99 kB | 62.5 kB |
-| react-xlsx-browser | 326.13 kB | 327 kB |
-| react validation form (lazy) | 6.65 kB | 6.7 kB |
-| react-radix validation dialog (lazy) | 9.74 kB | 10 kB |
-| react-fluent validation dialog (lazy) | 55.09 kB | 56.4 kB |
-| react-xlsx-browser validation dialog (lazy) | 9.29 kB | 9.7 kB |
+| core | 35.30 kB | 35.6 kB |
+| core formula assist (lazy) | 5.44 kB | 5.6 kB |
+| core Excel functions (lazy) | 32.92 kB | 33.2 kB |
+| react | 174.73 kB | 175.7 kB |
+| react-radix | 208.46 kB | 209.6 kB |
+| react-radix (PaginationControls only) | 22.73 kB | 22.9 kB |
+| react-fluent | 248.25 kB | 249.6 kB |
+| react-fluent (PaginationControls only) | 32.31 kB | 32.6 kB |
+| react-xlsx | 350.09 kB | 351.9 kB |
+| react-xlsx workbook engine only | 65.21 kB | 65.6 kB |
+| react-xlsx-browser | 348.31 kB | 350.2 kB |
+| react validation form (lazy) | 7.72 kB | 7.9 kB |
+| react-radix validation dialog (lazy) | 10.75 kB | 10.9 kB |
+| react-fluent validation dialog (lazy) | 56.12 kB | 56.5 kB |
+| react-xlsx-browser validation dialog (lazy) | 10.57 kB | 10.7 kB |
 
 Main entries exclude the formula-assist module and validation dialogs where configured. Size-limit otherwise follows dynamic imports without code splitting. See [.size-limit.mjs](./.size-limit.mjs) for the exact scope.
 
@@ -220,7 +221,7 @@ Run `npx -y @alaarab/ogrid-mcp --bridge` to enable the local HTTP bridge (port 7
 
 ## Development and testing
 
-The repository requires **Bun >= 1.4.2** and **Node.js >= 22.19.0**. Published packages declare Node >= 18; the repository uses newer tools.
+The repository requires **Bun >= 1.4.2** and **Node.js >= 22.19.0**; CI uses the Node version in `.nvmrc`. Published packages declare Node >= 18; the repository uses newer tools.
 
 ```bash
 bun install --frozen-lockfile
@@ -228,6 +229,7 @@ npm run build                      # All 11 workspaces, in dependency order
 npm run lint                       # Biome
 bun run check:versions             # Manifests and lockfile
 bun run typecheck                  # All workspace types
+bun run typecheck:tests            # Playwright files and part of the unit tests
 bun run test:all                   # Bun unit/component tests
 bun run check:exports              # Public exports and documented imports
 bun run check:types                # Published type resolution after building
@@ -250,7 +252,7 @@ bun run mcp                       # Built MCP server
 
 Tests use `bun:test` and happy-dom. The optional `@alaarab/ogrid-react/testing` entry supplies shared test factories and needs React 18+ with Testing Library 16.
 
-[CI](./.github/workflows/ci.yml) runs on main pushes, pull requests targeting main and manual dispatch: lint, versions/exports, types, unit tests, build/size, packed types, docs code samples, React compatibility, the browser bundle, and the browser suites (Chromium and Firefox for both kits, and the built docs). [Full Verification](./.github/workflows/full-verification.yml) runs on main pushes or manually with coverage; [Playwright Matrix](./.github/workflows/playwright-matrix.yml) is manual. [Deploy Docs](./.github/workflows/deploy-docs.yml) publishes the site; [Publish Packages](./.github/workflows/publish.yml) handles lockstep npm releases. See [RELEASING.md](./RELEASING.md).
+[CI](./.github/workflows/ci.yml) runs on main pushes, pull requests targeting main and manual dispatch: lint, versions/exports, types, unit tests with coverage, build/size, packed types, docs code samples, React compatibility, the browser bundle, and the browser suites (Chromium and Firefox for both kits, and the built docs). [Playwright Matrix](./.github/workflows/playwright-matrix.yml) is manual; [Audit](./.github/workflows/audit.yml) checks the lockfile for critical advisories every week. [Deploy Docs](./.github/workflows/deploy-docs.yml) publishes the site; [Publish Packages](./.github/workflows/publish.yml) handles lockstep npm releases. See [RELEASING.md](./RELEASING.md).
 
 ### Frozen adapters
 

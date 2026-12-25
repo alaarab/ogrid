@@ -9,6 +9,12 @@ const { default: XlsxImportDemo } = await import('../components/demos/XlsxImport
 const { default: DragAndDropDemo } = await import('../components/demos/DragAndDropDemo');
 const { default: DataValidationDemo } = await import('../components/demos/DataValidationDemo');
 const { default: FormulasDemo } = await import('../components/demos/FormulasDemo');
+const { default: UndoRedoDemo } = await import('../components/demos/UndoRedoDemo');
+const { default: MobileTouchDemo } = await import('../components/demos/MobileTouchDemo');
+const { default: WrapTextDemo } = await import('../components/demos/WrapTextDemo');
+const { default: ColumnTypesDemo } = await import('../components/demos/ColumnTypesDemo');
+const { default: PremiumInputsDemo } = await import('../components/demos/PremiumInputsDemo');
+const { default: VirtualScrollingDemo } = await import('../components/demos/VirtualScrollingDemo');
 let stylesheet: HTMLStyleElement;
 beforeAll(() => {
   stylesheet = document.createElement('style');
@@ -55,4 +61,64 @@ test('validation demo controls use the shared styling and toggle invalid circles
   expect(container.querySelectorAll('[data-validation-invalid]').length).toBeGreaterThan(0);
   fireEvent.click(checkbox);
   expect(container.querySelectorAll('[data-validation-invalid]').length).toBe(0);
+});
+
+const cellAt = (container: HTMLElement, columnId: string, row = 0) =>
+  container.querySelectorAll<HTMLElement>(`tbody td[data-column-id="${columnId}"]`)[row];
+/** The part of a cell that holds its content and its handlers. */
+const contentOf = (cell: HTMLElement) => cell.querySelector<HTMLElement>('[data-row-index]') ?? cell;
+
+test.each([
+  ['the undo demo', UndoRedoDemo, 'name'],
+  ['the touch demo', MobileTouchDemo, 'name'],
+  ['the wrap text demo', WrapTextDemo, 'title'],
+  ['the column types demo', ColumnTypesDemo, 'product'],
+])('%s keeps an edit', async (_, Demo, columnId) => {
+  const { container } = render(<Demo />);
+  await waitFor(() => expect(cellAt(container, columnId)).toBeDefined());
+  fireEvent.doubleClick(contentOf(cellAt(container, columnId)));
+  const editor = await waitFor(() => {
+    const input = cellAt(container, columnId).querySelector<HTMLInputElement>('input, textarea');
+    if (!input) throw new Error('no editor');
+    return input;
+  });
+  fireEvent.change(editor, { target: { value: 'Edited' } });
+  fireEvent.keyDown(editor, { key: 'Enter' });
+  await waitFor(() => expect(cellAt(container, columnId).textContent).toBe('Edited'));
+});
+
+test('the premium inputs demo opens its editors and keeps the choice', async () => {
+  const { container } = render(<PremiumInputsDemo />);
+  await waitFor(() => expect(cellAt(container, 'rating').textContent).toBe('2'));
+  fireEvent.doubleClick(contentOf(cellAt(container, 'rating')));
+  fireEvent.click((await screen.findByRole('slider', { name: 'Rating' })).children[3]);
+  await waitFor(() => expect(cellAt(container, 'rating').textContent).toBe('4'));
+});
+
+test('the column types demo has a filter for each column', async () => {
+  const { container } = render(<ColumnTypesDemo />);
+  await waitFor(() => expect(container.querySelectorAll('thead button[aria-label^="Filter "]')).toHaveLength(4));
+});
+
+test('one undo in the undo demo brings back every deleted cell', async () => {
+  const { container } = render(<UndoRedoDemo />);
+  await waitFor(() => expect(cellAt(container, 'name')).toBeDefined());
+  const names = () => [0, 1, 2].map((row) => cellAt(container, 'name', row).textContent);
+  const before = names();
+  const grid = screen.getByRole('region');
+  fireEvent.pointerDown(contentOf(cellAt(container, 'name')));
+  fireEvent.pointerDown(contentOf(cellAt(container, 'name', 2)), { shiftKey: true });
+  await waitFor(() => expect(container.querySelectorAll('td[aria-selected="true"]')).toHaveLength(3));
+  fireEvent.keyDown(grid, { key: 'Delete' });
+  await waitFor(() => expect(names()).toEqual(['', '', '']));
+  fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
+  await waitFor(() => expect(names()).toEqual(before));
+});
+
+test('the virtual scrolling demo scrolls all rows without pages', async () => {
+  render(<VirtualScrollingDemo />);
+  const grid = await screen.findByRole('grid');
+  expect(grid.getAttribute('aria-rowcount')).toBe('10001');
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(grid.querySelectorAll('tbody tr').length).toBeLessThan(200);
 });

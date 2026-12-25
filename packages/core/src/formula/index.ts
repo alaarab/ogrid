@@ -23,8 +23,14 @@ export type {
   UnaryOpNode,
   ErrorNode,
   NameNode,
+  ValueNode,
+  SpillRefNode,
+  AreasNode,
   IFormulaContext,
   IDetachedEvaluationOptions,
+  IFormulaCellChange,
+  IKnownFormula,
+  IFormulaTable,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,
@@ -59,17 +65,30 @@ export {
   formatAddress,
   toCellKey,
   fromCellKey,
+  quoteSheetName,
+} from './cellAddressUtils';
+
+// References inside formulas
+export {
+  findReferences,
+  replaceReferences,
   adjustFormulaReferences,
   shiftFormulaReferences,
   shiftFormulaCells,
-} from './cellAddressUtils';
-export type { StructureAxis } from './cellAddressUtils';
+  moveFormulaReferences,
+} from './referenceRewriter';
+export type { StructureAxis, IFormulaReference, ILocatedReference, IReferenceOptions } from './referenceRewriter';
+
+// Formulas of files
+export { addImplicitIntersections, withoutIntersections } from './implicitIntersection';
+export type { IIntersectionOptions } from './implicitIntersection';
 
 // Tokenizer
 export { tokenize } from './tokenizer';
 
 // Parser
 export { parse } from './parser';
+export type { IParseOptions } from './parser';
 
 // Evaluator
 export {

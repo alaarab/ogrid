@@ -44,9 +44,9 @@ describe('react-xlsx freeze panes export', () => {
 
   test('unfreezing clears the frozen view', async () => {
     const wb = await freezeWorkbook();
-    wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 1, ySplit: 2, topLeftCell: 'B3' }];
+    wb.getWorksheet('Sheet')!.views = [{ state: 'frozen', xSplit: 1, ySplit: 2, topLeftCell: 'B3' }];
     const loaded = await workbookFromBlob(await saveXlsx(wb));
-    expect(loaded.getWorksheet('Sheet').views[0]?.state).toBe('frozen');
+    expect(loaded.getWorksheet('Sheet')!.views[0]?.state).toBe('frozen');
     const doc = new XlsxWorkbookDocument(loaded);
     doc.setFreeze('Sheet', 0, 0);
     const ws = await reload(await doc.toWorkbook());
@@ -55,7 +55,7 @@ describe('react-xlsx freeze panes export', () => {
 
   test('unfreezing a header-only pane clears it even though its grid counts are already zero', async () => {
     const wb = await freezeWorkbook();
-    wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
+    wb.getWorksheet('Sheet')!.views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
     const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(wb)));
     expect(doc.sheet('Sheet')?.frozen).toEqual({ rows: 0, columns: 0 });
     doc.setFreeze('Sheet', 0, 0);
@@ -68,7 +68,7 @@ describe('react-xlsx freeze panes export', () => {
     const sibling = { state: 'normal' as const, zoomScale: 125, showRowColHeaders: false, activeCell: 'C3' };
     const settings = { zoomScale: 75, zoomScaleNormal: 90, showGridLines: false, showRuler: false, rightToLeft: true, activeCell: 'B4' };
     // The frozen view need not be the first view in the worksheet.
-    wb.getWorksheet('Sheet').views = state === 'frozen'
+    wb.getWorksheet('Sheet')!.views = state === 'frozen'
       ? [sibling, { ...settings, state, xSplit: 1, ySplit: 2, topLeftCell: 'B3' }]
       : [{ ...settings, state }, sibling];
     const doc = new XlsxWorkbookDocument(await workbookFromBlob(await saveXlsx(wb)));
@@ -90,7 +90,7 @@ describe('react-xlsx freeze panes export', () => {
 
   test('an existing frozen view is preserved when the freeze is not changed', async () => {
     const wb = await freezeWorkbook();
-    wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 1, ySplit: 1, topLeftCell: 'B2' }];
+    wb.getWorksheet('Sheet')!.views = [{ state: 'frozen', xSplit: 1, ySplit: 1, topLeftCell: 'B2' }];
     const doc = new XlsxWorkbookDocument(wb);
     const ws = await reload(await doc.toWorkbook());
     expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 1 });
@@ -98,7 +98,7 @@ describe('react-xlsx freeze panes export', () => {
 
   test('the document exposes the source freeze and updates it', async () => {
     const wb = await freezeWorkbook();
-    wb.getWorksheet('Sheet').views = [{ state: 'frozen', xSplit: 1, ySplit: 2, topLeftCell: 'B3' }];
+    wb.getWorksheet('Sheet')!.views = [{ state: 'frozen', xSplit: 1, ySplit: 2, topLeftCell: 'B3' }];
     const doc = new XlsxWorkbookDocument(wb);
     // ySplit 2 counts the promoted header, so one data row is frozen.
     expect(doc.sheet('Sheet')?.frozen).toEqual({ rows: 1, columns: 1 });

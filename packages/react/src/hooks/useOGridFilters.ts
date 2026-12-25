@@ -42,7 +42,6 @@ export interface UseOGridFiltersParams<T> {
   onFiltersChange?: (f: IFilters) => void;
   setPage: (p: number) => void;
   columns: ICoreColumnDef<T>[];
-  displayData: T[];
   dataSource?: IDataSource<T>;
   /** See IOGridServerProps.dataSourceKey: filter options reload only when it changes. */
   dataSourceKey?: string | number;
@@ -54,7 +53,8 @@ export interface UseOGridFiltersState {
   handleFilterChange: (key: string, value: FilterValue | undefined) => void;
   stableFilters: IFilters;
   hasActiveFilters: boolean;
-  clientFilterOptions: Record<string, FilterOption[]>;
+  /** The options of the data source, if it has them. */
+  serverFilterOptions: Record<string, FilterOption[]> | undefined;
   loadingFilterOptions: Record<string, boolean>;
   /**
    * Raw setter for the uncontrolled filters. Writes state without notifying
@@ -64,12 +64,23 @@ export interface UseOGridFiltersState {
   setInternalFilters: Dispatch<SetStateAction<IFilters>>;
 }
 
+/** What each value filter lists: the column's own options, those of the data source, or the values in the rows. */
+export function listFilterOptions<T>(columns: ICoreColumnDef<T>[], rows: T[], serverOptions?: Record<string, FilterOption[]>): Record<string, FilterOption[]> {
+  const options: Record<string, FilterOption[]> = { ...(serverOptions ?? deriveFilterOptionsFromData(rows, columns)) };
+  for (const column of columns) {
+    if (column.filterable?.type === 'multiSelect' && column.filterable.options !== undefined) {
+      options[column.filterable.filterField ?? column.columnId] = column.filterable.options;
+    }
+  }
+  return options;
+}
+
 /**
- * Manages filter state, filter options (client + server), and stabilized filter reference.
+ * Manages filter state, the filter options of a data source, and stabilized filter reference.
  * Resets to page 1 on filter change.
  */
 export function useOGridFilters<T>(params: UseOGridFiltersParams<T>): UseOGridFiltersState {
-  const { controlledFilters, initialFilters, onFiltersChange, setPage, columns, displayData, dataSource, dataSourceKey } = params;
+  const { controlledFilters, initialFilters, onFiltersChange, setPage, columns, dataSource, dataSourceKey } = params;
 
   const [internalFilters, setInternalFilters] = useState<IFilters>(() => initialFilters ?? {});
   const filters = controlledFilters ?? internalFilters;
@@ -112,26 +123,13 @@ export function useOGridFilters<T>(params: UseOGridFiltersParams<T>): UseOGridFi
   const { filterOptions: serverFilterOptions, loadingOptions: loadingFilterOptions } =
     useFilterOptions(filterOptionsSource, multiSelectFilterFields, { dataSourceKey });
 
-  const hasServerFilterOptions = dataSource?.fetchFilterOptions != null;
-  const clientFilterOptions = useMemo(() => {
-    const options: Record<string, FilterOption[]> = {
-      ...(hasServerFilterOptions ? serverFilterOptions : deriveFilterOptionsFromData(displayData, columns)),
-    };
-    for (const column of columns) {
-      if (column.filterable?.type === 'multiSelect' && column.filterable.options !== undefined) {
-        options[column.filterable.filterField ?? column.columnId] = column.filterable.options;
-      }
-    }
-    return options;
-  }, [hasServerFilterOptions, displayData, columns, serverFilterOptions]);
-
   return {
     filters,
     setFilters,
     handleFilterChange,
     stableFilters,
     hasActiveFilters,
-    clientFilterOptions,
+    serverFilterOptions: dataSource?.fetchFilterOptions ? serverFilterOptions : undefined,
     loadingFilterOptions: dataSource?.fetchFilterOptions ? loadingFilterOptions : EMPTY_LOADING_OPTIONS,
     setInternalFilters,
   };

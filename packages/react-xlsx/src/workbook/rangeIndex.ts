@@ -15,6 +15,10 @@ export class RangeIndex<T> {
     for (const item of items) this.add(item);
   }
 
+  [Symbol.iterator](): Iterator<T> {
+    return this.items[Symbol.iterator]();
+  }
+
   add(item: T): void {
     this.items.add(item);
     const [first, last] = this.bucketsOf(this.rangeOf(item));

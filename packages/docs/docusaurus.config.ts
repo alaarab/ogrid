@@ -31,6 +31,8 @@ const config: Config = {
           return {
             resolve: {
               alias: {
+                // Entries whose file has another name than the entry come before their package.
+                '@alaarab/ogrid-core/number-format$': path.resolve(__dirname, '../core/dist/esm/numberFormat.js'),
                 '@alaarab/ogrid-core': path.resolve(__dirname, '../core/dist/esm'),
                 '@alaarab/ogrid-react': path.resolve(__dirname, '../react/dist/esm'),
                 '@alaarab/ogrid-react-radix': path.resolve(__dirname, '../react-radix/dist/esm'),

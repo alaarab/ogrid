@@ -5,6 +5,7 @@ import { useLatestRef } from './useLatestRef';
 import type { GridContextMenuNotes } from '../components/GridContextMenu';
 import type { UndoableAction } from './useUndoRedo';
 import type { ICellNote, IColumnDef, RowId } from '../types';
+import { activeElementOf, isElement, isNode } from '../utils/domScope';
 
 /** Attribute on a noted cell (`<td>`) holding its note's row id. */
 export const CELL_NOTE_ROW_ATTR = 'data-note-row-id';
@@ -177,7 +178,7 @@ export function useCellNotes<T>(params: UseCellNotesParams<T>): UseCellNotesResu
     const wrapper = wrapperRef.current;
     if (!wrapper || !enabled) return;
     const notedCell = (target: EventTarget | null): HTMLElement | null => {
-      const el = target instanceof Element ? target.closest<HTMLElement>(`td[${CELL_NOTE_ROW_ATTR}]`) : null;
+      const el = isElement(target) ? target.closest<HTMLElement>(`td[${CELL_NOTE_ROW_ATTR}]`) : null;
       return el && wrapper.contains(el) ? el : null;
     };
     const showView = (cell: HTMLElement) => {
@@ -199,9 +200,9 @@ export function useCellNotes<T>(params: UseCellNotesParams<T>): UseCellNotesResu
     };
     const onMouseOut = (e: MouseEvent) => {
       const cell = notedCell(e.target);
-      if (!cell || (e.relatedTarget instanceof Node && cell.contains(e.relatedTarget))) return;
+      if (!cell || (isNode(e.relatedTarget) && cell.contains(e.relatedTarget))) return;
       // Keyboard focus keeps the note open.
-      if (cell.contains(document.activeElement)) return;
+      if (cell.contains(activeElementOf(cell))) return;
       if (popoverRef.current?.mode === 'view') scheduleViewClose();
     };
     const onFocusIn = (e: FocusEvent) => {
@@ -211,7 +212,7 @@ export function useCellNotes<T>(params: UseCellNotesParams<T>): UseCellNotesResu
       else setPopover((p) => (p?.mode === 'view' ? null : p));
     };
     const onFocusOut = (e: FocusEvent) => {
-      if (e.relatedTarget instanceof Node && wrapper.contains(e.relatedTarget)) return;
+      if (isNode(e.relatedTarget) && wrapper.contains(e.relatedTarget)) return;
       setPopover((p) => (p?.mode === 'view' ? null : p));
     };
     const onKeyDown = (e: KeyboardEvent) => {

@@ -92,7 +92,7 @@ let conditionGroupCounter = 0;
  * Excel-style custom AutoFilter: an operator and operand(s) for up to two
  * conditions joined with And / Or. Shared by the kits' filter popovers.
  */
-export const ConditionFilterContent: React.FC<ConditionFilterContentProps> = ({
+export const ConditionFilterContent: React.FC<ConditionFilterContentProps> = /* @__PURE__ */ Object.assign<React.FC<ConditionFilterContentProps>, { displayName: string }>(({
   kind,
   drafts,
   onDraftChange,
@@ -193,9 +193,7 @@ export const ConditionFilterContent: React.FC<ConditionFilterContentProps> = ({
       </div>
     </>
   );
-};
-
-ConditionFilterContent.displayName = 'ConditionFilterContent';
+}, { displayName: 'ConditionFilterContent' });
 
 /** Props for ConditionFilterContent from the shared header filter state. */
 export function getConditionFilterContentProps(
@@ -238,7 +236,7 @@ export interface DateFilterClassNames {
   applyButton?: string;
 }
 
-export const DateFilterContent: React.FC<DateFilterContentProps> = ({
+export const DateFilterContent: React.FC<DateFilterContentProps> = /* @__PURE__ */ Object.assign<React.FC<DateFilterContentProps>, { displayName: string }>(({
   tempDateFrom,
   setTempDateFrom,
   tempDateTo,
@@ -263,9 +261,7 @@ export const DateFilterContent: React.FC<DateFilterContentProps> = ({
       <button type="button" className={classNames?.applyButton} onClick={onApply}>Apply</button>
     </div>
   </>
-);
-
-DateFilterContent.displayName = 'DateFilterContent';
+), { displayName: 'DateFilterContent' });
 
 // ---- Utility to extract useColumnHeaderFilterState params from props ----
 

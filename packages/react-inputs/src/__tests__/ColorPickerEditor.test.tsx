@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ColorPickerEditor } from '../ColorPicker/ColorPickerEditor';
@@ -292,5 +291,19 @@ describe('ColorPickerEditor', () => {
       );
       expect(tabbable).toHaveLength(1);
     });
+  });
+
+  it('emptying the hex box and pressing Enter clears the cell; a half-typed hex keeps it', async () => {
+    const user = userEvent.setup();
+    const { props } = renderEditor({ value: '#FF0000' });
+    const input = screen.getByPlaceholderText('000000');
+    await user.clear(input);
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    await user.type(input, 'abc4');
+    expect(props.onValueChange).toHaveBeenLastCalledWith('#FF0000');
+    await user.clear(input);
+    await user.keyboard('{Enter}');
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
   });
 });

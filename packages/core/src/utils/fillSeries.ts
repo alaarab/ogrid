@@ -174,12 +174,12 @@ function trailingNumberSeries(strings: string[]): IFillSeries | null {
   const digits = (matches[0] as RegExpExecArray)[2] as string;
   // "Item 007" keeps its width; "Item 7" does not gain zeros.
   const width = digits.length > 1 && digits.startsWith('0') ? digits.length : 0;
-  const nums = matches.map((m) => Number((m as RegExpExecArray)[2]));
-  const step = nums.length === 1 ? 1 : constantStep(nums);
-  if (step === null) return null;
-  const start = nums[0] as number;
+  const nums = matches.map((m) => BigInt((m as RegExpExecArray)[2] as string));
+  const start = nums[0] as bigint;
+  const step = nums.length === 1 ? 1n : (nums[1] as bigint) - start;
+  if (nums.some((n, i) => n !== start + step * BigInt(i))) return null;
   // Counting below zero turns back up (Item 1, Item 0, Item 1, ...), like Excel.
-  return { valueAt: (k) => `${prefix}${String(Math.abs(start + step * k)).padStart(width, '0')}` };
+  return { valueAt: (k) => `${prefix}${String(start + step * BigInt(k)).replace('-', '').padStart(width, '0')}` };
 }
 
 /**
@@ -199,6 +199,10 @@ export function detectFillSeries(values: unknown[], options?: IDetectFillSeriesO
   if (values.some((v) => v == null || v === '')) return null;
   const alternate = options?.alternate === true;
 
+  // Codes such as "007", and ids too long for a number, are text that ends in a number.
+  if (values.every((v) => typeof v === 'string' && /^\d+$/.test(v)) && values.some((v) => /^0\d|\d{16}/.test(v as string))) {
+    return (values.length === 1) === alternate ? trailingNumberSeries(values as string[]) : null;
+  }
   if (values.every((v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && NUMERIC_STRING_RE.test(v.trim())))) {
     return numericSeries(values, values.map((v) => Number(typeof v === 'string' ? v.trim() : v)), alternate);
   }

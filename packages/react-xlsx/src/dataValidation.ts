@@ -3,49 +3,24 @@
 // cells are replaced.
 
 import { columnLetterToIndex, indexToColumnLetter, replaceDataValidationRange, validationDateSerial } from '@alaarab/ogrid-core';
-import type { IDataValidationRule, IDataValidationChange, IGridDataAccessor } from '@alaarab/ogrid-core';
-import { adjustFormulaReferences, tokenize, FormulaEngine, FormulaError } from '@alaarab/ogrid-core/formula';
-import { gridValue } from './cellValues';
-import { normalizeFormula, rebaseFormulaRows, toFileFormula } from './formulaReferences';
+import type { IDataValidationRule, IDataValidationChange } from '@alaarab/ogrid-core';
+import { adjustFormulaReferences, FormulaError } from '@alaarab/ogrid-core/formula';
+import { normalizeFormula, toFileFormula } from './formulaReferences';
 import type { SheetRow } from './sheetMapper';
 import type { DataValidation, Worksheet } from './workbook';
+import type { SheetFormulaEngine } from './xlsxDocument';
 import { encodeRange, parseRanges, type Range } from './workbook/address';
 import { RangeIndex } from './workbook/rangeIndex';
 
 type GridRule = IDataValidationRule<SheetRow>;
-export interface ValidationLayout { headerPromoted: boolean; columnCount: number; rowCount: number }
+/** The part of a sheet that the grid has: `rowCount` rows from `firstRowNumber` on. */
+export interface ValidationLayout { firstRowNumber: 1 | 2; columnCount: number; rowCount: number }
 
 /** Days between the date system of old Mac files and the one the grid counts in. */
 const DATE_1904 = 1462;
 
-/** Header references stay in worksheet coordinates; other local refs become grid rows. */
-function fromFileFormula(value: string, offset: number, sheetName: string): string {
-  let formula = normalizeFormula(value);
-  if (offset) {
-    const insertions: number[] = [];
-    let tokens: ReturnType<typeof tokenize>;
-    try { tokens = tokenize(formula.slice(1)); } catch { return formula; }
-    let qualified = false;
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i];
-      if (!token) continue;
-      if (token.type === 'SHEET_REF') { qualified = true; continue; }
-      if (token.type === 'COLON') continue;
-      if (token.type === 'CELL_REF') {
-        if (!qualified && Number(/\d+$/.exec(token.value)?.[0]) <= offset) {
-          insertions.push(token.position + 1);
-          qualified = true;
-        }
-        if (tokens[i + 1]?.type !== 'COLON') qualified = false;
-      } else qualified = false;
-    }
-    for (const at of insertions.reverse()) formula = `${formula.slice(0, at)}'${sheetName.replace(/'/g, "''")}'!${formula.slice(at)}`;
-  }
-  return rebaseFormulaRows(formula, -offset);
-}
-
 /** A rule, yet without the cells it is for. */
-function readRule(rule: DataValidation, offset: number, { name, workbook }: Worksheet): GridRule | undefined {
+function readRule(rule: DataValidation, { workbook }: Worksheet): GridRule | undefined {
   const { type, formulae: [first, second] = [], errorStyle } = rule;
   // "Any value" only has a message to show, which the grid has no place for. It stays in the file.
   if (type === 'any') return undefined;
@@ -62,34 +37,33 @@ function readRule(rule: DataValidation, offset: number, { name, workbook }: Work
       ...(source.startsWith('"') ? { values: source.slice(1, -1).replace(/""/g, '"').split(',').map((value) => value.trim()) } : { source: normalizeFormula(source).slice(1) }),
     };
   }
-  if (type === 'custom') return { ...base, type, formula: fromFileFormula(String(first ?? ''), offset, name) };
+  if (type === 'custom') return { ...base, type, formula: normalizeFormula(String(first ?? '')) };
   const shift = type === 'date' && workbook.properties.date1904 ? DATE_1904 : 0;
   const bound = (value: string | number | Date): string | number =>
-    typeof value === 'string' ? fromFileFormula(value, offset, name) : typeof value === 'number' ? value + shift : validationDateSerial(value);
+    typeof value === 'string' ? normalizeFormula(value) : typeof value === 'number' ? value + shift : validationDateSerial(value);
   return { ...base, type, operator: rule.operator ?? 'between', value: bound(first ?? ''), ...(second === undefined ? {} : { value2: bound(second) }) };
 }
 
-/** Rules on loaded cells. */
+/** Rules on loaded cells. Their rows are those of the sheet, counted from zero. */
 export function readDataValidations(sheet: Worksheet, layout: ValidationLayout): GridRule[] {
-  const offset = layout.headerPromoted ? 1 : 0;
   const out: GridRule[] = [];
   for (const { sqref, rule } of sheet.dataValidations) {
     const ranges = parseRanges(sqref);
-    const blocks = gridBlocks(ranges, layout, offset);
+    const blocks = gridBlocks(ranges, layout);
     const [origin] = ranges;
-    const mapped = blocks.length ? readRule(rule, offset, sheet) : undefined;
+    const mapped = blocks.length ? readRule(rule, sheet) : undefined;
     if (!mapped || !origin) continue;
-    const anchor = { columnId: indexToColumnLetter(origin.left - 1), row: origin.top - 1 - offset };
+    const anchor = { columnId: indexToColumnLetter(origin.left - 1), row: origin.top - 1 };
     for (const block of blocks) out.push({ ...mapped, ...block, id: `xlsx-validation-${out.length}`, anchor });
   }
   return out;
 }
 
 /** Loaded cells of some ranges, as few blocks of rows by columns: files often list a column cell by cell. */
-function gridBlocks(ranges: readonly Range[], { rowCount, columnCount }: ValidationLayout, offset: number): Array<{ columnIds: string[]; rows: { start: number; end: number } }> {
+function gridBlocks(ranges: readonly Range[], { firstRowNumber, rowCount, columnCount }: ValidationLayout): Array<{ columnIds: string[]; rows: { start: number; end: number } }> {
   const columns = new Map<number, Array<{ start: number; end: number }>>();
   for (const { top, left, bottom, right } of ranges) {
-    const [start, end] = [Math.max(0, top - 1 - offset), Math.min(rowCount, bottom - offset) - 1];
+    const [start, end] = [Math.max(firstRowNumber, top) - 1, Math.min(rowCount + firstRowNumber - 1, bottom) - 1];
     if (end < start) continue;
     for (let col = left - 1; col < Math.min(right, columnCount); col++) {
       const spans = columns.get(col);
@@ -115,42 +89,35 @@ function gridBlocks(ranges: readonly Range[], { rowCount, columnCount }: Validat
   return [...blocks.values()];
 }
 
-/** Resolve list sources against live workbook accessors, including header rows and defined names. */
-export function validationSourceResolver(sheet: Worksheet, accessors: Record<string, IGridDataAccessor>, rowOffset = 0): (source: string, anchor?: { col: number; row: number }, cell?: { col: number; row: number }, changes?: readonly IDataValidationChange[]) => unknown[] | undefined {
-  const { workbook } = sheet;
-  let engine: FormulaEngine | undefined;
-  let names: Map<string, string> | undefined;
-  const accessorOf = (target: Worksheet): IGridDataAccessor => accessors[target.name] ?? {
-    getCellValue: (col, row) => gridValue(target.findCell(row + 1, col + 1)?.stored),
-    getRowCount: () => target.rowCount, getColumnCount: () => target.columnCount,
-  };
+/** Formulas that come to something else in another cell, even when they read the same. */
+const BY_PLACE = /\b(?:ROW|COLUMN|INDIRECT)\s*\(/i;
+
+/** Finds the choices that a list takes from cells, with the results formulas have now. Make a new one when those change. */
+export function validationSourceResolver({ engine, accessor, sheet }: SheetFormulaEngine): (source: string, anchor?: { col: number; row: number }, cell?: { col: number; row: number }, changes?: readonly IDataValidationChange[]) => unknown[] | undefined {
+  // Mostly all cells of a rule have the same choices, which can be many.
+  const known = new Map<string, unknown[]>();
   return (source, anchor, cell, changes) => {
-    let ref = source.trim().replace(/^=/, '');
-    names ??= new Map(Object.entries(workbook.definedNames.rangesOn(sheet)).map(([name, range]) => [name.toLowerCase(), range]));
-    const named = names.get(ref.toLowerCase());
-    if (named) ref = named;
-    else if (anchor && cell) ref = adjustFormulaReferences(ref, cell.col - anchor.col, cell.row - anchor.row);
-    // Lists retain worksheet coordinates, including promoted headers. The
-    // detached evaluator reads ranges and expressions through the same overlay.
-    if (!engine) {
-      engine = new FormulaEngine({ namedRanges: Object.fromEntries(names), limits: { maxRangeCells: 100000 } });
-      for (const target of workbook.worksheets) engine.registerSheet(target.name, accessorOf(target));
-    }
-    const position = { col: cell?.col ?? 0, row: (cell?.row ?? 0) + rowOffset };
-    const result = engine.createDetachedEvaluator(accessorOf(sheet), { preserveArrays: true, sheet: { name: sheet.name, rowOffset: 0 }, changes: changes?.map((change) => ({ ...change, row: change.row + rowOffset })) })(`=${ref}`, position, position);
-    if (result instanceof FormulaError) return [];
-    return (Array.isArray(result) ? result.flat(Infinity) : [result]).filter((value) => value != null && value !== '');
+    const text = source.trim().replace(/^=/, '');
+    const formula = anchor && cell ? adjustFormulaReferences(text, cell.col - anchor.col, cell.row - anchor.row) : text;
+    const place = cell ?? { col: 0, row: 0 };
+    const key = BY_PLACE.test(formula) ? `${formula} ${place.col}:${place.row}` : formula;
+    const choices = changes?.length ? undefined : known.get(key);
+    if (choices) return choices;
+    const result = engine.createDetachedEvaluator(accessor, { home: sheet, preserveArrays: true, changes })(`=${formula}`, place, place);
+    const values = result instanceof FormulaError ? [] : (Array.isArray(result) ? result.flat(Infinity) : [result]).filter((value) => value != null && value !== '');
+    if (!changes?.length) known.set(key, values);
+    return values;
   };
 }
 
 /** Put the grid's rules on the loaded cells, in place of those there. Rules elsewhere, such as on the header, stay. */
 export function writeDataValidations(sheet: Worksheet, rules: GridRule[], layout: ValidationLayout, items?: SheetRow[]): void {
-  const offset = layout.headerPromoted ? 1 : 0;
+  const { firstRowNumber } = layout;
+  const lastRow = firstRowNumber + layout.rowCount - 1;
   if (!layout.rowCount || !layout.columnCount) return;
-  sheet.dataValidations.remove(encodeRange({ top: offset + 1, left: 1, bottom: offset + layout.rowCount, right: layout.columnCount }), (rule) => rule.type !== 'any');
+  sheet.dataValidations.remove(encodeRange({ top: firstRowNumber, left: 1, bottom: lastRow, right: layout.columnCount }), (rule) => rule.type !== 'any');
   for (const rule of effectiveRules(rules, layout, items)) {
-    const start = Math.max(0, rule.rows?.start ?? 0);
-    const end = Math.min(layout.rowCount - 1, rule.rows?.end ?? layout.rowCount - 1);
+    const { start, end } = rowsOf(rule, layout);
     const columns = rule.columnIds.map(columnLetterToIndex).filter((col) => col >= 0 && col < layout.columnCount).sort((a, b) => a - b);
     const [first] = columns;
     if (first === undefined || start > end) continue;
@@ -158,17 +125,23 @@ export function writeDataValidations(sheet: Worksheet, rules: GridRule[], layout
     for (const col of columns) {
       const last = ranges[ranges.length - 1];
       if (last?.right === col) last.right++;
-      else ranges.push({ top: start + 1 + offset, bottom: end + 1 + offset, left: col + 1, right: col + 1 });
+      else ranges.push({ top: start + 1, bottom: end + 1, left: col + 1, right: col + 1 });
     }
     // Excel reads a rule's formulas as written for its first cell.
-    const anchor = rule.anchor ?? { columnId: rule.columnIds[0] ?? 'A', row: rule.rows?.start ?? 0 };
+    const anchor = rule.anchor ?? { columnId: rule.columnIds[0] ?? 'A', row: rule.rows?.start ?? start };
     const move = (formula: string) => adjustFormulaReferences(formula, first - columnLetterToIndex(anchor.columnId), start - anchor.row);
-    sheet.dataValidations.add(ranges.map(encodeRange).join(' '), writeRule(rule, sheet, move, offset));
+    sheet.dataValidations.add(ranges.map(encodeRange).join(' '), writeRule(rule, sheet, move));
   }
 }
 
+/** The rows of a rule that the grid has. */
+function rowsOf({ rows }: GridRule, { firstRowNumber, rowCount }: ValidationLayout): { start: number; end: number } {
+  const [first, last] = [firstRowNumber - 1, firstRowNumber + rowCount - 2];
+  return { start: Math.max(first, rows?.start ?? first), end: Math.min(last, rows?.end ?? last) };
+}
+
 /** One rule per cell at most, the last one given, and none that need a function to say which rows they are for. */
-function effectiveRules(rules: readonly GridRule[], { rowCount }: ValidationLayout, items: SheetRow[] | undefined): GridRule[] {
+function effectiveRules(rules: readonly GridRule[], layout: ValidationLayout, items: SheetRow[] | undefined): GridRule[] {
   let out: GridRule[] = [];
   // Mostly no rule has to make way for another, and then there is no need to go over all of them.
   const taken = new RangeIndex<Range>((range) => range);
@@ -179,13 +152,12 @@ function effectiveRules(rules: readonly GridRule[], { rowCount }: ValidationLayo
     for (const place of places) taken.add(place);
   };
   for (const rule of rules) {
-    const start = Math.max(0, rule.rows?.start ?? 0);
-    const end = Math.min(rowCount - 1, rule.rows?.end ?? rowCount - 1);
+    const { start, end } = rowsOf(rule, layout);
     const { rowFilter } = rule;
     if (!rowFilter) { put(rule, start, end); continue; }
     if (!items) throw new Error('XLSX validation export with rowFilter requires the sheet rows.');
     const unfiltered = { ...rule, rowFilter: undefined, anchor: rule.anchor ?? { columnId: rule.columnIds[0] ?? 'A', row: start } };
-    const isFor = (row: number) => { const item = items[row]; return row <= end && item !== undefined && rowFilter(item, row); };
+    const isFor = (row: number) => { const item = items[row + 1 - layout.firstRowNumber]; return row <= end && item !== undefined && rowFilter(item, row); };
     for (let row = start; row <= end; row++) {
       const first = row;
       while (isFor(row)) row++;
@@ -195,11 +167,11 @@ function effectiveRules(rules: readonly GridRule[], { rowCount }: ValidationLayo
   return out;
 }
 
-function writeRule(rule: GridRule, sheet: Worksheet, move: (formula: string) => string, offset: number): DataValidation {
+function writeRule(rule: GridRule, sheet: Worksheet, move: (formula: string) => string): DataValidation {
   const { inputMessage, errorAlert } = rule;
-  const inGrid = (formula: string) => toFileFormula(rebaseFormulaRows(move(formula), offset));
+  const inFile = (formula: string) => toFileFormula(move(formula));
   const bound = (value: number | string | Date | undefined): number | string => {
-    if (typeof value === 'string' && value.startsWith('=')) return inGrid(value);
+    if (typeof value === 'string' && value.startsWith('=')) return inFile(value);
     if (rule.type === 'date') {
       const serial = validationDateSerial(value);
       if (Number.isFinite(serial)) return serial - (sheet.workbook.properties.date1904 ? DATE_1904 : 0);
@@ -207,8 +179,8 @@ function writeRule(rule: GridRule, sheet: Worksheet, move: (formula: string) => 
     const clock = rule.type === 'time' ? /^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(String(value)) : null;
     return clock ? (Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3] ?? 0)) / 86400 : typeof value === 'number' ? value : String(value ?? '');
   };
-  const formulae = rule.type === 'list' ? [rule.values ? listSource(sheet, rule.values) : toFileFormula(move(rule.source?.replace(/^=/, '') ?? ''))]
-    : rule.type === 'custom' ? [inGrid(rule.formula)]
+  const formulae = rule.type === 'list' ? [rule.values ? listSource(sheet, rule.values) : inFile(rule.source?.replace(/^=/, '') ?? '')]
+    : rule.type === 'custom' ? [inFile(rule.formula)]
     : [bound(rule.value), ...(rule.value2 === undefined ? [] : [bound(rule.value2)])];
   return {
     type: rule.type, formulae,

@@ -77,13 +77,10 @@ export interface IColumnFilterDef {
   type: Exclude<ColumnFilterType, 'none'>;
   filterField?: string;
   /**
-   * Has no effect. Multi-select options come from `options` when set, otherwise
-   * from `dataSource.fetchFilterOptions()` when the data source has it, otherwise
+   * Static multi-select choices. Without them, the choices come from
+   * `dataSource.fetchFilterOptions()` when the data source has it, and otherwise
    * from the grid's data.
-   * @deprecated Not implemented. Set `options`, or implement `fetchFilterOptions` on the data source.
    */
-  optionsSource?: 'api' | 'static' | 'years';
-  /** Static multi-select choices. Take precedence over fetched or data-derived options. */
   options?: FilterOption[];
   /**
    * Multi-select only: the column's values are arrays (tags, reviewers). Each
@@ -92,8 +89,6 @@ export interface IColumnFilterDef {
    * the "All of" choice and keeps sorting off the Web Worker for the column.
    */
   multiValue?: boolean;
-  /** @deprecated Has no effect: `optionsSource: 'years'` is not implemented. */
-  yearsCount?: number;
 }
 
 export type DateFormat = 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD' | string;
@@ -129,6 +124,12 @@ export interface IColumnMeta {
 export interface IValueParserParams<T = unknown> {
   /** The new value to parse (typically a string from paste or editor). */
   newValue: unknown;
+  /**
+   * The value itself when it comes from a cell of the grid (copy and paste,
+   * moving, filling), where `newValue` is the text one would type for it.
+   * Undefined for what was typed or came from outside; null for a blank cell.
+   */
+  sourceValue?: unknown;
   /** The current value of the cell before the edit. */
   oldValue: unknown;
   /** The row data item. */
@@ -146,6 +147,12 @@ export interface IColumnDef<T = unknown> extends IColumnMeta {
   /** Format the cell value for clipboard copy. When set, overrides valueFormatter for copy/paste. */
   clipboardFormatter?: (value: unknown, item: T) => string;
   /**
+   * The text that the text editor and the formula bar start with, such as
+   * `15%` for 0.15. Default: the value itself. What is typed goes to
+   * `valueParser`, and leaving the text as it is changes nothing.
+   */
+  editFormatter?: (value: unknown, item: T) => string;
+  /**
    * Parse/validate a new value before it is committed to the cell.
    * Called on paste, inline edit commit, fill handle, and delete.
    * Return the parsed value to use, or `undefined` to reject (skip) the change.
@@ -153,11 +160,9 @@ export interface IColumnDef<T = unknown> extends IColumnMeta {
   valueParser?: (params: IValueParserParams<T>) => unknown;
   /** Whether the cell is editable (per-column or per-row). */
   editable?: boolean | ((item: T) => boolean);
-  /** Built-in editor type or framework-specific custom editor (e.g. React component).
+  /** Built-in editor type, which opens in the cell, or a framework-specific custom editor (e.g. React component), which opens in a popup.
    *  Core utilities never inspect this value  -  framework packages narrow the type. */
   cellEditor?: unknown;
-  /** Custom (component) cell editors always render in a popover/popper and built-in editors inline; this flag currently has no effect. */
-  cellEditorPopup?: boolean;
   /** Params passed to the cell editor (e.g. { values: string[] } for select). */
   cellEditorParams?: CellEditorParams;
   /**
@@ -236,6 +241,8 @@ export interface HeaderCell<T = unknown> {
   columnDef?: IColumnDef<T>;
   /** The depth level of this cell in the group tree (0 = top). */
   depth: number;
+  /** Ids of the first and the last leaf column of a group cell. */
+  columnIds?: [first: string, last: string];
 }
 
 /** A single row in the multi-row header. */

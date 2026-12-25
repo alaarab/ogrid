@@ -80,7 +80,7 @@ test('named validation lists and formula names follow the live workbook and undo
   expect(g.doc().sheet('Data')!.rows[1]!.C).toBe('Closed');
   await act(async () => {});
   await g.undo(); await g.undo(); await g.undo();
-  expect((await g.saved()).getCell('A2').dataValidation.formulae).toEqual(['Statuses']);
+  expect((await g.saved()).getCell('A2').dataValidation!.formulae).toEqual(['Statuses']);
   fireEvent.pointerDown(g.cell(0)); fireEvent.click(screen.getByRole('button', { name: 'Show validation list' }));
   expect(await screen.findByRole('option', { name: 'Closed' })).toBeInTheDocument();
 }, 20000);

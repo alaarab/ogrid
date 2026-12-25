@@ -24,7 +24,6 @@ export interface PremiumInputColumn {
   sortable?: boolean;
   editable?: boolean;
   cellEditor?: unknown;
-  cellEditorPopup?: boolean;
   cellEditorParams?: Record<string, unknown>;
   minWidth?: number;
   valueFormatter?: (value: unknown) => string;
@@ -73,7 +72,6 @@ export function makePremiumInputColumns(editors: PremiumInputEditors): PremiumIn
       sortable: true,
       editable: true,
       cellEditor: editors.dateEditor,
-      cellEditorPopup: true,
       minWidth: 140,
     },
     {
@@ -83,7 +81,6 @@ export function makePremiumInputColumns(editors: PremiumInputEditors): PremiumIn
       sortable: true,
       editable: true,
       cellEditor: editors.ratingEditor,
-      cellEditorPopup: true,
       cellEditorParams: { maxStars: 5 },
       minWidth: 120,
     },
@@ -93,7 +90,6 @@ export function makePremiumInputColumns(editors: PremiumInputEditors): PremiumIn
       sortable: true,
       editable: true,
       cellEditor: editors.colorEditor,
-      cellEditorPopup: true,
       minWidth: 120,
     },
     {
@@ -103,7 +99,6 @@ export function makePremiumInputColumns(editors: PremiumInputEditors): PremiumIn
       sortable: true,
       editable: true,
       cellEditor: editors.sliderEditor,
-      cellEditorPopup: true,
       cellEditorParams: { min: 0, max: 100, step: 5 },
       minWidth: 130,
     },
@@ -113,7 +108,6 @@ export function makePremiumInputColumns(editors: PremiumInputEditors): PremiumIn
       sortable: true,
       editable: true,
       cellEditor: editors.tagsEditor,
-      cellEditorPopup: true,
       cellEditorParams: { suggestions: PREMIUM_TAG_SUGGESTIONS },
       minWidth: 180,
     },

@@ -155,6 +155,7 @@ function App() {
       virtualScroll={{
         enabled: true,    // renders ~30 rows instead of 100,000
         rowHeight: 36,
+        paginate: false,  // scroll through all rows instead of one page
         overscan: 5,
         columns: true,    // renders only visible columns
         columnOverscan: 2,
@@ -312,7 +313,7 @@ If you're unsure whether you need column virtualization, open DevTools and look 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `columns` | `boolean` | `false` | Enable column virtualization. Requires row virtualization to also be enabled. |
+| `columns` | `boolean` | `false` | Enable column virtualization. Works with and without row virtualization. |
 | `columnOverscan` | `number` | `2` | Extra columns rendered beyond the visible range on each side (prevents blank flash on fast scroll). |
 
 For the full `virtualScroll` API, see [Virtual Scrolling — Props Reference](./virtual-scrolling#props-reference).

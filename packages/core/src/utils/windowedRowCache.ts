@@ -208,6 +208,12 @@ export class WindowedRowCache<T> {
     this.countController = null;
   }
 
+  /** With more rows than before, blocks that were short can have more now. */
+  private setRowCount(count: number): void {
+    if (this.rowCount !== undefined && count > this.rowCount) this.shortBlocks.clear();
+    this.rowCount = count;
+  }
+
   /** Fetch the block starting at `blockStart` unless already cached or in flight. */
   private ensureBlock(blockStart: number): void {
     if (this.inFlight.has(blockStart)) return;
@@ -228,24 +234,24 @@ export class WindowedRowCache<T> {
     const controller = new AbortController();
     this.inFlight.set(blockStart, controller);
 
-    this.dataSource
-      .getRows({
-        start: blockStart,
-        end: blockEnd,
-        sort: this.context.sort,
-        ...(this.context.sortModel ? { sortModel: this.context.sortModel } : {}),
-        filters: this.context.filters,
-        ...(this.context.quickFilter ? { quickFilter: this.context.quickFilter } : {}),
-        signal: controller.signal,
-      })
+    // In a promise, so that a `getRows` that throws reports its error like one that rejects.
+    new Promise<Awaited<ReturnType<typeof this.dataSource.getRows>>>((resolve) => resolve(this.dataSource.getRows({
+      start: blockStart,
+      end: blockEnd,
+      sort: this.context.sort,
+      ...(this.context.sortModel ? { sortModel: this.context.sortModel } : {}),
+      filters: this.context.filters,
+      ...(this.context.quickFilter ? { quickFilter: this.context.quickFilter } : {}),
+      signal: controller.signal,
+    })))
       .then((result) => {
         if (generation !== this.generation || controller.signal.aborted) return;
         this.inFlight.delete(blockStart);
         result.items.forEach((row, offset) => {
           this.rows.set(blockStart + offset, row);
         });
-        if (result.totalCount !== undefined) this.rowCount = result.totalCount;
-        if (result.items.length < this.blockSize) this.shortBlocks.add(blockStart);
+        if (result.totalCount !== undefined) this.setRowCount(result.totalCount);
+        if (result.items.length < Math.min(blockEnd, this.rowCount ?? blockEnd) - blockStart) this.shortBlocks.add(blockStart);
         // Evict here too: a block fetched after `ensureRange` returned can push
         // the cache over the cap, and the in-flight check then skips eviction.
         this.evictIfNeeded();
@@ -275,7 +281,7 @@ export class WindowedRowCache<T> {
       });
       if (generation !== this.generation) return;
       this.countController = null;
-      this.rowCount = count;
+      this.setRowCount(count);
       this.notify();
     } catch (error) {
       if (generation !== this.generation) return;

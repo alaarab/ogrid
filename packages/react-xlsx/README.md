@@ -14,7 +14,7 @@ export function WorkbookEditor({ file }: { file: Blob }) {
 }
 ```
 
-Styles, number formats, widths, row heights, merges, freeze panes, validation, conditional formatting and notes round-trip. The toolbar edits fonts, borders, fills, alignment, number formats and merges. Inserting and deleting rows and columns moves everything that refers to them: formulas, names, rules, tables, images, charts and pivot tables. Undo works across the workbook. Images display over cells; charts show title placeholders and pivots show saved cells. Slicers, shapes, macros and links to other workbooks are kept. Sheet names, order and tab colors are preserved; this wrapper's tabs switch sheets rather than expose the general grid's tab-editing callbacks.
+Styles, number formats, widths, row heights, merges, freeze panes, validation, conditional formatting and notes round-trip. The toolbar edits fonts, borders, fills, alignment, number formats and merges. Inserting and deleting rows and columns moves everything that refers to them: formulas, names, rules, tables, images, charts and pivot tables. The formulas of all sheets are calculated together, and typed text such as `15%`, `$12` or `3/4/2024` becomes what Excel makes of it. Undo works across the workbook. Images display over cells; charts show title placeholders and pivots show saved cells. Slicers, shapes, macros and links to other workbooks are kept. Sheet names, order and tab colors are preserved; this wrapper's tabs switch sheets rather than expose the general grid's tab-editing callbacks.
 
 Blobs of at least 1 MiB without `onDocument` show their values while they load, with progress and Cancel. `streaming={true}` opts smaller files in; `streaming={false}` loads the whole formatted workbook first. **Enable editing** loads the full document; until then, export returns the original Blob byte for byte. Reading happens in short turns, so the page keeps responding without a worker.
 
@@ -38,7 +38,7 @@ export function HostEditor({ file }: { file: Blob }) {
 }
 ```
 
-`onDocument` disables automatic streaming; explicit `streaming={true}` defers it until Enable editing. Documents expose `setCellValues`, `applyStyle`, `mergeCells`, `setFreeze`, `setRowHeight`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`, `undo`, `redo`, `toWorkbook`, `toBlob` and `download`.
+`onDocument` disables automatic streaming; explicit `streaming={true}` defers it until Enable editing. Documents expose `getValue` (what a cell shows, with formulas calculated), `setCellValues`, `applyStyle`, `mergeCells`, `setFreeze`, `setRowHeight`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`, `undo`, `redo`, `toWorkbook`, `toBlob` and `download`.
 
 Other entry points: `XlsxGrid` for a parsed sheet; `workbookFromBlob` / `sheetToGridData` for parsing; `streamWorkbook` for chunk/progress callbacks and lazy document loading; `exportToXlsx`, `workbookFromGridData`, `saveXlsx` for export; `mount` for DOM hosts.
 
@@ -46,7 +46,7 @@ Limits worth knowing:
 
 - Chart rendering, pivot authoring and media editing aren't implemented.
 - The preview of a large file shows values and cached formula results. Editing needs the full workbook in memory. Default limits: 50 MiB input, 200 MiB unpacked, 1,048,576 rows, 1,000 columns and 5,100,000 cells per sheet. Configure `limits` and handle `onTruncated` as needed.
-- XLSX rows without saved heights don't auto-fit wrap text; formatting a virtual selection affects rendered rows. Header promotion changes formula coordinates; use `headerRow="none"` when source row references must stay intact.
+- XLSX rows without saved heights don't auto-fit wrap text.
 
 ## Without a grid
 
@@ -61,7 +61,7 @@ export async function addTotal(file: Blob): Promise<Blob> {
 }
 ```
 
-The engine is 62 kB (minified and compressed) and runs in browsers, workers, Node.js and Bun. It also reads and writes large files bit by bit, and CSV. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine), also for how it differs from ExcelJS.
+The engine is 65 kB (minified and compressed) and runs in browsers, workers, Node.js and Bun. It also reads and writes large files bit by bit, and CSV. See [Excel files without a grid](https://alaarab.github.io/ogrid/docs/features/workbook-engine), also for how it differs from ExcelJS.
 
 ## Bundling
 

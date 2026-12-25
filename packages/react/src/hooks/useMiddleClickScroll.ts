@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
+import { viewOf } from '../utils/domScope';
 
 export interface UseMiddleClickScrollParams {
   wrapperRef: RefObject<HTMLElement | null>;
@@ -52,12 +53,13 @@ function allowsScroll(el: Element, axis: Axis): boolean {
  */
 export function findPanTarget(wrapper: Element, axis: Axis): Element | null {
   if (overflows(wrapper, axis)) return wrapper;
-  const root = document.scrollingElement ?? document.documentElement;
-  for (let el = wrapper.parentElement; el && el !== root && el !== document.body; el = el.parentElement) {
+  const { documentElement, body, scrollingElement } = wrapper.ownerDocument;
+  const root = scrollingElement ?? documentElement;
+  for (let el = wrapper.parentElement; el && el !== root && el !== body; el = el.parentElement) {
     if (overflows(el, axis) && allowsScroll(el, axis)) return el;
   }
   // The page counts unless it is locked (e.g. by another grid's full screen).
-  const locked = [document.documentElement, document.body].some((el) => {
+  const locked = [documentElement, body].some((el) => {
     const style = getComputedStyle(el);
     return (axis === 'y' ? style.overflowY : style.overflowX) === 'hidden';
   });
@@ -82,6 +84,8 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
     if (!el) return;
     // Non-null alias used inside closures so TS narrows correctly.
     const wrapper: HTMLElement = el;
+    const page = wrapper.ownerDocument;
+    const view = viewOf(wrapper);
 
     let active = false;
     /** Prevents the stopping click from immediately re-starting a pan. */
@@ -103,7 +107,7 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
     // ── Indicator ──────────────────────────────────────────────────────────
 
     function createIndicator(x: number, y: number): HTMLDivElement {
-      const el = document.createElement('div');
+      const el = page.createElement('div');
       el.setAttribute('data-ogrid-scroll-indicator', '');
       el.innerHTML =
         '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">' +
@@ -117,7 +121,7 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
       el.style.cssText =
         `position:fixed;left:${x - 11}px;top:${y - 11}px;width:22px;height:22px;` +
         'z-index:10000;pointer-events:none;';
-      document.body.appendChild(el);
+      page.body.appendChild(el);
       return el;
     }
 
@@ -130,7 +134,7 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
 
     function updateCursor(dx: number, dy: number) {
       if (Math.hypot(dx, dy) <= DEAD_ZONE) {
-        document.body.style.cursor = 'all-scroll';
+        page.body.style.cursor = 'all-scroll';
         return;
       }
       const angle = Math.atan2(dy, dx) * (180 / Math.PI);
@@ -143,7 +147,7 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
       else if (angle > -157.5 && angle <= -112.5) cursor = 'nw-resize';
       else if (angle > -112.5 && angle <= -67.5) cursor = 'n-resize';
       else cursor = 'ne-resize';
-      document.body.style.cursor = cursor;
+      page.body.style.cursor = cursor;
     }
 
     // ── Scroll loop ────────────────────────────────────────────────────────
@@ -202,7 +206,7 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
     }
 
     function onVisibilityChange() {
-      if (document.visibilityState === 'hidden') stopPan();
+      if (page.visibilityState === 'hidden') stopPan();
     }
 
     // ── Start / stop ───────────────────────────────────────────────────────
@@ -220,19 +224,19 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
       carryX = 0;
       carryY = 0;
       indicator = createIndicator(x, y);
-      document.body.style.cursor = 'all-scroll';
+      page.body.style.cursor = 'all-scroll';
       rafId = requestAnimationFrame(scrollLoop);
 
       // Defer global listener registration so the initiating mousedown
       // event doesn't immediately trigger the stop handler.
       setTimeout(() => {
         if (!active) return;
-        window.addEventListener('pointermove', onPointerMove);
-        window.addEventListener('pointerdown', onGlobalPointerDown, true);
-        window.addEventListener('pointerup', onPointerUp, true);
-        window.addEventListener('keydown', onKeyDown, true);
-        window.addEventListener('blur', onWindowBlur);
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        view.addEventListener('pointermove', onPointerMove);
+        view.addEventListener('pointerdown', onGlobalPointerDown, true);
+        view.addEventListener('pointerup', onPointerUp, true);
+        view.addEventListener('keydown', onKeyDown, true);
+        view.addEventListener('blur', onWindowBlur);
+        page.addEventListener('visibilitychange', onVisibilityChange);
       }, 0);
     }
 
@@ -246,16 +250,16 @@ export function useMiddleClickScroll({ wrapperRef }: UseMiddleClickScrollParams)
         rafId = 0;
       }
       removeIndicator();
-      document.body.style.cursor = '';
+      page.body.style.cursor = '';
       targetX = null;
       targetY = null;
 
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerdown', onGlobalPointerDown, true);
-      window.removeEventListener('pointerup', onPointerUp, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('blur', onWindowBlur);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      view.removeEventListener('pointermove', onPointerMove);
+      view.removeEventListener('pointerdown', onGlobalPointerDown, true);
+      view.removeEventListener('pointerup', onPointerUp, true);
+      view.removeEventListener('keydown', onKeyDown, true);
+      view.removeEventListener('blur', onWindowBlur);
+      page.removeEventListener('visibilitychange', onVisibilityChange);
 
       // Reset cooldown after the current event cycle completes so the
       // stopping click doesn't immediately re-trigger a new pan.

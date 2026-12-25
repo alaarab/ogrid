@@ -50,6 +50,8 @@ const EDITOR_MARKER_PROPS = { [CELL_EDITOR_ATTR]: '' };
  * prop carries (editability, formula accessors) are listed as deps instead, so
  * a change to them gives a new function and repaints every row.
  */
+/** Text that doesn't fit ends in "…". */
+const STYLED_TEXT: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' };
 export function useRenderCellContent<T>(
   o: UseDataGridTableOrchestrationResult<T>,
   styles: DataGridStyles,
@@ -90,7 +92,12 @@ export function useRenderCellContent<T>(
           </div>
         );
       } else if (descriptor.mode === 'editing-popover' && typeof col.cellEditor === 'function') {
-        const editorProps = buildPopoverEditorProps(item, col, descriptor, pendingEditorValueRef.current, editCallbacks) as ICellEditorProps<T>;
+        const editorProps = buildPopoverEditorProps(item, col, descriptor, pendingEditorValueRef.current, {
+          ...editCallbacks,
+          // The column's parser would write the value the cell already has in its own way (a date without its time).
+          commitCellEdit: (row, columnId, before, after, r, c) =>
+            editCallbacks.commitCellEdit(row, columnId, before, after, r, c, Object.is(before, after) ? { unchanged: true } : undefined),
+        }) as ICellEditorProps<T>;
         const CustomEditor = col.cellEditor as React.ComponentType<ICellEditorProps<T>>;
         const popoverDisplayContent = resolveCellDisplayContent(col, item, descriptor.displayValue) as React.ReactNode;
         const popoverCellStyle = resolveCellStyle(col, item, descriptor.displayValue);
@@ -98,16 +105,18 @@ export function useRenderCellContent<T>(
           open: !!popoverAnchorElRef.current,
           onClose: (reason) => {
             const pending = pendingEditorValueRef.current;
-            if (reason === 'escape' || pending === undefined) cancelPopoverEdit();
+            if (reason === 'escape' || pending === undefined || Object.is(pending, descriptor.value)) cancelPopoverEdit();
             else editCallbacks.commitCellEdit(item, col.columnId, descriptor.value, pending, descriptor.rowIndex, descriptor.globalColIndex, { skipAdvance: true });
           },
           setAnchorEl: setPopoverAnchorEl,
           anchorEl: popoverAnchorElRef.current,
           anchorContent: popoverCellStyle ? <span style={popoverCellStyle}>{popoverDisplayContent}</span> : popoverDisplayContent,
           editor: <CustomEditor {...editorProps} />,
+          ariaLabel: col.name,
         });
       } else {
         let displayNode: React.ReactNode;
+        let isPlainText = false;
         if (descriptor.columnType === 'boolean') {
           const boolVal = !!(booleanParser({ newValue: descriptor.displayValue, oldValue: descriptor.displayValue, data: item, column: col }) ?? descriptor.displayValue);
           displayNode = renderBooleanCell({
@@ -129,13 +138,18 @@ export function useRenderCellContent<T>(
         } else {
           const displayContent = resolveCellDisplayContent(col, item, descriptor.displayValue) as React.ReactNode;
           const cellStyle = cf ? withConditionalFormat(resolveCellStyle(col, item, descriptor.displayValue), cf) : resolveCellStyle(col, item, descriptor.displayValue);
-          displayNode = cellStyle ? <span style={cellStyle}>{displayContent}</span> : displayContent;
-          if (cf?.icon) displayNode = <>{renderConditionalIcon(cf.icon)}{displayNode}</>;
+          isPlainText = typeof displayContent === 'string' || typeof displayContent === 'number';
+          displayNode = cellStyle ? <span style={isPlainText ? { ...STYLED_TEXT, ...cellStyle } : cellStyle}>{displayContent}</span> : displayContent;
+          if (cellStyle) isPlainText = false;
+          if (cf?.icon) {
+            displayNode = <>{renderConditionalIcon(cf.icon)}{isPlainText ? <span style={STYLED_TEXT}>{displayNode}</span> : displayNode}</>;
+            isPlainText = false;
+          }
         }
 
         // Wrap Text: wraps at the column width, keeps line breaks, top-aligned.
         const wrapped = descriptor.columnType !== 'boolean' && isCellWrapped(col, item);
-        const cellClassNames = `${styles.cellContent}${wrapped && styles.wrapText ? ` ${styles.wrapText}` : ''}${descriptor.isActive ? ` ${styles.activeCellContent}` : ''}${descriptor.isActive && descriptor.isInRange ? ` ${styles.inRange}` : ''}${descriptor.isInRange && !descriptor.isActive ? ` ${styles.cellInRange}` : ''}${descriptor.isInCutRange ? ` ${styles.cellCut}` : ''}${descriptor.isInCopyRange ? ` ${styles.cellCopied}` : ''}`;
+        const cellClassNames = `${styles.cellContent}${wrapped && styles.wrapText ? ` ${styles.wrapText}` : isPlainText && styles.plainText ? ` ${styles.plainText}` : ''}${descriptor.isActive ? ` ${styles.activeCellContent}` : ''}${descriptor.isActive && descriptor.isInRange ? ` ${styles.inRange}` : ''}${descriptor.isInRange && !descriptor.isActive ? ` ${styles.cellInRange}` : ''}${descriptor.isInCutRange ? ` ${styles.cellCut}` : ''}${descriptor.isInCopyRange ? ` ${styles.cellCopied}` : ''}`;
 
         const interactionProps = getCellInteractionProps(
           descriptor,
@@ -198,7 +212,7 @@ export function useRenderCellContent<T>(
             <ValidationInputMessage message={rule.inputMessage} styles={styles} primitives={primitives} />
           )}
           {descriptor.isActive && descriptor.mode === 'display' && descriptor.canEditAny && list && (
-            <button type="button" aria-label="Show validation list" tabIndex={-1} style={{ position: 'absolute', right: 1, top: 1, bottom: 1, width: 20, padding: 0, zIndex: 3 }}
+            <button type="button" aria-label="Show validation list" tabIndex={-1} style={{ position: 'absolute', insetInlineEnd: 1, top: 1, bottom: 1, width: 20, padding: 0, zIndex: 3 }}
               onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); o.editing.setEditingCell({ rowId, columnId: col.columnId }); }}>
               ▾
             </button>

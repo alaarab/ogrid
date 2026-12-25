@@ -31,20 +31,24 @@
 }
 
 // Small circular outline buttons for First/Prev/Next/Last (Fluent small icon-only style)
-.navBtn {
+// The parent selector outranks Fluent's own min-width (64px on a small button).
+.paginationControls .navBtn {
   min-width: 28px;
   min-height: 28px;
 }
 
 .pageNumbers {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   margin: 0 8px;
 }
 
 // Uniform small squares for every page number – no plain text, no inconsistent boxes
-.pageBtn {
+.paginationControls .pageBtn {
   min-width: 28px;
   min-height: 28px;
   font-variant-numeric: tabular-nums;
@@ -82,7 +86,7 @@
 
 // Touch targets and narrow-width reflow (mirrors the Radix kit)
 @media (pointer: coarse) {
-  .navBtn, .pageBtn {
+  .paginationControls .navBtn, .paginationControls .pageBtn {
     min-width: 44px;
     min-height: 44px;
     box-sizing: border-box;

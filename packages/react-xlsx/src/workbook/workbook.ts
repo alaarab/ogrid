@@ -16,10 +16,14 @@ export interface WorkbookSource {
   tabColor(worksheet: Worksheet): ColorValue | undefined;
   /** Names of the tables on each sheet part. */
   tableNames(part: string): string[];
+  /** Read the tables on a sheet, but not the sheet. */
+  tables(sheet: Worksheet): Table[];
+  /** Whether a sheet part has a formula, found without reading the sheet. */
+  hasFormulas(part: string): Steps<boolean>;
 }
 
 /** A tab that isn't a worksheet, such as a chart that fills a sheet. It is carried along. */
-export interface OtherSheet { id: number; name: string; state: WorksheetState; part: string }
+export interface OtherSheet { id: number; name: string; state: WorksheetState; part: string | undefined }
 
 /** A picture, and where the source file has it. */
 export type StoredImage = WorkbookImage & { part?: string };
@@ -30,6 +34,18 @@ export interface AddWorksheetOptions {
   views?: WorksheetView[];
   pageSetup?: PageSetup;
   headerFooter?: HeaderFooter;
+}
+
+/** How Excel calculates the workbook. */
+export interface CalculationProperties {
+  /** Calculate everything when the file is opened. */
+  fullCalcOnLoad?: boolean;
+  /** Calculate formulas that depend on themselves again and again, instead of calling it an error. */
+  iterate?: boolean;
+  /** How often at most: 100 unless given. */
+  iterateCount?: number;
+  /** Stop when no value changes by more than this: 0.001 unless given. */
+  iterateDelta?: number;
 }
 
 /** Facts about the document, as in Excel's File > Info. */
@@ -69,7 +85,7 @@ export class Workbook implements DocumentProperties {
   lastPrinted?: Date;
   /** `date1904`: days are counted from 1904, as old Mac files do. */
   properties: { date1904?: boolean } = {};
-  calcProperties: { fullCalcOnLoad?: boolean } = {};
+  calcProperties: CalculationProperties = {};
   views: WorkbookView[] = [];
   readonly definedNames = new DefinedNames(this);
   /** XML of the theme, which says what theme colors and fonts look like. */
@@ -141,7 +157,7 @@ export class Workbook implements DocumentProperties {
   }
 
   /** @internal Add a tab of a file. */
-  attach(id: number, name: string, part: string, state: WorksheetState = 'visible', isWorksheet = true): void {
+  attach(id: number, name: string, part: string | undefined, state: WorksheetState = 'visible', isWorksheet = true): void {
     if (isWorksheet) this.tabs.push(Object.assign(new Worksheet(this, id, name, part), { state }));
     else this.tabs.push({ id, name, state, part });
   }
@@ -167,6 +183,11 @@ export class Workbook implements DocumentProperties {
   private tablesOf(sheet: Worksheet): string[] {
     if (sheet.opened) return sheet.opened.tables.map((table) => table.displayName);
     return sheet.part === undefined ? [] : this.source?.tableNames(sheet.part) ?? [];
+  }
+
+  /** @internal All tables. Those of sheets that aren't open are only for looking at. */
+  allTables(): Table[] {
+    return this.sheets.flatMap((sheet) => sheet.opened?.tables ?? this.source?.tables(sheet) ?? []);
   }
 
   /** @internal Carry new names of tables and their columns to the formulas that use them. */
@@ -209,11 +230,10 @@ export class Workbook implements DocumentProperties {
     definedNames.entries = this.definedNames.entries.map((entry) => ({ ...entry }));
     const tabs = this.tabs.map((sheet) => {
       if (!(sheet instanceof Worksheet)) return sheet;
-      const next = new Worksheet(copy, sheet.id, sheet.name, sheet.part);
+      const next = sheet.twin(copy);
       next.state = sheet.state;
       next.fullSize = sheet.fullSize;
       next.builtInNames = [...sheet.builtInNames];
-      next.movesSeen = sheet.movesSeen;
       next.opened = sheet.opened?.copyTo(next);
       return next;
     });

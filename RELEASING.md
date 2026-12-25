@@ -45,12 +45,11 @@ bun run test:e2e:docs
 ```
 
 For the broader browser pass before a publish: `bun run test:e2e:matrix`.
-The publish workflow also gates publication on this full matrix, the standalone
-browser bundle, React 17/18 compatibility, published types, and the docs browser
-test. `check:versions` checks internal dependencies in both manifests and the
+The publish workflow only publishes a commit for which the **CI** workflow has
+passed on `main`. CI runs all of the above, and also the Firefox tests, bundle
+sizes, published types and docs code samples. `check:versions` checks internal dependencies in both manifests and the
 Bun lockfile, including development and peer dependencies.
-For GitHub-side confirmation, manually run the `Full Verification` and
-`Playwright Matrix` workflows against `main`.
+If `main` has no green CI run, start the `CI` workflow by hand on `main`.
 
 Confirm all 11 workspace packages share one version:
 
@@ -74,18 +73,21 @@ current.
 
 That's it. The workflow will:
 
-1. **verify** — confirm all package versions are in sync, then build, test, and lint.
-2. **publish** — bump every package to the version you entered and cut the
-   CHANGELOG `[Unreleased]` section (via `scripts/version-bump.mjs`), publish
-   all 9 packages with provenance (via `scripts/publish-all.mjs`), then commit
-   the bump, tag `vX.Y.Z`, and push to `main`.
+1. **verify** — check the version, the branch, and that CI passed for this commit.
+2. **build** — bump every package to the version you entered (via
+   `scripts/version-bump.mjs`), build, and run `npm pack --dry-run` on each
+   package. This job installs the dependencies, so it has no publish rights.
+3. **publish** — take the build output, publish all 9 packages with provenance
+   (via `scripts/publish-all.mjs`), then commit the bump, push the tag `vX.Y.Z`
+   and push the bump to `main` (via `scripts/push-release.mjs`). The bump also
+   cuts the CHANGELOG `[Unreleased]` section into a version heading.
 
 ### Tips
 
 - **Test first without publishing:** run it once with **Dry run** checked. It
-  bumps the version inside the runner (nothing is committed or pushed), builds,
-  and runs `npm pack --dry-run` on every package, so it validates exactly what
-  would ship.
+  runs the build job only: it bumps the version inside the runner (nothing is
+  committed or pushed), builds, and runs `npm pack --dry-run` on every package,
+  so it validates exactly what would ship. A dry run doesn't wait for CI.
 - **Dispatch from `main`.** The workflow refuses other branches and rejects any
   version that isn't plain semver (`2.18.0`, `3.0.0-beta.1`).
 - **Prereleases** (`3.0.0-beta.1`) are published under the `next` dist-tag, so
@@ -102,7 +104,21 @@ That's it. The workflow will:
   from another commit, the publisher stops before publishing anything, and you
   need a new version. Packages that depend on a
   failed one are held back in that run, so nothing goes live pinned to a
-  missing version.
+  missing version. If the registry can't be reached, nothing is published.
+- **If the packages are published but the push fails:** commits that reach
+  `main` during the release are fine, because the bump is rebased onto them. The
+  tag is pushed first. **Re-run failed jobs** continues from that tag. If the
+  bump conflicts with `main` (usually in `CHANGELOG.md`), a re-run fails again.
+  Then finish by hand:
+
+  ```bash
+  git fetch origin --tags
+  git switch -c release-vX.Y.Z origin/main
+  git merge vX.Y.Z        # resolve the conflict, then commit
+  ```
+
+  Open a pull request from that branch. After the merge, start the **Deploy
+  Docs** workflow if it hasn't run.
 - The release commit is pushed with the workflow token, which doesn't trigger
   push workflows, so the publish job dispatches **CI** and **Deploy Docs** for
   it explicitly.

@@ -1,288 +1,127 @@
-import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../../types';
-import { FormulaError } from '../../types';
-import { asArray } from '../../arrays';
-import { formatNumber } from './numberFormat';
-import { toNumber, toText, evalArg } from '../../evaluator';
+import { define, orThrow, type Args } from '../../arguments';
+import { mapArrays } from '../../arrays';
+import { serialValue, toNumber, toText } from '../../evaluator';
+import { MAX_TEXT_LENGTH } from '../../limits';
+import { FormulaError, type IFormulaFunction } from '../../types';
+import { formatWithNumFmt, isDateFormat } from '../../../numberFormat';
+import { dayShift } from '../../dateSystem';
+import { MAX_DATE_SERIAL } from '../date/shared';
+import { roundTo } from '../math/rounding';
+
+/** Characters 128 to 159 of Windows, which CHAR and CODE count by. */
+const WINDOWS = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+
+/** With commas and a fixed number of decimals, for FIXED and DOLLAR. The sign is left out. */
+function fixed(args: Args, hasCommas: boolean): string {
+  const digits = args.whole(1, 2);
+  if (digits > 100) throw new FormulaError('#VALUE!', 'Too many decimals');
+  const text = Math.abs(roundTo(args.number(0), digits)).toFixed(Math.max(digits, 0));
+  // Not after the point. A lookbehind would say so too, but older versions of Safari can't read one.
+  return hasCommas ? text.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ',')) : text;
+}
+
+/** TEXTJOIN(delimiter, ignore_empty, text1, ...) */
+function textJoin(args: Args): string {
+  // Several delimiters take turns.
+  const delimiters = args.matrix(0).flat().map((value) => toText(orThrow(value))), ignoresEmpty = args.flag(1);
+  const delimiterAt = (i: number) => delimiters[i % delimiters.length] ?? '';
+  const hasDelimiter = delimiters.some((delimiter) => delimiter);
+  const parts: string[] = [];
+  let length = 0;
+  const add = (value: unknown) => {
+    if (value instanceof FormulaError) throw value;
+    const text = toText(value);
+    if (ignoresEmpty && text === '') return;
+    length += text.length + (parts.length ? delimiterAt(parts.length - 1).length : 0);
+    if (length > MAX_TEXT_LENGTH) throw new FormulaError('#VALUE!', 'TEXTJOIN result too long');
+    parts.push(text);
+  };
+  for (let i = 2; i < args.count; i++) {
+    const { values, rows, cols } = args.table(i);
+    for (const row of values) for (const value of row) add(value);
+    // Cells past the data are empty, and there can be a million of them.
+    if (!ignoresEmpty && hasDelimiter) for (let missing = rows * cols - values.length * (values[0]?.length ?? 0); missing > 0; missing--) add('');
+  }
+  return parts.map((text, i) => i ? delimiterAt(i - 1) + text : text).join('');
+}
+
+/** Of a range, T and N only look at the first cell. */
+const ofFirst = (convert: (value: unknown) => unknown) => (args: Args): unknown => {
+  const area = args.area(0);
+  const raw = area ? args.context.getCellValue(area.start) : args.raw(0);
+  return mapArrays([raw], args.context, ([value]) => value instanceof FormulaError ? value : convert(serialValue(value)));
+};
+
+/** NUMBERVALUE(text, [decimal="."], [group=","]) */
+function numberValue(args: Args): number {
+  const raw = args.value(0);
+  if (typeof raw === 'number') return raw;
+  const invalid = new FormulaError('#VALUE!', 'NUMBERVALUE cannot read this');
+  const decimal = args.given(1) ? args.text(1).charAt(0) : '.';
+  const group = args.given(2) ? args.text(2).charAt(0) : decimal === ',' ? '.' : ',';
+  if (!decimal || !group || decimal === group) throw invalid;
+  // Each percent sign divides by 100, and spaces don't count.
+  const [, body = '', percents = ''] = /^(.*?)(%*)$/s.exec(toText(raw).replace(/\s/g, '')) ?? [];
+  const [whole = '', ...decimals] = body.split(decimal);
+  if (decimals.length > 1 || decimals[0]?.includes(group)) throw invalid;
+  const digits = whole.split(group).join('') + (decimals.length ? `.${decimals[0]}` : '');
+  const number = digits === '' ? 0 : /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(digits) ? Number(digits) : Number.NaN;
+  if (Number.isNaN(number)) throw invalid;
+  return number / 100 ** percents.length;
+}
 
 /**
- * Character/number conversion and number-to-text formatting: CHAR, CODE, TEXT,
- * VALUE, TEXTJOIN, DOLLAR, FIXED, T, N, FORMULATEXT, NUMBERVALUE, PHONETIC.
+ * Character/number conversion and number-to-text formatting: CHAR, CODE,
+ * UNICHAR, UNICODE, TEXT, VALUE, TEXTJOIN, DOLLAR, FIXED, T, N, FORMULATEXT,
+ * NUMBERVALUE, PHONETIC.
  */
 export function registerTextFormatFunctions(registry: Map<string, IFormulaFunction>): void {
-  registry.set('CHAR', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawVal = evalArg(evaluator, args[0], context);
-      if (rawVal instanceof FormulaError) return rawVal;
-      const num = toNumber(rawVal);
-      if (num instanceof FormulaError) return num;
-      const n = Math.trunc(num);
-      if (n < 1 || n > 65535) return new FormulaError('#VALUE!', 'CHAR number must be 1-65535');
-      return String.fromCharCode(n);
-    },
-  });
+  registry.set('CHAR', define(1, 1, (args) => {
+    const code = args.whole(0);
+    if (code < 1 || code > 255) return new FormulaError('#VALUE!', 'CHAR takes 1 to 255; UNICHAR has the others');
+    return code > 127 && code < 160 ? WINDOWS.charAt(code - 128) : String.fromCharCode(code);
+  }));
+  registry.set('CODE', define(1, 1, (args) => {
+    const char = args.text(0).charAt(0);
+    if (!char) return new FormulaError('#VALUE!', 'CODE requires non-empty text');
+    const windows = WINDOWS.indexOf(char);
+    return windows >= 0 ? windows + 128 : char.charCodeAt(0) < 256 ? char.charCodeAt(0) : 63;
+  }));
+  registry.set('UNICHAR', define(1, 1, (args) => {
+    const code = args.whole(0);
+    const isCharacter = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+    return isCharacter ? String.fromCodePoint(code) : new FormulaError('#VALUE!', 'No such character');
+  }));
+  registry.set('UNICODE', define(1, 1, (args) => args.text(0).codePointAt(0) ?? new FormulaError('#VALUE!', 'UNICODE requires non-empty text')));
 
-  registry.set('CODE', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
-      if (val instanceof FormulaError) return val;
-      const text = toText(val);
-      if (text.length === 0) return new FormulaError('#VALUE!', 'CODE requires non-empty text');
-      return text.charCodeAt(0);
-    },
-  });
+  registry.set('TEXT', define(2, 2, (args) => {
+    const raw = args.value(0), format = args.text(1);
+    if (format.length > 255) return new FormulaError('#VALUE!', 'TEXT format too long');
+    const number = typeof raw === 'boolean' ? raw : toNumber(raw);
+    const value = number instanceof FormulaError ? toText(raw) : number;
+    if (typeof value === 'number' && (value < 0 && !/\[[hms]+\]/i.test(format) || value >= MAX_DATE_SERIAL) && isDateFormat(format)) return new FormulaError('#VALUE!', 'Not a date');
+    return format === '' ? '' : formatWithNumFmt(value, format, dayShift() > 0)?.text ?? toText(raw);
+  }));
 
-  registry.set('TEXT', {
-    minArgs: 2,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawVal = evalArg(evaluator, args[0], context);
-      if (rawVal instanceof FormulaError) return rawVal;
-      const rawFmt = evalArg(evaluator, args[1], context);
-      if (rawFmt instanceof FormulaError) return rawFmt;
-      const fmt = toText(rawFmt);
-      const num = toNumber(rawVal);
-      if (num instanceof FormulaError) return toText(rawVal);
-      return formatNumber(num, fmt);
-    },
-  });
+  registry.set('VALUE', define(1, 1, (args) => {
+    const value = args.value(0);
+    // Logical values are not numbers here, and neither is empty text. A blank cell is 0.
+    return typeof value === 'boolean' || value === '' ? new FormulaError('#VALUE!', 'VALUE cannot convert text to number') : toNumber(value);
+  }));
+  registry.set('NUMBERVALUE', define(1, 3, numberValue));
+  registry.set('TEXTJOIN', define(3, -1, textJoin));
 
-  registry.set('VALUE', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
-      if (val instanceof FormulaError) return val;
-      if (typeof val === 'number') return val;
-      const raw = toText(val).trim();
-      const isPercent = raw.endsWith('%');
-      const text = raw.replace(/[,$%\s]/g, '');
-      const n = Number(text);
-      if (Number.isNaN(n)) return new FormulaError('#VALUE!', 'VALUE cannot convert text to number');
-      return isPercent ? n / 100 : n;
-    },
-  });
+  registry.set('DOLLAR', define(1, 2, (args) => args.number(0) < 0 ? `($${fixed(args, true)})` : `$${fixed(args, true)}`));
+  registry.set('FIXED', define(1, 3, (args) => (args.number(0) < 0 ? '-' : '') + fixed(args, !args.flag(2))));
 
-  registry.set('TEXTJOIN', {
-    minArgs: 3,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawDelim = evalArg(evaluator, args[0], context);
-      if (rawDelim instanceof FormulaError) return rawDelim;
-      const delimiter = toText(rawDelim);
-      const rawIgnore = evalArg(evaluator, args[1], context);
-      if (rawIgnore instanceof FormulaError) return rawIgnore;
-      const ignoreEmpty = !!rawIgnore;
-      const parts: string[] = [];
-      for (let i = 2; i < args.length; i++) {
-        const arg = args[i];
-        if (arg === undefined) continue;
-        if (arg.kind === 'range') {
-          const rangeData = context.getRangeValues({ start: arg.start, end: arg.end });
-          const logicalCols = Math.abs(arg.end.col - arg.start.col) + 1;
-          const logicalRows = Math.abs(arg.end.row - arg.start.row) + 1;
-          const materialised = rangeData.reduce((size, row) => size + row.length, 0);
-          const missing = logicalRows * logicalCols - materialised;
-          if (!ignoreEmpty && delimiter.length > 0 && missing * delimiter.length > 32767) return new FormulaError('#VALUE!', 'TEXTJOIN result too long');
-          const appendEmpty = (count: number) => {
-            if (!ignoreEmpty && delimiter.length > 0) {
-              context.consumeWork?.(count);
-              for (let i = 0; i < count; i++) parts.push('');
-            }
-          };
-          for (const row of rangeData) {
-            for (const cell of row) {
-              if (cell instanceof FormulaError) return cell;
-              const s = toText(cell);
-              if (!ignoreEmpty || s !== '') parts.push(s);
-            }
-            appendEmpty(logicalCols - row.length);
-          }
-          appendEmpty((logicalRows - rangeData.length) * logicalCols);
-        } else {
-          const val = evalArg(evaluator, args[i], context);
-          for (const cell of asArray(val).flat()) {
-            if (cell instanceof FormulaError) return cell;
-            const s = toText(cell);
-            if (!ignoreEmpty || s !== '') parts.push(s);
-          }
-        }
-      }
-      if (parts.reduce((length, part) => length + part.length, 0) + Math.max(0, parts.length - 1) * delimiter.length > 32767) return new FormulaError('#VALUE!', 'TEXTJOIN result too long');
-      return parts.join(delimiter);
-    },
-  });
+  registry.set('T', define(1, 1, ofFirst((value) => typeof value === 'string' ? value : '')));
+  registry.set('N', define(1, 1, ofFirst((value) => typeof value === 'number' || typeof value === 'boolean' ? toNumber(value) : 0)));
 
-  registry.set('DOLLAR', {
-    minArgs: 1,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawNum = evalArg(evaluator, args[0], context);
-      if (rawNum instanceof FormulaError) return rawNum;
-      const num = toNumber(rawNum);
-      if (num instanceof FormulaError) return num;
-      let decimals = 2;
-      if (args.length >= 2) {
-        const rawDec = evalArg(evaluator, args[1], context);
-        if (rawDec instanceof FormulaError) return rawDec;
-        const d = toNumber(rawDec);
-        if (d instanceof FormulaError) return d;
-        decimals = Math.trunc(d);
-      }
-      const absNum = Math.abs(num);
-      const rounded = decimals >= 0
-        ? absNum.toFixed(decimals)
-        : (Math.round(absNum / 10 ** -decimals) * 10 ** -decimals).toFixed(0);
-      const [intPart = '', decPart] = rounded.split('.');
-      const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-      const formatted = decPart !== undefined ? `${withCommas}.${decPart}` : withCommas;
-      return num < 0 ? `($${formatted})` : `$${formatted}`;
-    },
-  });
+  registry.set('FORMULATEXT', define(1, 1, (args) => {
+    const area = args.area(0);
+    return (area && args.context.getCellFormula?.(area.start)) ?? new FormulaError('#N/A', 'Cell does not contain a formula');
+  }));
 
-  registry.set('FIXED', {
-    minArgs: 1,
-    maxArgs: 3,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawNum = evalArg(evaluator, args[0], context);
-      if (rawNum instanceof FormulaError) return rawNum;
-      const num = toNumber(rawNum);
-      if (num instanceof FormulaError) return num;
-      let decimals = 2;
-      if (args.length >= 2) {
-        const rawDec = evalArg(evaluator, args[1], context);
-        if (rawDec instanceof FormulaError) return rawDec;
-        const d = toNumber(rawDec);
-        if (d instanceof FormulaError) return d;
-        decimals = Math.trunc(d);
-      }
-      let noCommas = false;
-      if (args.length >= 3) {
-        const rawNoCommas = evalArg(evaluator, args[2], context);
-        if (rawNoCommas instanceof FormulaError) return rawNoCommas;
-        noCommas = !!rawNoCommas;
-      }
-      const absNum = Math.abs(num);
-      const rounded = decimals >= 0
-        ? absNum.toFixed(decimals)
-        : (Math.round(absNum / 10 ** -decimals) * 10 ** -decimals).toFixed(0);
-      if (noCommas) {
-        return num < 0 ? `-${rounded}` : rounded;
-      }
-      const [intPart = '', decPart] = rounded.split('.');
-      const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-      const formatted = decPart !== undefined ? `${withCommas}.${decPart}` : withCommas;
-      return num < 0 ? `-${formatted}` : formatted;
-    },
-  });
-
-  registry.set('T', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
-      if (val instanceof FormulaError) return val;
-      return typeof val === 'string' ? val : '';
-    },
-  });
-
-  registry.set('N', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const val = evalArg(evaluator, args[0], context);
-      if (val instanceof FormulaError) return val;
-      if (typeof val === 'number') return val;
-      if (typeof val === 'boolean') return val ? 1 : 0;
-      if (val instanceof Date) return toNumber(val);
-      // string, null, undefined  to  0
-      return 0;
-    },
-  });
-
-  registry.set('FORMULATEXT', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, _evaluator: IEvaluator): unknown {
-      const arg = args[0];
-      if (arg === undefined || arg.kind !== 'cellRef') {
-        return new FormulaError('#N/A', 'FORMULATEXT requires a cell reference');
-      }
-      if (!context.getCellFormula) {
-        return new FormulaError('#N/A', 'FORMULATEXT not supported in this context');
-      }
-      const formula = context.getCellFormula(arg.address);
-      if (formula === undefined) {
-        return new FormulaError('#N/A', 'Cell does not contain a formula');
-      }
-      return formula;
-    },
-  });
-
-  registry.set('NUMBERVALUE', {
-    minArgs: 1,
-    maxArgs: 3,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawText = evalArg(evaluator, args[0], context);
-      if (rawText instanceof FormulaError) return rawText;
-      if (typeof rawText === 'number') return rawText;
-      let text = toText(rawText).trim();
-
-      let decimalSep = '.';
-      let groupSep = ','; // default
-      const hasDecimalArg = args.length >= 2;
-      const hasGroupArg = args.length >= 3;
-
-      if (hasDecimalArg) {
-        const rawDec = evalArg(evaluator, args[1], context);
-        if (rawDec instanceof FormulaError) return rawDec;
-        decimalSep = toText(rawDec);
-        if (decimalSep.length !== 1) return new FormulaError('#VALUE!', 'NUMBERVALUE decimal separator must be 1 character');
-        // When only decimal sep is specified, default group sep adjusts to avoid clash
-        if (!hasGroupArg) {
-          groupSep = decimalSep === ',' ? '.' : ',';
-        }
-      }
-      if (hasGroupArg) {
-        const rawGrp = evalArg(evaluator, args[2], context);
-        if (rawGrp instanceof FormulaError) return rawGrp;
-        groupSep = toText(rawGrp);
-        if (groupSep.length !== 1) return new FormulaError('#VALUE!', 'NUMBERVALUE group separator must be 1 character');
-      }
-      if (decimalSep === groupSep) return new FormulaError('#VALUE!', 'NUMBERVALUE separators must be different');
-
-      // Remove percent sign (will divide by 100 at end)
-      const isPercent = text.endsWith('%');
-      if (isPercent) text = text.slice(0, -1).trim();
-
-      // Remove group separators using RegExp, replace decimal separator with '.'
-      const escapedGroup = groupSep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      text = text.replace(new RegExp(escapedGroup, 'g'), '');
-      if (decimalSep !== '.') {
-        const escapedDec = decimalSep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        text = text.replace(new RegExp(escapedDec), '.');
-      }
-
-      const n = Number(text);
-      if (Number.isNaN(n)) return new FormulaError('#VALUE!', `NUMBERVALUE cannot parse "${toText(rawText)}"`);
-      return isPercent ? n / 100 : n;
-    },
-  });
-
-  registry.set('PHONETIC', {
-    minArgs: 1,
-    maxArgs: 1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // PHONETIC returns the furigana (phonetic guide) Excel stores alongside a
-      // cell's text. OGrid has no furigana metadata to draw from, so by design it
-      // returns the source text unchanged. This is an intentional, documented
-      // limitation, not an incomplete implementation.
-      const val = evalArg(evaluator, args[0], context);
-      if (val instanceof FormulaError) return val;
-      return toText(val);
-    },
-  });
+  // Excel keeps how Japanese text is read next to it. A grid has only the text.
+  registry.set('PHONETIC', define(1, 1, (args) => args.text(0)));
 }

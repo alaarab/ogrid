@@ -413,8 +413,8 @@ describe('Text functions (new)', () => {
     it('formats with 0.00%', () => {
       expect(evalFn('TEXT', [num(0.1234), str('0.00%')])).toBe('12.34%');
     });
-    it('returns toString for unknown format', () => {
-      expect(evalFn('TEXT', [num(42), str('???')])).toBe('42');
+    it('keeps the width of places without a digit', () => {
+      expect(evalFn('TEXT', [num(42), str('???')])).toBe(' 42');
     });
   });
 
@@ -469,7 +469,7 @@ describe('Logical functions (new)', () => {
     it('does NOT catch #VALUE! error', () => {
       // IFERROR would catch this, IFNA should not
       const ctx = createMockContext({});
-      const badLookup: ASTNode = fn('VLOOKUP', num(1), num(2), num(1)); // arg 1 is not a range  to  #VALUE!
+      const badLookup: ASTNode = fn('VLOOKUP', num(1), num(2), num(0)); // there is no column 0  to  #VALUE!
       const result = evaluator.evaluate(fn('IFNA', badLookup, str('caught')), ctx);
       expect(result).toBeInstanceOf(FormulaError);
     });
@@ -718,8 +718,8 @@ describe('Info functions', () => {
     it('returns true for null', () => {
       expect(evalFn('ISBLANK', [cell(0, 0)], {})).toBe(true);
     });
-    it('returns true for a cell holding an empty string (cleared cell)', () => {
-      expect(evalFn('ISBLANK', [cell(0, 0)], { '0,0': '' })).toBe(true);
+    it('returns false for a cell whose formula came to empty text', () => {
+      expect(evalFn('ISBLANK', [cell(0, 0)], { '0,0': '' })).toBe(false);
     });
     it('returns false for a number', () => {
       expect(evalFn('ISBLANK', [cell(0, 0)], { '0,0': 0 })).toBe(false);

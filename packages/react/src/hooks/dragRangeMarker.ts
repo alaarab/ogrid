@@ -7,6 +7,7 @@
  */
 import { buildCellIndex, cellIndexKey } from '../utils';
 import type { ISelectionRange } from '../types';
+import { elementAt } from '../utils/domScope';
 
 /** Marks a cell inside the live drag range. */
 const DRAG_ATTR = 'data-drag-range';
@@ -24,7 +25,7 @@ export function dataCellAtPoint(
   y: number,
   colOffset: number
 ): { row: number; col: number } | null {
-  const cell = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest?.('[data-row-index][data-col-index]');
+  const cell = elementAt(wrapper, x, y)?.closest('[data-row-index][data-col-index]');
   if (!cell || (wrapper && !wrapper.contains(cell))) return null;
   const row = parseInt(cell.getAttribute('data-row-index') ?? '', 10);
   const col = parseInt(cell.getAttribute('data-col-index') ?? '', 10);

@@ -33,5 +33,12 @@ export function formulaResult(value: unknown): FormulaResult | undefined {
   return input === null ? undefined : input as FormulaResult;
 }
 
+export const isBlank = (value: unknown): value is '' | null | undefined => value === '' || value === null || value === undefined;
+
 /** Text the grid takes for a formula, which can turn out not to be one. */
 export const isFormulaText = (value: unknown): value is string => typeof value === 'string' && value.length > 1 && value.startsWith('=');
+
+/** Text that would be a formula without the apostrophe in front of it. The cells of the grid have it as somebody types it. */
+export const isKeptText = (value: unknown): value is string => typeof value === 'string' && value.startsWith("'") && /^'+=/.test(value);
+/** The same as the workbook has it, and as people see it. */
+export const withoutMark = (value: unknown): unknown => isKeptText(value) ? value.slice(1) : value;

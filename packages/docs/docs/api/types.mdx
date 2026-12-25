@@ -1,11 +1,12 @@
 ---
 sidebar_position: 5
 title: Types
+description: "Reference for the shared types: filters, selection, events, data sources, column state and virtual scrolling."
 ---
 
 # Types
 
-Reference for all shared types exported from `@alaarab/ogrid-core`. These types are also re-exported from all UI packages (`@alaarab/ogrid-react-radix`, `@alaarab/ogrid-react-fluent`).
+Reference for the types that props, callbacks and the grid API share. Import them from the package that you import `OGrid` from (`@alaarab/ogrid-react-radix` or `@alaarab/ogrid-react-fluent`).
 
 ## RowId
 
@@ -22,9 +23,10 @@ A discriminated union representing a single filter value. Each variant has a `ty
 ```typescript
 type FilterValue =
   | { type: 'text'; value: string }
-  | { type: 'multiSelect'; value: string[] }
+  | { type: 'multiSelect'; value: string[]; mode?: MultiSelectFilterMode }
   | { type: 'people'; value: UserLike }
-  | { type: 'date'; value: IDateFilterValue };
+  | { type: 'date'; value: IDateFilterValue }
+  | { type: 'condition'; value: IConditionFilterValue };
 ```
 
 | Filter Type | `type` Tag | `value` Shape | Example |
@@ -33,6 +35,9 @@ type FilterValue =
 | Multi-select | `'multiSelect'` | `string[]` | `{ type: 'multiSelect', value: ['Active', 'Pending'] }` |
 | People | `'people'` | `UserLike` | `{ type: 'people', value: { displayName: 'Alice', email: 'alice@example.com' } }` |
 | Date range | `'date'` | `IDateFilterValue` | `{ type: 'date', value: { from: '2024-01-01', to: '2024-12-31' } }` |
+| Number or condition | `'condition'` | `IConditionFilterValue` | `{ type: 'condition', value: { kind: 'number', conditions: [{ operator: 'greaterThan', value: 100 }] } }` |
+
+The optional `mode` of a multi-select filter says how the chosen values match: `'any'` (the default) keeps rows with one of them, `'all'` rows with every one, and `'none'` rows with none of them.
 
 ## IDateFilterValue
 
@@ -49,6 +54,47 @@ interface IDateFilterValue {
 |------|------|-------------|
 | `from` | `string` | Start date (inclusive). ISO `YYYY-MM-DD` format. |
 | `to` | `string` | End date (inclusive). ISO `YYYY-MM-DD` format. |
+
+## IConditionFilterValue
+
+The value of a `'number'` or `'condition'` filter: one or two conditions, joined with `'and'` (the default) or `'or'`.
+
+```typescript
+interface IConditionFilterValue {
+  kind: ConditionFilterKind;
+  conditions: IFilterCondition[];
+  join?: 'and' | 'or';
+}
+```
+
+| Name | Type | Description |
+|------|------|-------------|
+| `kind` | `'text' \| 'number' \| 'date'` | How the values are compared. |
+| `conditions` | `IFilterCondition[]` | One or two conditions. |
+| `join` | `'and' \| 'or'` | How two conditions are joined. |
+
+### IFilterCondition
+
+```typescript
+interface IFilterCondition {
+  operator: ConditionOperator;
+  value?: string | number;
+  valueTo?: string | number;
+}
+```
+
+| Name | Type | Description |
+|------|------|-------------|
+| `operator` | `ConditionOperator` | The comparison, see below. |
+| `value` | `string \| number` | The value to compare with. An ISO `YYYY-MM-DD` string for dates, and the number of rows for `'top'` and `'bottom'`. |
+| `valueTo` | `string \| number` | The upper bound of `'between'`. |
+
+| Kind | Operators |
+|------|-----------|
+| All | `'blank'`, `'notBlank'`, `'equals'`, `'notEquals'` |
+| Text | `'contains'`, `'notContains'`, `'beginsWith'`, `'endsWith'` |
+| Number and date | `'greaterThan'`, `'greaterThanOrEqual'`, `'lessThan'`, `'lessThanOrEqual'`, `'between'` |
+| Number | `'top'`, `'bottom'`, `'aboveAverage'`, `'belowAverage'` |
 
 ## IFilters
 
@@ -68,6 +114,7 @@ const filters: IFilters = {
   status: { type: 'multiSelect', value: ['Active', 'Pending'] },
   owner: { type: 'people', value: { displayName: 'Bob', email: 'bob@example.com' } },
   startDate: { type: 'date', value: { from: '2024-01-01' } },
+  price: { type: 'condition', value: { kind: 'number', conditions: [{ operator: 'between', value: 10, valueTo: 50 }] } },
   department: undefined, // cleared filter
 };
 ```
@@ -153,6 +200,7 @@ interface IStatusBarProps {
   totalCount: number;
   filteredCount?: number;
   selectedCount?: number;
+  selectedCellCount?: number;
   panels?: StatusBarPanel[];
   aggregation?: {
     sum: number;
@@ -161,16 +209,19 @@ interface IStatusBarProps {
     max: number;
     count: number;
   } | null;
+  suppressRowCount?: boolean;
 }
 ```
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `totalCount` | `number` | **Required** | Total number of items in the data set. |
-| `filteredCount` | `number` | `undefined` | Number of items after filtering. When different from `totalCount`, the status bar shows "X of Y items". |
-| `selectedCount` | `number` | `undefined` | Number of selected rows. Shown when row selection is enabled. |
-| `panels` | `StatusBarPanel[]` | `undefined` | Custom status bar panels for additional content. |
+| `totalCount` | `number` | **Required** | Number of rows before filtering. |
+| `filteredCount` | `number` | `undefined` | Number of rows after filtering. Shown when it differs from `totalCount`. |
+| `selectedCount` | `number` | `undefined` | Number of selected rows. Shown when it is more than 0. |
+| `selectedCellCount` | `number` | `undefined` | Number of cells in the selected range. Shown when it is more than 1. |
+| `panels` | `StatusBarPanel[]` | `undefined` | Which row counts to show: `'rowCount'`, `'filteredRowCount'`, `'selectedRowCount'`. All of them by default. |
 | `aggregation` | `{ sum, avg, min, max, count } \| null` | `undefined` | Aggregation values computed from the selected cell range. Displayed when the user selects a range containing numeric cells. |
+| `suppressRowCount` | `boolean` | `false` | Hides the "Rows" count, for example when the pagination already shows it. |
 
 ### Aggregation Object
 
@@ -317,9 +368,9 @@ interface IRowSelectionChangeEvent<T> {
 Server-side data source interface. When you pass a `dataSource` to `OGrid` instead of a `data` array, the grid calls these methods to fetch paginated data and filter options.
 
 ```typescript
-interface IDataSource<T> {
-  fetchPage(params: IFetchParams): Promise<IPageResult<T>>;
-  fetchFilterOptions?(field: string): Promise<string[]>;
+interface IDataSource<T> extends Partial<IWindowedDataSource<T>> {
+  fetchPage?(params: IFetchParams): Promise<IPageResult<T>>;
+  fetchFilterOptions?(field: string): Promise<FilterOption[]>;
   searchPeople?(query: string): Promise<UserLike[]>;
   getUserByEmail?(email: string): Promise<UserLike | undefined>;
 }
@@ -327,10 +378,12 @@ interface IDataSource<T> {
 
 | Method | Required | Description |
 |--------|----------|-------------|
-| `fetchPage` | Yes | Fetch a page of data from the server. Called when the user changes page, page size, sort, or filters. |
-| `fetchFilterOptions` | No | Fetch filter options for a multi-select filter column. Called when a multi-select filter is opened. |
+| `fetchPage` | Yes, unless the source is windowed | Fetch a page of data from the server. Called when the user changes page, page size, sort, or filters. |
+| `fetchFilterOptions` | No | Fetch the options of a multi-select filter column, as strings or `{ value, label }` objects. Called for each multi-select column without its own `options`. |
 | `searchPeople` | No | Search for people by name or email. Called when a user types in a people filter search box. |
 | `getUserByEmail` | No | Resolve a user by email address. Called when restoring a saved people filter. |
+
+A source with `getRowCount` and `getRows` is windowed: the grid scrolls through all rows without pages and fetches only the rows near the visible ones. See [Windowed data sources](../features/server-side-data#windowed-data-sources).
 
 ### IFetchParams
 
@@ -341,8 +394,10 @@ interface IFetchParams {
   page: number;
   pageSize: number;
   sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;
   filters: IFilters;
   quickFilter?: string;
+  signal?: AbortSignal;
 }
 ```
 
@@ -350,9 +405,11 @@ interface IFetchParams {
 |-------|------|-------------|
 | `page` | `number` | Current page number (1-indexed). |
 | `pageSize` | `number` | Number of items per page. |
-| `sort` | `{ field, direction }` | Active sort (field name + direction). Omit if no sort. |
-| `filters` | `IFilters` | Active filters (field  to  FilterValue). |
+| `sort` | `{ field, direction }` | The first sort level. Omitted when the grid is not sorted. |
+| `sortModel` | `SortModel` | Every sort level as `{ field, direction }`, the first level first. Use it instead of `sort` to support sorting by several columns. |
+| `filters` | `IFilters` | Active filters, by field. |
 | `quickFilter` | `string` | Search box text (`quickFilter` prop), trimmed. Omitted when empty. Keep rows where every space-separated term appears in some searched column. |
+| `signal` | `AbortSignal` | Aborted when the grid no longer needs the page. Pass it to `fetch`. |
 
 ### IPageResult&lt;T&gt;
 
@@ -388,11 +445,11 @@ const dataSource: IDataSource<Product> = {
     const queryParams = new URLSearchParams({
       page: params.page.toString(),
       pageSize: params.pageSize.toString(),
-      sort: params.sort ? `${params.sort.field}:${params.sort.direction}` : '',
+      sort: (params.sortModel ?? []).map((s) => `${s.field}:${s.direction}`).join(','),
       filters: JSON.stringify(params.filters),
     });
 
-    const response = await fetch(`/api/products?${queryParams}`);
+    const response = await fetch(`/api/products?${queryParams}`, { signal: params.signal });
     const data = await response.json();
 
     return {
@@ -460,6 +517,9 @@ Parameters for built-in cell editors:
 interface CellEditorParams {
   values?: unknown[];
   formatValue?: (value: unknown) => string;
+  dateFormat?: DateFormat;
+  editorType?: 'text' | 'native';
+  [key: string]: unknown;
 }
 ```
 
@@ -467,6 +527,10 @@ interface CellEditorParams {
 |-------|------|-------------|
 | `values` | `unknown[]` | Array of allowed values for select/richSelect editors. |
 | `formatValue` | `(value: unknown) => string` | Custom formatter for values in rich select editor. |
+| `dateFormat` | `DateFormat` | Format of the date editor: `'YYYY-MM-DD'` (the default), `'MM/DD/YYYY'` or `'DD/MM/YYYY'`. |
+| `editorType` | `'text' \| 'native'` | Date editor to use. `'text'` (the default) is a text input that reads the date format. `'native'` is the browser's date input. |
+
+Other keys are passed on to custom editors.
 
 ### Usage Example (React)
 
@@ -532,16 +596,18 @@ interface ICellValueChangedEvent<T> {
   oldValue: unknown;
   newValue: unknown;
   rowIndex: number;
+  isFormulaResult?: boolean;
 }
 ```
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `item` | `T` | Full row data object (with the new value already applied). |
+| `item` | `T` | The row as it was before the edit. The grid does not change it. |
 | `columnId` | `string` | ID of the column that was edited. |
 | `oldValue` | `unknown` | Value before the edit. |
 | `newValue` | `unknown` | Value after the edit. |
 | `rowIndex` | `number` | Zero-based row index. |
+| `isFormulaResult` | `boolean` | `true` when the formula engine calculated `newValue`, and not the user. |
 
 ### Usage Example
 
@@ -552,13 +618,13 @@ interface ICellValueChangedEvent<T> {
   getRowId={(item) => item.id}
   editable={true}
   onCellValueChanged={(event) => {
-    console.log(`Cell edited: ${event.columnId}`);
-    console.log(`Old value: ${event.oldValue}`);
-    console.log(`New value: ${event.newValue}`);
-    console.log('Updated item:', event.item);
+    const updated = { ...event.item, [event.columnId]: event.newValue };
 
-    // Sync changes to the server
-    updateProduct(event.item);
+    // Put the new value into your data
+    setData((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
+
+    // Send the change to the server
+    updateProduct(updated);
   }}
 />
 ```
@@ -571,21 +637,25 @@ Column state object returned by `IOGridApi.getColumnState()` and accepted by `ap
 interface IGridColumnState {
   visibleColumns: string[];
   sort?: { field: string; direction: 'asc' | 'desc' };
+  sortModel?: SortModel;
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   filters?: IFilters;
   pinnedColumns?: Record<string, 'left' | 'right'>;
+  columnVisibility?: IColumnVisibilityState;
 }
 ```
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `visibleColumns` | `string[]` | Array of visible column IDs. |
-| `sort` | `{ field, direction }` | Active sort (field name + direction). |
+| `sort` | `{ field, direction }` | The first sort level. Left out when the grid is not sorted. |
+| `sortModel` | `SortModel` | Every sort level, the first level first. `applyColumnState` uses it instead of `sort` when both are given. |
 | `columnOrder` | `string[]` | Column display order (array of column IDs). |
-| `columnWidths` | `Record<string, number>` | Column widths in pixels (column ID  to  width). |
-| `filters` | `IFilters` | Active filters (field  to  FilterValue). |
-| `pinnedColumns` | `Record<string, 'left' \| 'right'>` | Pinned columns (column ID  to  position). |
+| `columnWidths` | `Record<string, number>` | Column widths in pixels (column ID to width). |
+| `filters` | `IFilters` | Active filters (field to `FilterValue`). |
+| `pinnedColumns` | `Record<string, 'left' \| 'right'>` | Pinned columns (column ID to position). |
+| `columnVisibility` | `IColumnVisibilityState` | Hidden and shown columns as a difference from each column's `defaultVisible`. See [Column Visibility](../features/column-visibility). |
 
 ### Usage Example
 
@@ -635,6 +705,7 @@ interface IVirtualScrollConfig {
   threshold?: number;
   columns?: boolean;
   columnOverscan?: number;
+  measureRows?: boolean;
 }
 ```
 
@@ -642,21 +713,23 @@ interface IVirtualScrollConfig {
 |-------|------|---------|-------------|
 | `enabled` | `boolean` | `false` | Enable virtual scrolling. Must be `true` to activate. |
 | `paginate` | `boolean` | `true` | When `false`, bypass pagination and virtual-scroll the entire dataset in one viewport. Pagination controls are hidden. Client-side grids only. |
-| `rowHeight` | `number` | `36` | Fixed row height in pixels. All rows must have the same height. Required when enabled. |
+| `rowHeight` | `number` | `36` | Default row height in pixels. |
 | `overscan` | `number` | `5` | Number of extra rows to render above/below the visible area (for smoother scrolling). |
 | `threshold` | `number` | `100` | Minimum row count before virtual scrolling activates. Below this, all rows render. |
 | `columns` | `boolean` | `false` | Enable column virtualization -- render only columns visible in the horizontal viewport. |
 | `columnOverscan` | `number` | `2` | Number of extra columns to render beyond the visible horizontal range on each side. |
+| `measureRows` | `boolean` | see description | Measure the real height of each rendered row. On by default when a visible column has `renderCell` or `wrapText`. Set it to `false` when every row is exactly `rowHeight` tall. |
 
 ### Usage Example
 
 ```typescript
 <OGrid
-  data={largeDataset} // 10,000+ rows
+  data={largeDataset} // 10,000 rows or more
   columns={columns}
   getRowId={(item) => item.id}
   virtualScroll={{
-    enabled: true,  // required to activate virtual scrolling
+    enabled: true,
+    paginate: false, // scroll through all rows instead of one page
     rowHeight: 40,
     overscan: 10,
   }}
@@ -665,38 +738,10 @@ interface IVirtualScrollConfig {
 
 ## Type Imports
 
-All types can be imported from any OGrid package:
+Both UI packages export every type that `IOGridProps`, `IColumnDef` and `IOGridApi` use:
 
 ```typescript
-// From the core package (useful in shared code)
-import type {
-  RowId,
-  FilterValue,
-  IFilters,
-  RowSelectionMode,
-  ISelectionRange,
-  IActiveCell,
-  UserLike,
-  IStatusBarProps,
-  ISideBarDef,
-  IRowSelectionChangeEvent,
-  IRowsChangeEvent,
-  IColumnsChangeEvent,
-  IColumnDef,
-  IColumnGroupDef,
-  IDataSource,
-  IOGridApi,
-  IOGridProps,
-  ICellEditorProps,
-  ICellValueChangedEvent,
-  IGridColumnState,
-  IVirtualScrollConfig,
-  IFetchParams,
-  IPageResult,
-  CellEditorParams,
-} from '@alaarab/ogrid-react-radix';
-
-// From UI packages (re-exports everything from core)
-import type { IColumnDef, IOGridApi } from '@alaarab/ogrid-react-radix';
-import type { IColumnDef, IOGridApi } from '@alaarab/ogrid-react-fluent';
+import type { FilterValue, IColumnDef, IFetchParams, IOGridApi, IOGridProps, RowId } from '@alaarab/ogrid-react-radix';
+// or
+import type { FilterValue, IColumnDef, IFetchParams, IOGridApi, IOGridProps, RowId } from '@alaarab/ogrid-react-fluent';
 ```

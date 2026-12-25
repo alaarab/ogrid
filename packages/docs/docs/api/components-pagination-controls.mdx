@@ -1,6 +1,7 @@
 ---
 sidebar_position: 13
 title: PaginationControls
+description: "Props, behavior and markup of PaginationControls: page buttons, row range text and page size dropdown."
 ---
 
 # PaginationControls
@@ -21,12 +22,12 @@ import { PaginationControls } from '@alaarab/ogrid-react-fluent';
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `currentPage` | `number` | **Required** | Current page number (1-indexed). |
-| `pageSize` | `number` | **Required** | Number of items per page. |
+| `pageSize` | `number \| 'all'` | **Required** | Number of items per page, or `'all'` for one page with every row. |
 | `totalCount` | `number` | **Required** | Total number of items across all pages. |
 | `onPageChange` | `(page: number) => void` | **Required** | Callback when user navigates to a different page. |
 | `onPageSizeChange` | `(pageSize: number \| 'all') => void` | **Required** | Callback when user changes the page size. |
-| `pageSizeOptions` | `(number \| 'all')[]` | `[10, 20, 50, 100]` | Available page size options in the dropdown. `'all'` renders as "All" and shows every row on one page. |
-| `entityLabelPlural` | `string` | `'rows'` | Plural label for items (e.g., `'products'`, `'users'`). |
+| `pageSizeOptions` | `(number \| 'all')[]` | `[10, 25, 50, 100]` | Page sizes offered in the dropdown. `'all'` reads "All" and shows every row on one page. |
+| `entityLabelPlural` | `string` | `'items'` | Plural label for items (e.g., `'products'`, `'users'`). |
 | `className` | `string` | `undefined` | Additional CSS class for the root element. |
 
 ## Usage
@@ -34,20 +35,24 @@ import { PaginationControls } from '@alaarab/ogrid-react-fluent';
 ### Basic Example (React)
 
 ```tsx
+import { useState } from 'react';
 import { PaginationControls } from '@alaarab/ogrid-react-radix';
+import type { PageSize } from '@alaarab/ogrid-react-radix';
 
 function MyApp() {
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const totalCount = 250; // Total items
+  const [pageSize, setPageSize] = useState<PageSize>(20);
 
   return (
     <PaginationControls
       currentPage={currentPage}
       pageSize={pageSize}
-      totalCount={totalCount}
+      totalCount={250}
       onPageChange={setCurrentPage}
-      onPageSizeChange={setPageSize}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCurrentPage(1);
+      }}
     />
   );
 }
@@ -55,35 +60,15 @@ function MyApp() {
 
 **Output:**
 ```
-Showing 21 to 40 of 250 rows
-« ‹ [1] [2] ... [13] › »
-Page size: [20 ▼]
+Showing 1 to 20 of 250 items
+« ‹ [1] 2 3 4 5 … 13 › »
+Rows [20 ▼]
 ```
 
-### With Custom Entity Label (React)
+### With Custom Entity Label
 
-```tsx
-import { PaginationControls } from '@alaarab/ogrid-react-radix';
+`entityLabelPlural="products"` changes the info text:
 
-function ProductGrid() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
-  const totalCount = 1500;
-
-  return (
-    <PaginationControls
-      currentPage={currentPage}
-      pageSize={pageSize}
-      totalCount={totalCount}
-      onPageChange={setCurrentPage}
-      onPageSizeChange={setPageSize}
-      entityLabelPlural="products"
-    />
-  );
-}
-```
-
-**Output:**
 ```
 Showing 1 to 50 of 1,500 products
 ```
@@ -111,113 +96,76 @@ function MyApp() {
 
 ### Pagination Buttons
 
-- **« (First)**  -  Jump to page 1 (disabled when on page 1)
-- **‹ (Previous)**  -  Go to the previous page (disabled when on page 1)
-- **[1] [2] [3]**  -  Numbered page buttons (up to 7 buttons shown)
-- **...**  -  Ellipsis when there are more than 7 pages
-- **› (Next)**  -  Go to the next page (disabled when on last page)
-- **» (Last)**  -  Jump to the last page (disabled when on last page)
+- **« (First)** goes to page 1. It is disabled on page 1.
+- **‹ (Previous)** goes to the previous page. It is disabled on page 1.
+- **Page numbers** go to that page. The current page is highlighted.
+- **› (Next)** goes to the next page. It is disabled on the last page.
+- **» (Last)** goes to the last page. It is disabled on the last page.
 
-### Page Number Display Logic
+When `totalCount` is 0 the component renders nothing.
 
-The component uses a smart algorithm to show a maximum of 7 page numbers with ellipsis:
+### Page Numbers
 
-- **1-7 pages:** Show all page numbers
-- **8+ pages:**
-  - Show first and last page always
-  - Show current page and 1-2 neighbors
-  - Use ellipsis (`...`) to indicate skipped pages
-
-**Examples:**
+The component shows five page numbers around the current page. When these don't reach the first or the last page, it adds that page and an ellipsis:
 
 | Current Page | Total Pages | Displayed |
 |--------------|-------------|-----------|
-| 1 | 10 | `[1] 2 3 ... 10` |
-| 5 | 10 | `1 ... 4 [5] 6 ... 10` |
-| 10 | 10 | `1 ... 8 9 [10]` |
+| 1 | 10 | `[1] 2 3 4 5 … 10` |
+| 5 | 10 | `1 … 3 4 [5] 6 7 … 10` |
+| 10 | 10 | `1 … 6 7 8 9 [10]` |
 
 ### Page Size Dropdown
 
-The dropdown shows all values from `pageSizeOptions` (default: `[10, 20, 50, 100]`). When the user changes the page size:
-1. `onPageSizeChange` is called with the new size
-2. The parent should reset `currentPage` to 1 (recommended best practice)
+The dropdown offers the values of `pageSizeOptions`. If the current `pageSize` is not one of them, it is added to the list. When the user picks another size, `onPageSizeChange` is called with it. Set `currentPage` back to 1 in that callback, because the old page may not exist any more. `OGrid` does this itself.
 
 ### Info Text
 
-The info text shows the range of items currently displayed:
+The info text shows the range of items on the current page:
 
 ```
 Showing {startItem} to {endItem} of {totalCount} {entityLabelPlural}
 ```
 
-**Example:** `Showing 21 to 40 of 250 rows`
-
 ## Accessibility
-
-`PaginationControls` implements WCAG 2.1 AA standards with full keyboard and screen reader support.
 
 ### ARIA Attributes
 
+This is the markup without classes:
+
 ```html
-<nav role="navigation" aria-label="Pagination">
-  <button aria-label="First page" aria-disabled="true">«</button>
-  <button aria-label="Previous page" aria-disabled="true">‹</button>
-  <button aria-label="Page 1" aria-current="page">1</button>
-  <button aria-label="Page 2">2</button>
-  <button aria-label="Next page">›</button>
-  <button aria-label="Last page">»</button>
-  <label for="page-size">Page size:</label>
-  <select id="page-size" aria-label="Items per page">
-    <option>20</option>
+<nav aria-label="Pagination">
+  <div>Showing 1 to 20 of 250 items</div>
+  <button type="button" aria-label="First page" disabled>«</button>
+  <button type="button" aria-label="Previous page" disabled>‹</button>
+  <button type="button" aria-label="Page 1" aria-current="page">1</button>
+  <button type="button" aria-label="Page 2">2</button>
+  <!-- … -->
+  <button type="button" aria-label="Next page">›</button>
+  <button type="button" aria-label="Last page">»</button>
+  <span>Rows</span>
+  <select aria-label="Rows per page">
+    <option value="20">20</option>
   </select>
 </nav>
 ```
 
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
-| `role="navigation"` | Nav wrapper | Identifies pagination controls as navigation |
-| `aria-label="Pagination"` | Nav wrapper | Provides context for screen readers |
-| `aria-label` (icon buttons) | `<button>` | Descriptive labels for icon-only buttons (« ‹ › ») |
-| `aria-label` (page buttons) | `<button>` | Announces page number: "Page 1", "Page 2", etc. |
-| `aria-current="page"` | Current page button | Identifies the active page |
-| `aria-disabled="true"` | Disabled buttons | Indicates buttons that cannot be activated (first/prev on page 1, next/last on last page) |
-| `id` / `for` | Select + label | Associates dropdown with its label |
-| `aria-label` | `<select>` | Additional context: "Items per page" |
+| `aria-label="Pagination"` | `<nav>` | Names the navigation landmark |
+| `aria-label` | Buttons | Gives the symbols and page numbers a full name: "First page", "Page 2" |
+| `aria-current="page"` | Page button | Marks the current page |
+| `disabled` | Buttons | The button does nothing on this page and cannot be focused |
+| `aria-label="Rows per page"` | `<select>` | Names the page size dropdown |
+
+The symbols and the ellipsis are hidden from screen readers. In an `OGrid`, a page change is announced: see [Accessibility](../guides/accessibility#screen-reader-support).
 
 ### Keyboard Navigation
 
-- `Tab` / `Shift+Tab`  -  Navigate between pagination buttons and page size dropdown
-- `Enter` / `Space` (on buttons)  -  Activate focused button (change page)
-- `←` ` to ` (on page buttons)  -  Navigate between page number buttons
-- `↑` `↓` (on dropdown)  -  Change page size
-- `Enter` (on dropdown)  -  Confirm page size selection
+- `Tab` / `Shift+Tab` moves between the buttons and the page size dropdown.
+- `Enter` / `Space` activates the focused button.
+- The dropdown is a native `<select>` with the keys of the browser.
 
-### Focus Management
-
-- **Focus visible:** `:focus-visible` styles show 2px solid outline (`--ogrid-accent`) on keyboard navigation
-- **Focus restoration:** After page change, focus remains on pagination controls (does not jump to grid)
-- **Disabled state:** Disabled buttons show `aria-disabled="true"` and cannot receive focus
-
-### Screen Reader Support
-
-Screen readers announce:
-- **Page info:** "Showing 21 to 40 of 250 rows"
-- **Page button:** "Page 2 button"
-- **Current page:** "Page 1 button, current page"
-- **Disabled buttons:** "First page button, disabled"
-- **Page change:** "Navigated to page 3, showing 41 to 60 of 250 rows"
-- **Page size change:** "Page size changed to 50 rows per page"
-
-Tested with NVDA, JAWS, VoiceOver, and Narrator.
-
-### High Contrast Mode
-
-- Navigation buttons remain visible in high contrast mode
-- Focus indicators use system `Highlight` color
-- Borders use system `ButtonText` color
-- Current page button uses system `HighlightText` color
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete documentation.
+See the [Accessibility Guide](../guides/accessibility) for the whole grid.
 
 ## Styling
 

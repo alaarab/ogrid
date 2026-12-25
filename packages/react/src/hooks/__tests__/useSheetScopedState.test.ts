@@ -9,11 +9,11 @@ import { useSheetScopedState } from '../useSheetScopedState';
 function renderScoped(maxRememberedSheets?: number, initialSheet: string | undefined = 'a') {
   const applied: number[] = [];
   const r = renderHook(
-    ({ sheet }: { sheet: string | undefined }) => {
+    ({ sheet }: { sheet?: string }) => {
       const [value, setValue] = useState(0);
       useSheetScopedState<number>({
         activeSheet: sheet,
-        current: value,
+        current: () => value,
         defaults: () => 0,
         apply: (v) => {
           applied.push(v);
@@ -23,7 +23,7 @@ function renderScoped(maxRememberedSheets?: number, initialSheet: string | undef
       });
       return { value, setValue };
     },
-    { initialProps: { sheet: initialSheet } }
+    { initialProps: { sheet: initialSheet } as { sheet?: string } }
   );
   return { ...r, applied };
 }

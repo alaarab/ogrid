@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLatestRef } from './useLatestRef';
 import type { RowId } from '../types';
+import { viewOf } from '../utils/domScope';
 
 /** Smallest height a row can be dragged to, in pixels. */
 export const MIN_ROW_HEIGHT = 20;
@@ -48,6 +49,7 @@ export function useRowResize(params: UseRowResizeParams): UseRowResizeResult {
     const row = (e.currentTarget as HTMLElement).closest('tr');
     const startHeight = row?.getBoundingClientRect().height ?? 0;
     const startY = e.clientY;
+    const view = viewOf(row);
     let height: number | null = null;
     const onMove = (ev: PointerEvent) => {
       height = Math.max(MIN_ROW_HEIGHT, Math.round(startHeight + ev.clientY - startY));
@@ -63,13 +65,13 @@ export function useRowResize(params: UseRowResizeParams): UseRowResizeResult {
       }
       latest.current.onRowResized?.(rowId, final);
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', finish);
-    document.addEventListener('pointercancel', finish);
+    view.addEventListener('pointermove', onMove);
+    view.addEventListener('pointerup', finish);
+    view.addEventListener('pointercancel', finish);
     cleanupRef.current = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', finish);
-      document.removeEventListener('pointercancel', finish);
+      view.removeEventListener('pointermove', onMove);
+      view.removeEventListener('pointerup', finish);
+      view.removeEventListener('pointercancel', finish);
       cleanupRef.current = null;
     };
   }, [latest]);

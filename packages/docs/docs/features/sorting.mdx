@@ -9,7 +9,7 @@ import MultiSortDemo from '@site/src/components/demos/MultiSortDemo';
 
 # Sorting
 
-Click a column header to sort. Click again to reverse. **Shift+click** another header to sort by it as well. Use **Clear sort** in the column menu to remove it. An arrow shows the current direction. That's the whole interaction — no configuration beyond `sortable: true`.
+Click a column header to sort. Click again to reverse. **Shift+click** another header to sort by it as well. Use **Clear sort** in the column menu to remove it. An arrow shows the current direction. This works on every column without configuration.
 
 The column menu (⋮) has the same actions for keyboard users: **Sort ascending**, **Sort descending**, **Clear sort**, and **Add to sort**.
 
@@ -19,21 +19,20 @@ The column menu (⋮) has the same actions for keyboard users: **Sort ascending*
 The demo uses Radix UI styling. Switch the import to `@alaarab/ogrid-react-fluent` and the sort indicator renders in the Fluent UI v9 style — no other code changes.
 :::
 
-## Make a column sortable
+## Turn sorting off for a column
 
-Add `sortable: true` to any column definition:
+Every column is sortable. Set `sortable: false` on a column that isn't:
 
 ```tsx
 import { OGrid } from '@alaarab/ogrid-react-radix';
 
 const columns = [
-  { columnId: 'name', name: 'Name', sortable: true },
-  { columnId: 'age', name: 'Age', sortable: true, type: 'numeric' as const },
-  { columnId: 'department', name: 'Department', sortable: true },
+  { columnId: 'name', name: 'Name' },
+  { columnId: 'age', name: 'Age', type: 'numeric' as const },
+  { columnId: 'department', name: 'Department', sortable: false },
   {
     columnId: 'salary',
     name: 'Salary',
-    sortable: true,
     type: 'numeric' as const,
     valueFormatter: (v) => `$${Number(v).toLocaleString()}`,
   },
@@ -201,11 +200,11 @@ Server-side sorting disables client-side sort entirely — the grid just re-fetc
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `sortable` | `boolean` | `false` | Set on `IColumnDef`. Enables click-to-sort on that column header. |
+| `sortable` | `boolean` | `true` | Set on `IColumnDef`. `false` turns sorting off for that column. |
 | `compare` | `(a: T, b: T) => number` | — | Custom sort comparator on `IColumnDef`. Receives full row objects. |
 | `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | — | Controlled sort state on `OGrid`. |
 | `onSortChange` | `(sort) => void` | — | Called when the user changes the sort. Required for controlled mode. |
-| `defaultSortBy` | `string` | — | Initial sort column (uncontrolled only). |
+| `defaultSortBy` | `string` | first sortable column | Initial sort column (uncontrolled only). |
 | `defaultSortDirection` | `'asc' \| 'desc'` | `'asc'` | Initial sort direction (uncontrolled only). |
 | `sortModel` | `ISortModelItem[]` | — | Controlled multi-level sort, primary first. Takes precedence over `sort`. |
 | `onSortModelChange` | `(sortModel) => void` | — | Called with every level whenever the sort changes. |

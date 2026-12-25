@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { CHECKBOX_COLUMN_WIDTH, conditionalFormatCellStyle } from '@alaarab/ogrid-core';
 import { areGridRowPropsEqual, getGridCellSurfaceState } from '../utils';
+import { pinnedToStart } from '../utils/columnSides';
 import { PREVENT_DEFAULT, STOP_PROPAGATION } from '../constants/domHelpers';
 import { ROW_HEADER_INDEX_ATTR } from '../hooks/useSheetSelection';
 import type { GridRowProps } from './createOGrid';
@@ -183,7 +184,7 @@ function GridRowInner(props: BaseGridRowProps) {
       {hasCheckboxCol && (
         <Td
           className={styles.selectionCell}
-          style={stickyPos || frozenLeading ? { ...stickyPos, ...frozenLeading, left: 0 } : undefined}
+          style={{ ...stickyPos, ...frozenLeading, ...pinnedToStart(0) }}
           // A navigable gridcell (roving tabindex); its checkbox is not a tab stop of its own.
           ref={tabStopColumn === 0 ? registerTabStop : undefined}
           tabIndex={tabStopColumn === 0 ? 0 : -1}
@@ -217,7 +218,7 @@ function GridRowInner(props: BaseGridRowProps) {
           style={{
             ...stickyPos,
             ...frozenLeading,
-            left: hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0,
+            ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0),
             ...(rowNumWidth ? { width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth } : undefined),
           }}
           // Click selects the whole row (Shift extends, drag across row numbers extends).
@@ -361,4 +362,4 @@ function GridRowInner(props: BaseGridRowProps) {
   );
 }
 
-export const GridRow = React.memo(GridRowInner, areGridRowPropsEqual);
+export const GridRow = /* @__PURE__ */ React.memo(GridRowInner, areGridRowPropsEqual);

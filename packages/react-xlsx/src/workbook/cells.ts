@@ -2,7 +2,7 @@
 // loses nothing (a plain number, string or boolean, or one of the small
 // classes below) and its look as a number into the workbook's style table.
 
-import { dateToSerial, formatWithNumFmt, serialToDate } from '../numFmt';
+import { dateToSerial, formatWithNumFmt, serialToDate } from '@alaarab/ogrid-core/number-format';
 import { toFileFormula } from '../formulaReferences';
 import { columnLetter, columnNumber, decodeAddress, encodeAddress, MAX_COLUMN, type Range } from './address';
 import { translateFormula } from './references';
@@ -19,6 +19,7 @@ export class DateValue {
   constructor(readonly serial: number, private readonly date1904 = false) {}
 
   get date(): Date { return serialToDate(this.serial, this.date1904); }
+  textAs(numFmt = this.defaultFormat): string { return formatWithNumFmt(this.serial, numFmt, this.date1904)?.text ?? this.date.toISOString(); }
   /** The format Excel gives a date typed into a plain cell. */
   get defaultFormat(): string { return this.serial > 0 && this.serial < 1 ? 'h:mm:ss' : this.serial % 1 ? 'm/d/yy h:mm' : 'mm-dd-yy'; }
 }
@@ -60,7 +61,7 @@ const publicValue = (stored: Stored): FormulaResult | CellRichTextValue | null =
 export function displayText(value: Stored, numFmt: string | undefined): string {
   if (value === null) return '';
   if (value instanceof FormulaValue) return displayText(value.result, numFmt);
-  if (value instanceof DateValue) return formatWithNumFmt(value.serial, numFmt ?? value.defaultFormat)?.text ?? value.date.toISOString();
+  if (value instanceof DateValue) return value.textAs(numFmt);
   if (typeof value === 'object') return 'error' in value ? value.error : value.richText.map((run) => run.text).join('');
   return formatWithNumFmt(value, numFmt)?.text ?? String(value);
 }
@@ -313,14 +314,19 @@ export class Row {
     const existing = this.cells[col - 1];
     if (existing) return existing;
     const cell = new Cell(this, col);
-    const { content, workbook } = this.worksheet;
-    const columnStyle = content.columns.at(col)?.styleId ?? 0;
-    cell.styleId = this.styleId && columnStyle && this.styleId !== columnStyle
-      ? workbook.styles.add({ ...workbook.styles.get(columnStyle), ...workbook.styles.get(this.styleId) })
-      : this.styleId || columnStyle;
+    const { content } = this.worksheet;
+    cell.styleId = this.styleIdAt(col);
     this.cells[col - 1] = cell;
     if (col > content.width) content.width = col;
     return cell;
+  }
+  /** @internal The look of a cell, or the one it would get from the row and the column. */
+  styleIdAt(col: number): number {
+    const cell = this.cells[col - 1];
+    if (cell) return cell.styleId;
+    const { content, workbook: { styles } } = this.worksheet;
+    const columnStyle = content.columns.at(col)?.styleId ?? 0;
+    return this.styleId && columnStyle && this.styleId !== columnStyle ? styles.add({ ...styles.get(columnStyle), ...styles.get(this.styleId) }) : this.styleId || columnStyle;
   }
   /** The cell if the row has one; never creates it. */
   findCell(column: number | string): Cell | undefined {
@@ -334,6 +340,10 @@ export class Row {
     let count = 0;
     this.eachCell(() => { count++; });
     return count;
+  }
+  /** @internal It has no cells and nobody gave it a look. */
+  get isBlank(): boolean {
+    return !this.cells.length && !this.styleId && !this.customHeight && !this.hidden && !this.outlineLevel && !this.collapsed && !this.attrs;
   }
   get hasValues(): boolean { return this.cells.some((cell) => cell && cell.type !== ValueType.Null); }
 

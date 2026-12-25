@@ -21,6 +21,8 @@ npm install @alaarab/ogrid-react-inputs
 
 Works with any OGrid React UI package (Radix, Fluent).
 
+Clicking outside an editor keeps what you picked, and Escape discards it. Text that was only half typed leaves the value as it was.
+
 All premium input packages depend only on `@alaarab/ogrid-core` and their framework peer dependency. They share calendar utilities via `@alaarab/ogrid-inputs` (headless, zero deps).
 
 ## DatePickerEditor
@@ -36,6 +38,7 @@ A full calendar-based date picker that renders as a popover cell editor. Feature
 ### Usage
 
 ```tsx
+import { useState } from 'react';
 import { OGrid } from '@alaarab/ogrid-react-radix';
 import { DatePickerEditor } from '@alaarab/ogrid-react-inputs';
 
@@ -46,17 +49,21 @@ const columns = [
     name: 'Due Date',
     editable: true,
     cellEditor: DatePickerEditor,
-    cellEditorPopup: true,
   },
 ];
 
 function App() {
+  const [data, setData] = useState(initialData);
+
   return (
     <OGrid
       columns={columns}
       data={data}
       getRowId={(item) => item.id}
       editable
+      onCellValueChanged={({ item, columnId, newValue }) => {
+        setData((rows) => rows.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)));
+      }}
     />
   );
 }
@@ -90,7 +97,6 @@ const columns = [
     name: 'Rating',
     editable: true,
     cellEditor: RatingEditor,
-    cellEditorPopup: true,
     cellEditorParams: { maxStars: 5, allowHalf: false },
   },
 ];
@@ -117,7 +123,6 @@ const columns = [
     name: 'Color',
     editable: true,
     cellEditor: ColorPickerEditor,
-    cellEditorPopup: true,
     cellEditorParams: { allowCustom: true },
   },
 ];
@@ -144,7 +149,6 @@ const columns = [
     name: 'Progress',
     editable: true,
     cellEditor: SliderEditor,
-    cellEditorPopup: true,
     cellEditorParams: { min: 0, max: 100, step: 1 },
   },
 ];
@@ -172,7 +176,6 @@ const columns = [
     name: 'Skills',
     editable: true,
     cellEditor: TagsEditor,
-    cellEditorPopup: true,
     cellEditorParams: {
       suggestions: ['React', 'Angular', 'Vue', 'TypeScript', 'Python'],
       allowCreate: true,
@@ -204,7 +207,6 @@ const columns = [
     name: 'End',
     editable: true,
     cellEditor: DatePickerEditor,
-    cellEditorPopup: true,
   },
 ];
 ```
@@ -215,7 +217,8 @@ All premium editors use OGrid CSS variables for consistent theming across light 
 
 | CSS Variable | Purpose | Used by | Default |
 |---|---|---|---|
-| `--ogrid-accent` | Selected/active highlight, action buttons | All editors | `#0078d4` |
+| `--ogrid-primary`, `--ogrid-primary-fg` | Filled parts and the text on them: the selected day and time, checked box, Apply in Tags | DatePicker, TimePicker, DateTimePicker, Tags | `#0078d4`, `#fff` |
+| `--ogrid-accent` | Text buttons, today, focus outline, slider | All editors | `#0078d4` |
 | `--ogrid-bg` | Popover background | All editors | `#fff` |
 | `--ogrid-fg` | Text color | All editors | `#242424` |
 | `--ogrid-border` | Popover border and dividers | All editors | `rgba(0,0,0,0.12)` |
@@ -232,7 +235,7 @@ The premium input packages are structured to host additional editors over time. 
 
 - **PeoplePickerEditor** -- search and select users with avatar display
 
-Each new editor will follow the same pattern: import the component, assign it to `cellEditor`, and optionally set `cellEditorPopup: true`. The package remains tree-shakeable, so unused editors are excluded from your bundle.
+Each new editor will follow the same pattern: import the component and assign it to `cellEditor`. The package remains tree-shakeable, so unused editors are excluded from your bundle.
 
 ## Related
 

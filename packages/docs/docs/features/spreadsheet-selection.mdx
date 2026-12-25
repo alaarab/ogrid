@@ -49,7 +49,7 @@ Cell selection is **enabled by default** (`cellSelection={true}`). When active:
 - **Click** a cell to make it the active cell (green border).
 - **Shift+Click** another cell to select a rectangular range from the active cell to the clicked cell.
 - **Click and drag** across cells to select a range.
-- **Ctrl+A** selects all cells in the grid.
+- **Ctrl+A** selects all cells in the grid. With `cellReferences`, it selects the filled part first, and all cells when you press it again.
 - **Arrow keys** move the active cell. **Shift+Arrow** extends the selection range.
 
 :::info Cell Selection vs Row Selection
@@ -93,8 +93,8 @@ Pass `cellSelection={false}` to disable all spreadsheet-style selection. This al
 Selection colors use CSS custom properties for easy theming:
 
 ```css
---ogrid-selection: #217346;          /* Excel green, used for active cell border */
---ogrid-selection-bg: rgba(33, 115, 70, 0.08);  /* range background */
+--ogrid-selection-color: #217346;           /* outline of the active cell */
+--ogrid-range-bg: rgba(33, 115, 70, 0.12);  /* background of the range */
 ```
 
 ## Props
@@ -102,6 +102,28 @@ Selection colors use CSS custom properties for easy theming:
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `cellSelection` | `boolean` | `true` | Enable or disable spreadsheet-style cell selection. |
+| `onCellSelectionChange` | `(selection: ICellSelection \| null) => void` | `undefined` | Called when other cells are selected. |
+
+## Reading and setting the selection
+
+`onCellSelectionChange` tells which cells are selected. The [grid API](../api/grid-api) reads and sets them, by row id and column id:
+
+```tsx
+const apiRef = useRef<IOGridApi<Employee>>(null);
+
+<OGrid<Employee>
+  ref={apiRef}
+  columns={columns}
+  data={data}
+  getRowId={(e) => e.id}
+  onCellSelectionChange={(cells) => setSelectedCount(cells ? cells.rowIds.length * cells.columnIds.length : 0)}
+/>
+
+// Select a block, scroll to it and move the keyboard there.
+apiRef.current?.setCellSelection({ rowIds: ['e4', 'e9'], columnIds: ['name', 'salary'] }, { focus: true });
+```
+
+`getView()` returns the selection together with the scroll position. Give it to `setView()` of a grid that takes the place of the first one, for example after switching back to a tab. A grid with `sheetDefs` does this by itself: each sheet keeps its selection and scroll position.
 
 ## Keyboard Shortcuts
 

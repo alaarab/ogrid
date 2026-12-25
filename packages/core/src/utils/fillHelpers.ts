@@ -8,7 +8,7 @@ import { getCellValue, isColumnEditable } from './cellValue';
 import { parseValue } from './valueParsers';
 import { normalizeSelectionRange } from '../types';
 import { rangesEqual } from './selectionHelpers';
-import { adjustFormulaReferences } from '../formula/cellAddressUtils';
+import { adjustFormulaReferences, type IReferenceOptions } from '../formula/referenceRewriter';
 import { detectFillSeries } from './fillSeries';
 import type { IFillSeries } from './fillSeries';
 
@@ -38,7 +38,8 @@ export function areFillCompatible<T>(source: IColumnDef<T>, target: IColumnDef<T
   // Built-in type must match (undefined counts as 'text')
   const srcType = source.type ?? 'text';
   const tgtType = target.type ?? 'text';
-  if (srcType !== tgtType) return false;
+  // Unless the target takes what it can use of anything.
+  if (srcType !== tgtType && !target.valueParser) return false;
 
   // If either column uses a custom cell editor, they must use the same one.
   // Built-in string editors (like 'select') are compared by value equality.
@@ -105,6 +106,8 @@ export interface IFillFormulaOptions<T> {
    * distance once rows are sorted or filtered. Defaults to the display row.
    */
   formulaRow?: (rowIndex: number) => number;
+  /** Defined names, in capitals, so that one such as `TAX2024` isn't taken for a cell. */
+  names?: IReferenceOptions['names'];
 }
 
 /**
@@ -145,7 +148,9 @@ export function applyFillValues<T>(
   visibleCols: IColumnDef<T>[],
   formulaOptions?: IFillFormulaOptions<T>,
   sourceRange?: ISelectionRange,
-  seriesOptions?: IFillSeriesOptions
+  seriesOptions?: IFillSeriesOptions,
+  /** Cells covered by a merged cell keep what they hold. */
+  isCoveredCell?: (row: number, col: number) => boolean,
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
   const src = sourceRange ? normalizeSelectionRange(sourceRange) : null;
@@ -177,7 +182,7 @@ export function applyFillValues<T>(
       const startItem = items[srcRow];
       const startColDef = visibleCols[srcCol];
       if (!startItem || !startColDef) continue;
-      if (row >= items.length || col >= visibleCols.length) continue;
+      if (row >= items.length || col >= visibleCols.length || isCoveredCell?.(row, col)) continue;
       const item = items[row];
       const colDef = visibleCols[col];
       if (item === undefined || colDef === undefined) continue;
@@ -197,7 +202,7 @@ export function applyFillValues<T>(
             const toSheetRow = formulaOptions.formulaRow;
             const rowDelta = toSheetRow ? toSheetRow(row) - toSheetRow(srcRow) : row - srcRow;
             const colDelta = targetFlatColIdx - srcFlatColIndex;
-            const adjusted = adjustFormulaReferences(srcFormula, colDelta, rowDelta);
+            const adjusted = adjustFormulaReferences(srcFormula, colDelta, rowDelta, { names: formulaOptions.names });
             if (targetFlatColIdx >= 0) {
               formulaOptions.setFormula(targetFlatColIdx, row, adjusted);
               // Skip normal value fill  -  formula evaluation will provide the value
@@ -212,7 +217,8 @@ export function applyFillValues<T>(
       if (line && src) {
         const k = series?.vertical ? row - src.startRow : col - src.startCol;
         const oldValue = getCellValue(item, colDef);
-        const result = parseValue(line.valueAt(k), oldValue, item, colDef);
+        const next = line.valueAt(k);
+        const result = parseValue(next, oldValue, item, colDef, next);
         if (!result.valid) continue;
         events.push({ item, columnId: colDef.columnId, oldValue, newValue: result.value, rowIndex: row });
         continue;
@@ -221,7 +227,7 @@ export function applyFillValues<T>(
       // Normal value fill path
       const startValue = getCellValue(startItem, startColDef);
       const oldValue = getCellValue(item, colDef);
-      const result = parseValue(startValue, oldValue, item, colDef);
+      const result = parseValue(startValue, oldValue, item, colDef, startValue ?? null);
       if (!result.valid) continue;
       events.push({
         item,

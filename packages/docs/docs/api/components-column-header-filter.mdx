@@ -1,11 +1,12 @@
 ---
 sidebar_position: 11
 title: ColumnHeaderFilter
+description: Props, filter types and markup of ColumnHeaderFilter, which sorts and filters a column from its header.
 ---
 
 # ColumnHeaderFilter
 
-A column header component that combines sorting and filtering UI. Displays the column name, sort indicator, and filter icon. Clicking the filter icon opens a popover with filter controls (text input, multi-select checkboxes, people picker, or date range).
+The content of a column header: the column name, the sort indicator and the filter button. Clicking the name sorts the column. The filter button opens a popover with the controls of the column's filter type.
 
 ## Import
 
@@ -22,13 +23,16 @@ import { ColumnHeaderFilter } from '@alaarab/ogrid-react-fluent';
 |------|------|---------|-------------|
 | `columnKey` | `string` | **Required** | Unique column identifier. |
 | `columnName` | `string` | **Required** | Display name shown in the header. |
-| `filterType` | `ColumnFilterType` | **Required** | Filter type: `'none'`, `'text'`, `'multiSelect'`, `'people'`, or `'date'`. |
+| `filterType` | `ColumnFilterType` | **Required** | Filter type: `'none'`, `'text'`, `'multiSelect'`, `'people'`, `'date'`, `'number'`, or `'condition'`. |
 | `isSorted` | `boolean` | `false` | Whether this column is currently sorted. |
 | `isSortedDescending` | `boolean` | `false` | Sort direction (only relevant when `isSorted` is true). |
-| `onSort` | `() => void` | `undefined` | Callback when user clicks the header to sort. |
+| `sortIndex` | `number` | `undefined` | Position of this column in a sort by several columns, starting at 1. Shown next to the arrow. |
+| `onSort` | `(options?: { additive?: boolean }) => void` | `undefined` | Callback when the user clicks the column name. `additive` is `true` for Shift+click, which adds a sort level. |
 | `selectedValues` | `string[]` | `[]` | Selected values for multi-select filter. |
-| `onFilterChange` | `(values: string[]) => void` | `undefined` | Callback when multi-select filter is applied. |
-| `options` | `string[]` | `[]` | Available options for multi-select filter. |
+| `onFilterChange` | `(values: string[], mode?: MultiSelectFilterMode) => void` | `undefined` | Callback when multi-select filter is applied. |
+| `multiSelectMode` | `'any' \| 'none' \| 'all'` | `'any'` | How the selected values match. |
+| `multiSelectModes` | `MultiSelectFilterMode[]` | `['any', 'none']` | The match modes the user can choose. |
+| `options` | `FilterOption[]` | `[]` | Options for the multi-select filter. An option is a string or `{ value, label }`. |
 | `isLoadingOptions` | `boolean` | `false` | Loading state for multi-select options. |
 | `textValue` | `string` | `''` | Current text filter value. |
 | `onTextChange` | `(value: string) => void` | `undefined` | Callback when text filter is applied. |
@@ -37,6 +41,9 @@ import { ColumnHeaderFilter } from '@alaarab/ogrid-react-fluent';
 | `peopleSearch` | `(query: string) => Promise<UserLike[]>` | `undefined` | Async search function for people picker. |
 | `dateValue` | `IDateFilterValue` | `undefined` | Current date range filter value. |
 | `onDateChange` | `(value: IDateFilterValue \| undefined) => void` | `undefined` | Callback when date filter is applied or cleared. |
+| `conditionKind` | `'number' \| 'text' \| 'date'` | `'number'` | Which operators a `'number'` or `'condition'` filter offers. |
+| `conditionValue` | `IConditionFilterValue` | `undefined` | Current condition filter value. |
+| `onConditionChange` | `(value: IConditionFilterValue \| undefined) => void` | `undefined` | Callback when the condition filter is applied or cleared. |
 
 ## Filter Types
 
@@ -48,7 +55,7 @@ Shows a text input. The user types a query and clicks "Apply" to filter rows con
 
 ### Multi-Select Filter (`filterType: 'multiSelect'`)
 
-Shows a searchable list of checkboxes. The user selects one or more values and clicks "Apply" to filter rows matching any selected value.
+Shows a searchable list of checkboxes. The user selects one or more values and clicks "Apply". A dropdown above the list chooses between "Any of" (rows with one of the values) and "None of" (rows without them).
 
 **Required props:** `selectedValues`, `onFilterChange`, `options`
 
@@ -56,25 +63,32 @@ Shows a searchable list of checkboxes. The user selects one or more values and c
 
 ### People Filter (`filterType: 'people'`)
 
-Shows a people picker with async search. The user types a name or email, selects a person from the results, and clicks "Apply" to filter rows assigned to that person.
+Shows a people picker with async search. The user types a name or email and selects a person from the results. That applies the filter and closes the popover.
 
 **Required props:** `selectedUser`, `onUserChange`, `peopleSearch`
 
 ### Date Filter (`filterType: 'date'`)
 
-Shows a date range picker with "From" and "To" inputs (ISO `YYYY-MM-DD` format). The user selects a date range and clicks "Apply" to filter rows within that range.
+Shows "From" and "To" date inputs. The values are ISO dates (`YYYY-MM-DD`). The user selects a date range and clicks "Apply" to filter rows within that range.
 
 **Required props:** `dateValue`, `onDateChange`
 
+### Condition Filter (`filterType: 'number'` or `'condition'`)
+
+Shows one or two conditions, each with an operator ("Greater than", "Between", "Is blank", …) and its value, joined with "And" or "Or". `conditionKind` chooses the operators.
+
+**Required props:** `conditionValue`, `onConditionChange`
+
 ### No Filter (`filterType: 'none'`)
 
-No filter icon is shown. Only the sort indicator is displayed (if the column is sortable).
+No filter icon is shown. Only the name and, on a sorted column, the sort arrow are displayed.
 
 ## Usage
 
 ### Text Filter (React)
 
 ```tsx
+import { useState } from 'react';
 import { ColumnHeaderFilter } from '@alaarab/ogrid-react-radix';
 
 function MyHeader() {
@@ -95,6 +109,7 @@ function MyHeader() {
 ### Multi-Select Filter (React)
 
 ```tsx
+import { useState } from 'react';
 import { ColumnHeaderFilter } from '@alaarab/ogrid-react-radix';
 
 function MyHeader() {
@@ -107,7 +122,7 @@ function MyHeader() {
       columnName="Status"
       filterType="multiSelect"
       selectedValues={selectedValues}
-      onFilterChange={setSelectedValues}
+      onFilterChange={(values) => setSelectedValues(values)}
       options={options}
     />
   );
@@ -117,6 +132,7 @@ function MyHeader() {
 ### People Filter (React)
 
 ```tsx
+import { useState } from 'react';
 import { ColumnHeaderFilter } from '@alaarab/ogrid-react-radix';
 import type { UserLike } from '@alaarab/ogrid-react-radix';
 
@@ -125,7 +141,7 @@ function MyHeader() {
 
   const searchPeople = async (query: string): Promise<UserLike[]> => {
     // Call your user directory API
-    const response = await fetch(`/api/users/search?q=${query}`);
+    const response = await fetch(`/api/users/search?q=${encodeURIComponent(query)}`);
     return response.json();
   };
 
@@ -145,6 +161,7 @@ function MyHeader() {
 ### With Sorting (React)
 
 ```tsx
+import { useState } from 'react';
 import { ColumnHeaderFilter } from '@alaarab/ogrid-react-radix';
 
 function MyHeader() {
@@ -177,89 +194,45 @@ function MyHeader() {
 
 ## Accessibility
 
-`ColumnHeaderFilter` implements WCAG 2.1 AA standards with full keyboard and screen reader support.
-
 ### ARIA Attributes
 
+This is the markup in a grid header, without classes and icons. The grid renders the `<th>`, the column options button and the resize handle. `ColumnHeaderFilter` renders the rest:
+
 ```html
-<th scope="col">
-  <button aria-label="Sort by Product Name, currently unsorted">
-    Product Name
-  </button>
-  <button aria-label="Filter Product Name" aria-expanded="false" aria-haspopup="dialog">
-    ▼
-  </button>
+<th scope="col" aria-label="Product Name" aria-sort="ascending">
+  <span title="Product Name">Product Name</span>
+  <span aria-hidden="true">▲</span>
+  <button type="button" aria-label="Filter Product Name" aria-haspopup="dialog" aria-expanded="false"></button>
+  <button type="button" aria-label="Product Name column options" aria-haspopup="menu" aria-expanded="false">⋮</button>
+  <div role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize column Product Name"
+    aria-valuenow="120" aria-valuemin="80"></div>
 </th>
 ```
 
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
-| `scope="col"` | `<th>` | Associates header with its column for screen readers |
-| `aria-label` (sort button) | `<button>` | Describes current sort state: "Sort by X, currently unsorted/ascending/descending" |
-| `aria-label` (filter button) | `<button>` | Describes filter action: "Filter X" |
-| `aria-expanded` | Filter button | Indicates popover open/closed state (`"true"` / `"false"`) |
-| `aria-haspopup="dialog"` | Filter button | Indicates the button triggers a dialog |
-| `role="dialog"` | Filter popover | Identifies the popover as a modal dialog |
-| `aria-label` | Filter popover | Provides context: "Filter Product Name" |
+| `aria-label` | `<th>` | Names the column, so that the names of the buttons in it are not read as part of it |
+| `aria-sort` | `<th>` | `"ascending"` or `"descending"` on the sorted column, left out on the others |
+| `aria-label` | Filter button | "Filter Product Name", or "Filter Product Name, active" while a filter is set |
+| `aria-expanded` | Filter button | Says whether the popover is open |
+| `aria-haspopup="dialog"` | Filter button | Says that the button opens a dialog |
+| `role="dialog"`, `aria-label` | Filter popover | Names the popover "Filter Product Name" |
 
 ### Keyboard Navigation
 
-**Header Interaction:**
-- `Tab`  -  Move focus to sort button, then filter button
-- `Enter` / `Space`  -  Activate focused button (toggle sort or open filter)
-- `Shift+Tab`  -  Move focus backwards
+The column name is not a button. Clicking it is a shortcut for the mouse. Keyboard users sort from the column options menu: `Tab` to the ⋮ button, open it with `Enter`, `Space` or `↓`, and choose a sort command.
 
-**Filter Popover (All Types):**
-- `Escape`  -  Close popover without applying changes
-- `Tab` / `Shift+Tab`  -  Navigate inputs and buttons
-- `Enter` (on Apply button)  -  Apply filter and close popover
+**Filter popover:**
+- `Enter` / `Space` on the filter button opens it.
+- `Tab` / `Shift+Tab` moves between its controls and stays inside while it is open.
+- `Enter` in a text, number or condition input applies the filter.
+- `Space` toggles the focused option of a multi-select filter.
+- `Enter` / `Space` on a search result of a people filter selects that person.
+- `Escape` closes the popover without applying changes.
 
-**Text Filter:**
-- Type to enter filter text
-- `Enter`  -  Apply filter immediately (no button click needed)
+When the popover opens, focus moves to its first control. When it closes, focus returns to the filter button.
 
-**Multi-Select Filter:**
-- `↑` `↓`  -  Navigate checkbox list
-- `Space`  -  Toggle focused checkbox
-- `Ctrl+A`  -  Select all options
-- Type to search options
-
-**People Filter:**
-- Type to search people
-- `↓`  -  Move to search results list
-- `↑` `↓`  -  Navigate search results
-- `Enter`  -  Select focused person
-- `Backspace`  -  Clear selected person
-
-**Date Filter:**
-- `Tab`  -  Move between "From" and "To" inputs
-- Type date in `YYYY-MM-DD` format
-- Date picker (if supported): Arrow keys to navigate calendar
-
-### Focus Management
-
-- **Focus trap:** Focus is trapped within the filter popover when open
-- **Focus restoration:** When closing the popover, focus returns to the filter button
-- **Focus visible:** `:focus-visible` styles show 2px solid outline (`--ogrid-accent`) on keyboard navigation
-
-### Screen Reader Support
-
-Screen readers announce:
-- **Header navigation:** "Product Name column header, sortable"
-- **Sort state:** "Sorted by Product Name, ascending"
-- **Filter button:** "Filter Product Name button, collapsed/expanded"
-- **Filter applied:** "Filter applied: Status equals Active"
-- **Filter cleared:** "Filter cleared from Status column"
-
-Tested with NVDA, JAWS, VoiceOver, and Narrator.
-
-### High Contrast Mode
-
-- Filter icons remain visible in high contrast mode
-- Focus indicators use system `Highlight` color
-- Popover borders use system `ButtonText` color
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete documentation.
+See the [Accessibility Guide](../guides/accessibility) for the whole grid.
 
 ## Styling
 

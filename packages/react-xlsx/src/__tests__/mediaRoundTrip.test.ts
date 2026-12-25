@@ -225,7 +225,7 @@ describe('XLSX images, charts and pivots', () => {
     // It was over A2 to B4, and starts a quarter into its first cell.
     expect(Math.floor(image.range.tl.col)).toBe(1);
     expect(Math.floor(image.range.tl.row)).toBe(2);
-    expect(Buffer.from(out.getImage(image.imageId)!.buffer!).toString('base64')).toBe(PNG);
+    expect(Buffer.from(out.getImage(image.imageId)!.buffer as Uint8Array).toString('base64')).toBe(PNG);
     expect(nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$B$3:$B$5', 'Sales!$C$3:$C$5']);
     expect(nodes(await part(zip, 'xl/pivotTables/pivotTable1.xml'), 'location')[0]!.getAttribute('ref')).toBe('E9:F12');
     expect(nodes(await part(zip, 'xl/pivotCache/pivotCacheDefinition1.xml'), 'worksheetSource')[0]!.getAttribute('ref')).toBe('B1:C5');

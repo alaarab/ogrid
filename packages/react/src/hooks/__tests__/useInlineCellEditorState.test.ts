@@ -405,3 +405,28 @@ describe('useInlineCellEditorState Tab', () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useInlineCellEditorState date without a change', () => {
+  const enter = { key: 'Enter', preventDefault: () => {}, stopPropagation: () => {} } as unknown as React.KeyboardEvent;
+  const open = (value: unknown) => {
+    const onCommit = jest.fn();
+    const { result } = renderHook(() => useInlineCellEditorState({ value, editorType: 'date', onCommit, onCancel: jest.fn() }));
+    return { result, onCommit };
+  };
+
+  it.each([[new Date('2024-01-15T09:30:00Z')], ['2024-01-15T09:30:00Z']])('is reported as unchanged when the text is not the stored %p', (value) => {
+    const { result, onCommit } = open(value);
+    act(() => { result.current.handleKeyDown(enter); });
+    expect(onCommit).toHaveBeenCalledWith('2024-01-15', { move: 'down', unchanged: true });
+    const { result: blurred, onCommit: onBlurCommit } = open(value);
+    act(() => { blurred.current.handleBlur(); });
+    expect(onBlurCommit).toHaveBeenCalledWith('2024-01-15', { unchanged: true });
+  });
+
+  it('typing another day is a change', () => {
+    const { result, onCommit } = open('2024-01-15T09:30:00Z');
+    act(() => { result.current.setLocalValue('2024-01-16'); });
+    act(() => { result.current.handleKeyDown(enter); });
+    expect(onCommit).toHaveBeenCalledWith('2024-01-16', { move: 'down' });
+  });
+});

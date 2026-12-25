@@ -3,4 +3,4 @@ import styles from './DataGridTable.module.scss';
 
 export type GridContextMenuProps = StyledGridContextMenuProps;
 
-export const GridContextMenu = createGridContextMenu(styles);
+export const GridContextMenu = /* @__PURE__ */ createGridContextMenu(styles);

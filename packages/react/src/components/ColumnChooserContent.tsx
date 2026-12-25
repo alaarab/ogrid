@@ -59,7 +59,7 @@ export interface ColumnChooserContentProps {
   Actions?: React.ComponentType<IColumnChooserActionsProps>;
 }
 
-export const ColumnChooserContent: React.FC<ColumnChooserContentProps> = ({
+export const ColumnChooserContent: React.FC<ColumnChooserContentProps> = /* @__PURE__ */ Object.assign<React.FC<ColumnChooserContentProps>, { displayName: string }>(({
   columns,
   visibleColumns,
   visibleCount,
@@ -112,6 +112,4 @@ export const ColumnChooserContent: React.FC<ColumnChooserContentProps> = ({
     );
 
   return <>{headerNode}{listNode}{actionsNode}</>;
-};
-
-ColumnChooserContent.displayName = 'ColumnChooserContent';
+}, { displayName: 'ColumnChooserContent' });

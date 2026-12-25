@@ -246,7 +246,6 @@ export function useHeadlessGrid<T>(
     onFiltersChange,
     setPage: pagination.setPage,
     columns,
-    displayData: data,
     dataSource,
     dataSourceKey,
   });

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 14
 title: StatusBar
+description: "Props and markup of the StatusBar: row counts, selection counts and totals of the selected cells."
 ---
 
 # StatusBar
@@ -23,23 +24,16 @@ import { StatusBar } from '@alaarab/ogrid-react-fluent';
 | `totalCount` | `number` | **Required** | Total row count (unfiltered). |
 | `filteredCount` | `number` | `undefined` | Filtered row count (after filters applied). Omit to hide. |
 | `selectedCount` | `number` | `undefined` | Number of selected rows. Omit or 0 to hide. |
-| `selectedCellCount` | `number` | `undefined` | Number of selected cells in a cell range. Omit or 0 to hide. |
+| `selectedCellCount` | `number` | `undefined` | Number of selected cells in a cell range. Shown when it is more than 1. |
 | `aggregation` | `{ sum, avg, min, max, count }` | `null` | Aggregation values for selected numeric cells. See [Aggregation](#aggregation) below. |
 | `suppressRowCount` | `boolean` | `false` | When true, hides the "Rows: X" label (useful when pagination already shows it). |
+| `panels` | `('rowCount' \| 'filteredRowCount' \| 'selectedRowCount')[]` | all | Which of the row counts to show. |
+| `classNames` | `StatusBarClassNames` | `undefined` | Class names for the bar (`statusBar`), its items (`statusBarItem`), labels (`statusBarLabel`) and values (`statusBarValue`). |
 
 ## Aggregation
 
-When the user selects a range of numeric cells, the status bar can display aggregations:
+When the user selects a range of numeric cells, the status bar can show totals for them. `aggregation` holds these numbers:
 
-```typescript
-interface Aggregation {
-  sum: number;
-  avg: number;
-  min: number;
-  max: number;
-  count: number;
-}
-```
 
 | Field | Description |
 |-------|-------------|
@@ -76,7 +70,7 @@ function MyGrid() {
 
 **Output:**
 ```
-Rows: 1,000  |  Filtered: 250  |  Selected: 5
+Rows: 1,000   Filtered: 250   Selected: 5
 ```
 
 ### With Cell Selection Aggregation (React)
@@ -105,7 +99,7 @@ function MyGrid() {
 
 **Output:**
 ```
-Rows: 1,000  |  Selected Cells: 9  |  Sum: 450  |  Avg: 50  |  Min: 10  |  Max: 90
+Rows: 1,000   Cells: 9   Sum: 450   Avg: 50   Min: 10   Max: 90   Count: 9
 ```
 
 ### Suppress Row Count (React)
@@ -133,17 +127,17 @@ Filtered: 250
 
 ## Display Logic
 
-The status bar intelligently shows/hides sections based on available data:
+Each part is shown only when it says something:
 
 | Condition | Displayed |
 |-----------|-----------|
-| Always | `Rows: {totalCount}` (unless `suppressRowCount` is true) |
-| `filteredCount` provided and differs from `totalCount` | `Filtered: {filteredCount}` |
+| `suppressRowCount` is not set | `Rows: {totalCount}` |
+| `filteredCount` is given and differs from `totalCount` | `Filtered: {filteredCount}` |
 | `selectedCount` > 0 | `Selected: {selectedCount}` |
-| `selectedCellCount` > 0 | `Selected Cells: {selectedCellCount}` |
-| `aggregation` provided | `Sum: X`, `Avg: X`, `Min: X`, `Max: X` |
+| `selectedCellCount` > 1 | `Cells: {selectedCellCount}` |
+| `aggregation` is given | `Sum`, `Avg` (rounded to two decimals), `Min`, `Max` and `Count` |
 
-Sections are separated by `|` (pipe) characters.
+`panels` can hide the first three.
 
 ## Enabling in OGrid
 
@@ -171,52 +165,22 @@ When `statusBar` is `true`, the grid automatically computes the counts from the 
 
 ## Accessibility
 
-`StatusBar` implements WCAG 2.1 AA standards with screen reader support for dynamic content announcements.
-
-### ARIA Attributes
+This is the markup without classes:
 
 ```html
 <div role="status" aria-live="off">
-  <span>Rows: 1,000</span>
-  <span>Filtered: 250</span>
-  <span>Selected: 5</span>
-  <span>Sum: 450</span>
-  <span>Avg: 90</span>
+  <span><span>Rows:</span><span>1,000</span></span>
+  <span><span>Filtered:</span><span>250</span></span>
+  <span><span>Selected:</span><span>5</span></span>
 </div>
 ```
 
-| Attribute | Element | Purpose |
-|-----------|---------|---------|
-| `role="status"` | Status bar container | Identifies region containing status information |
-| `aria-live="off"` | Status bar container | Keeps running counts and totals from being read out on every change |
+| Attribute | Purpose |
+|-----------|---------|
+| `role="status"` | Marks the bar as status information |
+| `aria-live="off"` | Keeps the counts and totals from being read out on every change |
 
-### Screen Reader Support
-
-Screen readers announce changes to the status bar:
-- **Initial render:** "Status: Rows 1000, Filtered 250, Selected 5"
-- **Selection change:** "Selected 10"
-- **Filter change:** "Filtered 150"
-- **Aggregation update:** "Sum 450, Average 90, Minimum 10, Maximum 90"
-
-The status bar is not announced as it changes, because its totals update with every selection. Screen reader users can move to it to read it. The grid announces row selection, sorting, paging and edits itself: see [Accessibility](../guides/accessibility#screen-reader-support).
-
-### Semantic HTML
-
-The status bar uses semantic `<span>` elements with clear text labels:
-- "Rows: 1,000"  -  Total row count
-- "Filtered: 250"  -  Filtered row count
-- "Selected: 5"  -  Selected row count
-- "Sum: 450"  -  Aggregation values
-
-No additional ARIA labels are needed because the text content is already descriptive.
-
-### High Contrast Mode
-
-- Text remains visible in all high contrast themes
-- Background uses system colors
-- Border uses system `ButtonText` color
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete documentation.
+The status bar is not announced as it changes, because its totals update with every selection. Screen reader users can move to it to read it. The grid announces row selection, sorting, filtering, paging and edits itself: see [Accessibility](../guides/accessibility#screen-reader-support).
 
 ## Styling
 

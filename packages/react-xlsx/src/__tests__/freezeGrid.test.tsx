@@ -19,6 +19,8 @@ async function renderSheet(xSplit: number, hiddenColumn?: number) {
   const document = new XlsxWorkbookDocument(loaded);
   const result = render(<XlsxGrid workbook={loaded} sheetName="Sheet" document={document} height={400} editable />);
   await waitFor(() => expect(screen.getByText('c1')).toBeInTheDocument());
+  // It takes no input until dragging has loaded.
+  await waitFor(() => expect(result.container.querySelector('[inert][aria-busy="true"]') === null).toBe(true));
   const cell = (id: string) => result.container.querySelector<HTMLElement>(`tbody td[data-column-id="${id}"]`)!;
   const command = async (label: string) => {
     const target = cell('C').querySelector<HTMLElement>('[data-row-index]')!;

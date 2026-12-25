@@ -14,21 +14,23 @@ Choose one React UI package based on your design system:
 
 ### Radix UI (Recommended)
 
-**Lightest option.** Radix UI primitives are bundled as regular dependencies -- no peer deps beyond React.
+The smaller of the two. It uses the Radix UI checkbox and popover, which you install with it:
 
 ```bash
-npm install @alaarab/ogrid-react-radix
+npm install @alaarab/ogrid-react-radix @radix-ui/react-checkbox @radix-ui/react-popover
 ```
 
 **When to choose:** New projects, or when you want minimal bundle size and no design system lock-in.
 
 ### Fluent UI
 
-**Microsoft's design system.** Requires Fluent UI v9 as a peer dependency.
+Microsoft's design system. It uses the Fluent UI v9 components and icons of your project:
 
 ```bash
-npm install @alaarab/ogrid-react-fluent @fluentui/react-components
+npm install @alaarab/ogrid-react-fluent @fluentui/react-components @fluentui/react-icons
 ```
+
+Wrap the grid in a `<FluentProvider>` with your theme.
 
 **When to choose:** SharePoint Framework (SPFx) apps, Microsoft 365 integrations, or projects already using Fluent UI.
 
@@ -49,7 +51,7 @@ npm install @alaarab/ogrid-core
 ```
 
 :::info
-You typically do not need to install `@alaarab/ogrid-core` separately. All React UI packages re-export everything from `@alaarab/ogrid-react` (which re-exports from core), so types like `IColumnDef`, `IOGridApi`, and hooks like `useUndoRedo` are available directly from your chosen UI package.
+You typically do not need to install `@alaarab/ogrid-core` separately. The React UI packages export the types that the grid's props and API use, such as `IColumnDef` and `IOGridApi`, and the hooks, such as `useUndoRedo`.
 :::
 
 ## Requirements
@@ -57,7 +59,7 @@ You typically do not need to install `@alaarab/ogrid-core` separately. All React
 | Dependency | Version |
 |---|---|
 | React | 17, 18, or 19 |
-| TypeScript | 5.x or 6.x recommended (not required) |
+| TypeScript | 5.7 or newer, if you use TypeScript |
 | Node.js | >= 18 (for your build tooling) |
 
 ## Verifying the Installation

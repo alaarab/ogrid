@@ -44,6 +44,8 @@ export type {
   IGridColumnState,
   IColumnVisibilityState,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IOGridProps,
   IOGridDataGridProps,
   WindowedDataState,
@@ -73,6 +75,10 @@ export type {
   ICellDropEvent,
   ISheetDef,
   IFormulaCellWriter,
+  IHostFormulaEngine,
+  ICellsCopiedEvent,
+  ICellsMovedEvent,
+  IPasteOverflowEvent,
   IRowsChangeEvent,
   IColumnsChangeEvent,
   IGridStructureActions,
@@ -234,7 +240,6 @@ export type {
   CellDragPayload,
   UseGridDragDropParams,
   UseGridDragDropResult,
-  CellDropEvent,
   RowDropLine,
   UseVirtualScrollParams,
   UseVirtualScrollResult,
@@ -343,6 +348,7 @@ export type {
   StyledLoadingOverlayProps,
 } from './components/createStyledKitComponents';
 export { BaseDataGridTableInner, createDataGridTable } from './components/BaseDataGridTable';
+export { getOverlayContainer, getPopoverContainer } from './utils/overlayContainer';
 export type {
   DataGridStyles,
   DataGridPrimitives,
@@ -564,7 +570,7 @@ export type {
 export { useConditionalFormatting } from './hooks/useConditionalFormatting';
 export type { UseConditionalFormattingParams } from './hooks/useConditionalFormatting';
 
-export type { IDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
+export type { IDataValidationRule, IDataValidationRuleBase, IListDataValidationRule, IComparisonDataValidationRule, ICustomDataValidationRule, IDataValidationFailure, DataValidationOperator, DataValidationAlertStyle, OnValidationFail } from '@alaarab/ogrid-core';
 
 export type { DataValidationDialogProps } from './components/BaseDataGridTable.types';
 export type { IFilterValidationResult, IInvalidFilter } from '@alaarab/ogrid-core';

@@ -1,3 +1,8 @@
+---
+title: API Reference
+description: Overview of the reference pages for OGrid's components, props, column definitions, grid API, types and hooks
+---
+
 # API Reference
 
 Complete API documentation for OGrid components, types, and interfaces.

@@ -55,6 +55,8 @@ export type {
   IVirtualScrollConfig,
   IColumnReorderConfig,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IRowsChangeEvent,
 } from './types';
 export {
@@ -88,6 +90,7 @@ export {
   countLeafColumns,
   insertColumnAt,
   removeColumnById,
+  restoreColumns,
   createStructureColumn,
   remapMergedCells,
 } from './utils';
@@ -358,12 +361,15 @@ export {
   applyCutClear,
   captureCutSource,
   resolveCutClear,
+  resolveCutMoves,
+  copyCells,
+  isSameClipboardText,
   tilePastedRows,
   formatTsvAsHtmlTable,
   parseHtmlClipboard,
   htmlClipboardToTsv,
 } from './utils';
-export type { ICutSource, ResolveCutClearParams, IPasteFormulaSource } from './utils';
+export type { ICutSource, ICopiedCell, IMovedCell, ResolveCutClearParams, IPasteFormulaSource } from './utils';
 
 // Utils  -  fillHelpers
 export { applyFillValues, areFillCompatible, computeFillRange, computeFillDragEdits, computeAutoFillEndRow, detectFillSeries } from './utils';
@@ -391,7 +397,7 @@ export {
 } from './utils';
 
 // Utils  -  dateFormatter
-export { dateToEditText, formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './utils';
+export { cellEditText, dateToEditText, formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './utils';
 
 // Constants  -  layout
 export {
@@ -411,10 +417,6 @@ export {
   SIDEBAR_TRANSITION_MS,
 } from './constants';
 
-// Constants  -  zIndex
-export { Z_INDEX } from './constants';
-export type { ZIndexKey } from './constants';
-
 // Formula types (type-only  -  zero runtime cost; runtime is in @alaarab/ogrid-core/formula)
 export type {
   ISpillRange,
@@ -428,6 +430,9 @@ export type {
   BinaryOp,
   IFormulaContext,
   IDetachedEvaluationOptions,
+  IFormulaCellChange,
+  IKnownFormula,
+  IFormulaTable,
   IFormulaFunction,
   IEvaluator,
   IRecalcResult,

@@ -82,7 +82,7 @@ These are what the MCP server provides to your editor. You don't call them direc
 
 ### `search_docs`
 
-Full-text search across all OGrid documentation. Optionally filter by framework or category.
+Search all OGrid documentation with keywords or a question. Each result has the part of the page that matches best.
 
 ```
 search_docs query="server-side data" framework="react"
@@ -90,8 +90,9 @@ search_docs query="server-side data" framework="react"
 
 Parameters:
 - `query` (required) — what you're looking for
-- `framework` (optional) — `react`
-- `category` (optional) — `features`, `getting-started`, `guides`, or `api`
+- `limit` (optional) — how many results to return, 1 to 20 (default 5)
+- `category` (optional) — `features`, `getting-started`, `guides`, `api` or `spreadsheet-hooks`
+- `framework` (optional) — `react` adds the page's first code sample to each result
 
 ### `list_docs`
 
@@ -103,7 +104,7 @@ list_docs category="features"
 
 ### `get_docs`
 
-Read a full documentation page by its path.
+Read a full documentation page by its path. A link copied from the docs works too.
 
 ```
 get_docs path="features/filtering"
@@ -111,15 +112,19 @@ get_docs path="features/filtering"
 
 ### `get_code_example`
 
-Pull code snippets from a doc page, optionally filtered by framework.
+Find code samples in the docs that match a query.
 
 ```
-get_code_example path="features/editing" framework="react"
+get_code_example query="custom cell editor"
 ```
+
+Parameters:
+- `query` (required) — what the code should show
+- `framework` (optional) — `react` leaves out samples that aren't React code
 
 ### `detect_version`
 
-Checks which OGrid packages are installed in your project.
+Checks which OGrid packages your project has, and whether the docs match their version.
 
 ```
 detect_version path="/path/to/project"
@@ -151,6 +156,8 @@ npx @alaarab/ogrid-mcp --bridge
 # Custom port if needed
 OGRID_BRIDGE_PORT=7890 npx @alaarab/ogrid-mcp
 ```
+
+If the port is already in use, the server still answers questions about the docs, and it tells your editor why the live tools are missing.
 
 Once running, your editor can:
 

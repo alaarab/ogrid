@@ -7,6 +7,8 @@ import {
   getPinStateForColumn,
 } from '@alaarab/ogrid-core';
 import type { ColumnPinState } from '@alaarab/ogrid-core';
+import { isRightToLeft } from '../utils/columnSides';
+import { isElement, isNode, viewOf } from '../utils/domScope';
 
 export interface UseColumnReorderParams<T> {
   /** All leaf columns, including hidden ones, so a reorder keeps their place. */
@@ -115,14 +117,14 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
       // portaled content (filter popover) whose events bubble through the th.
       const header = event.currentTarget as HTMLElement;
       const pressed = event.target;
-      if (!(pressed instanceof Node) || !header.contains(pressed)) return;
-      const control = pressed instanceof Element ? pressed.closest(INTERACTIVE_SELECTOR) : null;
+      if (!isNode(pressed) || !header.contains(pressed)) return;
+      const control = isElement(pressed) ? pressed.closest(INTERACTIVE_SELECTOR) : null;
       if (control && control !== header && header.contains(control)) return;
 
-      // Skip if in resize handle zone (right 8px of the header cell)
+      // Skip if in resize handle zone (last 8px of the header cell)
       const target = event.currentTarget as HTMLElement;
       const rect = target.getBoundingClientRect();
-      if (event.clientX > rect.right - RESIZE_HANDLE_ZONE) return;
+      if ((isRightToLeft(target) ? event.clientX - rect.left : rect.right - event.clientX) < RESIZE_HANDLE_ZONE) return;
 
       // Skip column groups  -  only reorder leaf columns
       const cols = columnsRef.current;
@@ -140,10 +142,11 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
       const draggedPinState: ColumnPinState = getPinStateForColumn(columnId, pinnedShape);
 
       // Lock text selection and set grabbing cursor during drag
-      const prevUserSelect = document.body.style.userSelect;
-      const prevCursor = document.body.style.cursor;
-      document.body.style.userSelect = 'none';
-      document.body.style.cursor = 'grabbing';
+      const view = viewOf(header);
+      const { style } = header.ownerDocument.body;
+      const { userSelect, cursor } = style;
+      style.userSelect = 'none';
+      style.cursor = 'grabbing';
 
       const onMove = (moveEvent: PointerEvent) => {
         // Require a small minimum drag distance before activating
@@ -180,15 +183,15 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
       };
 
       const cleanup = () => {
-        window.removeEventListener('pointermove', onMove, true);
-        window.removeEventListener('pointerup', onUp, true);
-        window.removeEventListener('pointercancel', onCancel, true);
-        window.removeEventListener('blur', onCancel);
+        view.removeEventListener('pointermove', onMove, true);
+        view.removeEventListener('pointerup', onUp, true);
+        view.removeEventListener('pointercancel', onCancel, true);
+        view.removeEventListener('blur', onCancel);
         cleanupRef.current = null;
 
         // Restore user-select and cursor
-        document.body.style.userSelect = prevUserSelect;
-        document.body.style.cursor = prevCursor;
+        style.userSelect = userSelect;
+        style.cursor = cursor;
 
         // Cancel pending RAF
         if (rafRef.current) {
@@ -220,10 +223,10 @@ export function useColumnReorder<T>(params: UseColumnReorderParams<T>): UseColum
         setDropIndicatorX(null);
       };
 
-      window.addEventListener('pointermove', onMove, true);
-      window.addEventListener('pointerup', onUp, true);
-      window.addEventListener('pointercancel', onCancel, true);
-      window.addEventListener('blur', onCancel);
+      view.addEventListener('pointermove', onMove, true);
+      view.addEventListener('pointerup', onUp, true);
+      view.addEventListener('pointercancel', onCancel, true);
+      view.addEventListener('blur', onCancel);
       cleanupRef.current = cleanup;
     },
     [enabled, wrapperRef]

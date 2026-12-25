@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import type * as React from 'react';
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import type { IActiveCell } from '../types';
+import { activeElementOf, isFocusLost } from '../utils/domScope';
 
 export interface UseGridCellFocusParams {
   wrapperRef: React.RefObject<HTMLElement | null>;
@@ -29,6 +30,8 @@ export interface UseGridCellFocusResult {
   /** Wrapper capture handlers that record whether focus moves follow a pointer or a key. */
   onPointerDownCapture: () => void;
   onKeyDownCapture: () => void;
+  /** Whether focus is in the grid, a menu or an editor of it included. */
+  hasFocus: () => boolean;
 }
 
 /**
@@ -53,10 +56,6 @@ function readCellCoords(td: Element): IActiveCell | null {
   const rowIndex = Number(content.getAttribute('data-row-index'));
   const columnIndex = Number(content.getAttribute('data-col-index'));
   return Number.isInteger(rowIndex) && Number.isInteger(columnIndex) ? { rowIndex, columnIndex } : null;
-}
-
-function isFocusLost(el: Element | null): boolean {
-  return el == null || el === document.body || el === document.documentElement;
 }
 
 /**
@@ -98,6 +97,7 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
 
   /** Focus was inside the grid (React tree, so portaled editors count) and has not left. */
   const focusWithinRef = useRef(false);
+  const hasFocus = useCallback(() => focusWithinRef.current, []);
   const prevActiveRef = useRef<IActiveCell | null>(null);
   const latest = useRef({ activeCell, editingCell, tabStopCell, setActiveCell });
   latest.current = { activeCell, editingCell, tabStopCell, setActiveCell };
@@ -137,7 +137,7 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     if (wrapper.tabIndex !== wrapperTabIndex) wrapper.tabIndex = wrapperTabIndex;
 
     if (editingCell != null) return;
-    const focused = document.activeElement;
+    const focused = activeElementOf(wrapper);
     if (focused === stopEl) return;
     const options = cellFocusOptions(pointerRef.current);
 
@@ -173,5 +173,5 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     syncFocus(activeMoved);
   });
 
-  return { tabStopCell, registerTabStop, onFocus, onBlur, onPointerDownCapture, onKeyDownCapture };
+  return { tabStopCell, registerTabStop, onFocus, onBlur, onPointerDownCapture, onKeyDownCapture, hasFocus };
 }

@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { describe, expect, test } from 'bun:test';
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { saveXlsx, Workbook, type Worksheet } from '../workbook';
@@ -206,7 +205,7 @@ describe('react-xlsx formatting toolbar: borders and fonts', () => {
     expect(input.value).toBe('36');
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     if (!doc) throw new Error('document not reported');
-    await waitFor(() => expect(doc.sheet('Sheet')?.styles.get(cellKey(0, 'A'))?.font?.size).toBe(36));
+    await waitFor(() => expect(doc?.sheet('Sheet')?.styles.get(cellKey(0, 'A'))?.font?.size).toBe(36));
     expect(screen.getByRole('button', { name: 'Font size' })).toHaveAttribute('title', 'Font size: 36');
     if (!doc) throw new Error('document not reported');
     expect(doc.sheet('Sheet')?.styles.get(cellKey(0, 'A'))?.font?.size).toBe(36);

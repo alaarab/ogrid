@@ -2,6 +2,7 @@
 import { adjustFormulaReferences } from '@alaarab/ogrid-core/formula';
 import * as React from 'react';
 import type { IDataValidationRule, DataValidationOperator, DataValidationAlertStyle } from '@alaarab/ogrid-core';
+import { getOverlayContainer } from '../utils/overlayContainer';
 export type { DataValidationDialogProps } from './BaseDataGridTable.types';
 export type ValidationTab = 'settings' | 'input' | 'error';
 export interface DataValidationFormProps {
@@ -100,7 +101,7 @@ export function useValidationDialogMotion(ref: React.RefObject<HTMLElement | nul
         const name = computed.item(i);
         if (name.startsWith('--')) ghost.style.setProperty(name, computed.getPropertyValue(name));
       }
-      document.body.appendChild(ghost);
+      getOverlayContainer(node.parentElement).appendChild(ghost);
       const remove = () => ghost.remove();
       ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 120, easing: 'ease-out' }).finished.then(remove, remove);
     };

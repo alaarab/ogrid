@@ -63,6 +63,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type * as React from 'react';
 import { computeArrowNavigation } from '@alaarab/ogrid-core';
 import type { CellCoord, UseRangeSelectionResult } from './useRangeSelection';
+import { activeElementOf } from '../utils/domScope';
 
 export interface UseGridFocusParams {
   /** Total visible row count (current page). */
@@ -358,7 +359,7 @@ export function useGridFocus(params: UseGridFocusParams): UseGridFocusResult {
   useLayoutEffect(() => {
     const el = tabStopElRef.current;
     if (!el || !cellHasFocusRef.current || !el.isConnected) return;
-    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    if (activeElementOf(el) !== el) el.focus({ preventScroll: true });
   }, [activeCell]);
 
   const getCellProps = useCallback(

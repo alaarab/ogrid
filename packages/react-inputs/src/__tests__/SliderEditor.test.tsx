@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SliderEditor } from '../Slider/SliderEditor';
@@ -219,8 +218,8 @@ describe('SliderEditor', () => {
       const thumb = screen.getByRole('slider', { name: 'Slider' });
       const track = thumb.parentElement as HTMLElement;
 
-      fireEvent.mouseDown(thumb);
-      fireEvent.mouseUp(document);
+      fireEvent.pointerDown(thumb, { button: 0 });
+      fireEvent.pointerUp(document);
       fireEvent.click(track);
 
       await act(async () => {
@@ -262,5 +261,28 @@ describe('SliderEditor', () => {
       expect(props.onValueChange).not.toHaveBeenCalled();
       unmount();
     }
+  });
+
+  it('emptying the value box clears the cell, and text that is no number keeps it', () => {
+    const { props } = renderEditor({ value: 47, cellEditorParams: { step: 5 } });
+    fireEvent.change(getValueInput(), { target: { value: '' } });
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    fireEvent.change(getValueInput(), { target: { value: '-' } });
+    expect(props.onValueChange).toHaveBeenLastCalledWith(47);
+  });
+
+  it('the thumb is dragged with pointer events, so touch works too', async () => {
+    const { props } = renderEditor({ value: 50 });
+    const thumb = screen.getByRole('slider', { name: 'Slider' });
+    (thumb.parentElement as HTMLElement).getBoundingClientRect = () => new DOMRect(0, 0, 200, 6);
+    expect(thumb.style.touchAction).toBe('none');
+    fireEvent.pointerDown(thumb, { button: 0, pointerType: 'touch', clientX: 100 });
+    fireEvent.pointerMove(document, { pointerType: 'touch', clientX: 160 });
+    expect(props.onValueChange).toHaveBeenLastCalledWith(80);
+    fireEvent.pointerUp(document, { pointerType: 'touch', clientX: 160 });
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(document, { clientX: 20 });
+    expect(props.onValueChange).toHaveBeenLastCalledWith(80);
   });
 });

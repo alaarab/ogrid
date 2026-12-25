@@ -1,6 +1,7 @@
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode } from '../../types';
 import { FormulaError } from '../../types';
 import { checkArraySize } from '../../arrays';
+import { isLeftOut } from '../../references';
 import { toNumber, toText, evalArg, logicalValue } from '../../evaluator';
 
 interface Match { start: number; end: number }
@@ -43,7 +44,7 @@ function split(text: string, delimiter: string, ignoreCase: boolean): string[] {
 
 /** Evaluates optional numeric argument `index`, or returns `fallback` when absent. */
 function optionalNumber(args: ASTNode[], index: number, fallback: number, context: IFormulaContext, evaluator: IEvaluator): number | FormulaError {
-  if (args.length <= index) return fallback;
+  if (isLeftOut(args[index])) return fallback;
   const raw = evalArg(evaluator, args[index], context);
   if (raw instanceof FormulaError) return raw;
   const n = toNumber(raw);
@@ -88,7 +89,7 @@ function textAround(after: boolean): IFormulaFunction {
       }
       const match = matches[Math.abs(instance) - 1];
       if (match === undefined) {
-        if (args.length >= 6) return evalArg(evaluator, args[5], context);
+        if (!isLeftOut(args[5])) return evalArg(evaluator, args[5], context);
         return new FormulaError('#N/A', 'Delimiter not found');
       }
       return after ? text.slice(match.end) : text.slice(0, match.start);

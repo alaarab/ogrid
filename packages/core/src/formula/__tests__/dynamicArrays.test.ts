@@ -70,6 +70,16 @@ describe('spill lifecycle', () => {
     expect(engine.getValue(0, 2)).toBe(3);
   });
 
+  it.each([
+    ['one value', '=SUM(A1:A3)', [6, 6, 6]],
+    ['too few values', '=A1:A2*2', [2, 4, '#N/A']],
+    ['too many values', '=SEQUENCE(9)', [1, 2, 3]],
+  ])('fills the block a formula was entered for with %s', (_name, formula, expected) => {
+    const { engine, accessor } = fixture([[1], [2], [3]]);
+    engine.setFormula(2, 0, formula, { ...accessor, getFixedArray: (col, row) => col === 2 && row === 0 ? { rows: 3, cols: 1 } : undefined });
+    expect([0, 1, 2, 3].map((row) => engine.getValue(2, row)).map((value) => value instanceof FormulaError ? value.type : value)).toEqual([...expected, undefined]);
+  });
+
   it('does not spend the range budget again for nested scalar functions', () => {
     const { accessor } = fixture([[1, ''], [2], [3]]);
     const engine = new FormulaEngine({ limits: { maxRangeCells: 3 } });

@@ -12,7 +12,7 @@ test.describe('Date Format Feature (E2E)', () => {
   test.beforeEach(async ({ page }, testInfo) => {
     const supportedProjects = ['react-radix', 'react-fluent'];
     if (!supportedProjects.includes(testInfo.project.name)) {
-      test.skip(`Date format coverage currently covers ${supportedProjects.join(', ')} only.`);
+      test.skip(true, `Date format coverage currently covers ${supportedProjects.join(', ')} only.`);
     }
 
     await page.goto('/');

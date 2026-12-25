@@ -1,6 +1,7 @@
 ---
 sidebar_position: 12
 title: ColumnChooser
+description: Props, behavior and markup of the ColumnChooser dropdown, which shows and hides grid columns.
 ---
 
 # ColumnChooser
@@ -23,6 +24,7 @@ import { ColumnChooser } from '@alaarab/ogrid-react-fluent';
 | `columns` | `IColumnDefinition[]` | **Required** | Array of all columns (visible and hidden). |
 | `visibleColumns` | `Set<string>` | **Required** | Set of currently visible column IDs. |
 | `onVisibilityChange` | `(columnKey: string, visible: boolean) => void` | **Required** | Callback when a column's visibility is toggled. |
+| `onSetVisibleColumns` | `(columns: Set<string>) => void` | `undefined` | Sets all visible columns at once. "Select All" and "Clear All" call it. Without it they call `onVisibilityChange` once per column. |
 | `className` | `string` | `undefined` | Additional CSS class for the root element. |
 
 ## IColumnDefinition
@@ -48,6 +50,7 @@ interface IColumnDefinition {
 ### Basic Example (React)
 
 ```tsx
+import { useState } from 'react';
 import { ColumnChooser } from '@alaarab/ogrid-react-radix';
 import type { IColumnDefinition } from '@alaarab/ogrid-react-radix';
 
@@ -64,13 +67,12 @@ function MyApp() {
   );
 
   const handleVisibilityChange = (columnKey: string, visible: boolean) => {
-    const newSet = new Set(visibleColumns);
-    if (visible) {
-      newSet.add(columnKey);
-    } else {
-      newSet.delete(columnKey);
-    }
-    setVisibleColumns(newSet);
+    setVisibleColumns((prev) => {
+      const next = new Set(prev);
+      if (visible) next.add(columnKey);
+      else next.delete(columnKey);
+      return next;
+    });
   };
 
   return (
@@ -78,111 +80,90 @@ function MyApp() {
       columns={columns}
       visibleColumns={visibleColumns}
       onVisibilityChange={handleVisibilityChange}
+      onSetVisibleColumns={setVisibleColumns}
     />
   );
 }
 ```
 
-### With Required Columns (React)
+### With Required Columns
+
+Set `required: true` on a column that must stay visible. Its checkbox is disabled, and "Clear All" keeps it:
 
 ```tsx
-import { ColumnChooser } from '@alaarab/ogrid-react-radix';
-
 const columns: IColumnDefinition[] = [
-  { columnId: 'id', name: 'ID', required: true }, // Cannot be hidden
-  { columnId: 'name', name: 'Product Name', required: true }, // Cannot be hidden
+  { columnId: 'id', name: 'ID', required: true },
+  { columnId: 'name', name: 'Product Name', required: true },
   { columnId: 'price', name: 'Price' },
   { columnId: 'stock', name: 'Stock' },
 ];
-
-function MyApp() {
-  // ... (same as above)
-  return (
-    <ColumnChooser
-      columns={columns}
-      visibleColumns={visibleColumns}
-      onVisibilityChange={handleVisibilityChange}
-    />
-  );
-}
 ```
-
-The "ID" and "Product Name" columns will have disabled checkboxes and cannot be hidden.
 
 ## Behavior
 
 ### Select All / Clear All
 
-The dropdown includes two action buttons:
-- **Select All**  -  Shows all columns (except those marked as `required: false`  -  these remain hidden)
-- **Clear All**  -  Hides all optional columns (required columns remain visible)
+The dropdown has two action buttons:
+- **Select All** shows every column.
+- **Clear All** hides every column that is not `required`. If no column is required, the first visible column stays, so the grid never ends up without columns.
 
-### Visual Indicator
+### Visible Column Count
 
-The trigger button shows the current visibility count: `"Column Visibility (3 of 5)"`.
+The trigger button shows how many columns are visible. The Radix button reads "Columns (3/5)", the Fluent button "Column Visibility (3 of 5)". The dropdown header reads "Select Columns (3 of 5)".
 
 ### Checkbox States
 
-- **Checked**  -  Column is visible
-- **Unchecked**  -  Column is hidden
-- **Disabled + Checked**  -  Column is required and cannot be hidden
+- **Checked**: the column is visible.
+- **Unchecked**: the column is hidden.
+- **Disabled**: the column is required and cannot be hidden.
 
 ## Accessibility
 
-`ColumnChooser` implements WCAG 2.1 AA standards with full keyboard and screen reader support.
-
 ### ARIA Attributes
 
+This is the markup of the Radix version, without classes and icons:
+
 ```html
-<button aria-expanded="false" aria-haspopup="listbox">
-  Column Visibility (3 of 5)
+<button type="button" aria-label="Column Visibility (3 of 5)" aria-haspopup="dialog" aria-expanded="true">
+  Columns (3/5)
 </button>
+
 <div role="dialog" aria-label="Column visibility">
-  <input type="checkbox" id="col-name" />
-  <label for="col-name">Product Name</label>
+  <div>Select Columns (3 of 5)</div>
+  <label>
+    <button type="button" role="checkbox" aria-checked="true" disabled></button>
+    <span>ID</span>
+  </label>
+  <label>
+    <button type="button" role="checkbox" aria-checked="false"></button>
+    <span>Price</span>
+  </label>
+  <button type="button">Clear All</button>
+  <button type="button">Select All</button>
 </div>
 ```
 
+The Fluent version uses Fluent's own button and checkboxes, which are native `<input type="checkbox">` elements.
+
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
-| `aria-expanded` | Trigger button | Indicates dropdown open/closed state (`"true"` / `"false"`) |
-| `aria-haspopup="listbox"` | Trigger button | Indicates the button triggers a listbox |
-| `role="dialog"` | Dropdown | Identifies the dropdown as a modal dialog |
-| `aria-label="Column visibility"` | Dropdown | Provides context for the dialog |
-| `id` / `for` | Checkbox + label | Associates each checkbox with its label |
-| `disabled` | Checkbox | Indicates required columns that cannot be hidden |
+| `aria-expanded` | Trigger button | Says whether the dropdown is open |
+| `aria-haspopup="dialog"` | Trigger button | Says that the button opens a dialog |
+| `role="dialog"`, `aria-label` | Dropdown | Names the dropdown "Column visibility" |
+| `<label>` | Checkbox row | Gives each checkbox the name of its column |
+| `disabled` | Checkbox | Marks required columns |
 
 ### Keyboard Navigation
 
-- `Enter` / `Space` (on trigger button)  -  Open/close dropdown
-- `Tab` / `Shift+Tab`  -  Navigate between checkboxes and action buttons
-- `Space`  -  Toggle focused checkbox
-- `Enter` (on action buttons)  -  Execute "Select All" or "Clear All"
-- `Escape`  -  Close dropdown
+- `Enter` / `Space` on the trigger button opens and closes the dropdown.
+- `Tab` / `Shift+Tab` moves between the checkboxes and the action buttons.
+- `Space` toggles the focused checkbox.
+- `Enter` / `Space` on "Select All" or "Clear All" runs the action.
+- `Escape` closes the dropdown and returns focus to the trigger button.
 
-### Focus Management
+While the dropdown is open, `Tab` stays inside it: after the last button it goes back to the first control.
 
-- **Focus trap:** Focus is trapped within the dropdown when open
-- **Focus restoration:** When closing the dropdown, focus returns to the trigger button
-- **Focus visible:** `:focus-visible` styles show 2px solid outline (`--ogrid-accent`)
-
-### Screen Reader Support
-
-Screen readers announce:
-- **Trigger button:** "Column Visibility (3 of 5) button, collapsed/expanded"
-- **Checkbox state:** "Product Name checkbox, checked/unchecked"
-- **Required columns:** "ID checkbox, checked, disabled, required column"
-- **Action buttons:** "Select All button", "Clear All button"
-
-Tested with NVDA, JAWS, VoiceOver, and Narrator.
-
-### High Contrast Mode
-
-- Checkboxes remain visible in high contrast mode
-- Focus indicators use system `Highlight` color
-- Dropdown borders use system `ButtonText` color
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete documentation.
+See the [Accessibility Guide](../guides/accessibility) for the whole grid.
 
 ## Styling
 
@@ -197,9 +178,10 @@ All UI packages provide default styles matching their design system. Styles are 
 
 The `columnChooser` prop on `OGrid` controls where the column chooser renders:
 
-- `true` or `'toolbar'` (default)  -  Renders in the toolbar strip (recommended)
-- `'sidebar'`  -  Only available via the sidebar columns panel (no toolbar button)
-- `false`  -  Hidden entirely (useful when you want full control over visibility)
+- `true` or `'toolbar'` (default) renders it in the toolbar strip.
+- `'sidebar'` leaves it out of the toolbar. Users change columns in the sidebar's columns panel, which you turn on with `sideBar`.
+- `'external'` renders nothing. Use it when you place your own `<ColumnChooser>` somewhere else on the page.
+- `false` hides it.
 
 ## Related Components
 

@@ -107,6 +107,8 @@
   // `GRID_ROOT_VIRTUAL_SCROLL_STYLE` in `constants/domHelpers.ts`) so the
   // scroll container still measures a real viewport instead of collapsing.
   &[data-virtual-scroll] {
+    // The grid places the rows itself; anchoring by the browser moves them again.
+    overflow-anchor: none;
     flex: 1;
     min-height: 0;
   }
@@ -148,7 +150,7 @@
   // No left border on first column — the grid container provides the left edge.
   tr th:first-child,
   tr td:first-child {
-    border-left: none;
+    border-inline-start: none;
   }
 
   tbody td {
@@ -248,9 +250,10 @@
     background-color: var(--ogrid-accent, #0078d4);
   }
 
+  // Taller for touch, and inside its own row: the next row covers what sticks out.
   @media (pointer: coarse) {
-    height: 12px;
-    bottom: -6px;
+    height: 14px;
+    bottom: 0;
   }
 }
 
@@ -282,16 +285,15 @@
   top: 0;
   bottom: 0;
   width: 4px;
-  border-left-width: 1px;
-  border-right-width: 1px;
+  border-inline-width: 1px;
 
   &[data-hidden-gap='before'] {
-    left: 0;
+    inset-inline-start: 0;
   }
 
-  // Clear of the column resize handle on the right edge.
+  // Clear of the column resize handle at the end.
   &[data-hidden-gap='after'] {
-    right: 6px;
+    inset-inline-end: 6px;
   }
 }
 
@@ -317,7 +319,7 @@
 .resizeHandle {
   position: absolute;
   top: 0;
-  right: -3px;
+  inset-inline-end: -3px;
   bottom: 0;
   width: 8px;
   cursor: col-resize;
@@ -329,7 +331,7 @@
     content: '';
     position: absolute;
     top: 0;
-    right: 3px;
+    inset-inline-end: 3px;
     bottom: 0;
     width: 2px;
   }
@@ -354,10 +356,11 @@
     }
   }
 
-  // Increase touch target on touch-capable devices
+  // Wider for touch, and inside its own header: the next header covers what sticks out.
   @media (pointer: coarse) {
     width: 16px;
-    right: -8px;
+    inset-inline-end: 0;
+    &::after { inset-inline-end: 0; }
   }
 }
 
@@ -371,12 +374,13 @@
     content: '';
     position: absolute;
     top: -1px;
-    right: -4px;
+    inset-inline-end: -4px;
     bottom: -1px;
     width: 4px;
     background: linear-gradient(to right, var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.12)), transparent);
     pointer-events: none;
   }
+  &:dir(rtl)::after { scale: -1 1; }
 }
 
 .pinnedColRight {
@@ -387,12 +391,13 @@
     content: '';
     position: absolute;
     top: -1px;
-    left: -4px;
+    inset-inline-start: -4px;
     bottom: -1px;
     width: 4px;
     background: linear-gradient(to left, var(--ogrid-pinned-shadow, rgba(0, 0, 0, 0.12)), transparent);
     pointer-events: none;
   }
+  &:dir(rtl)::before { scale: -1 1; }
 }
 
 // ---- Cell content & selection ----
@@ -421,6 +426,12 @@
   }
 }
 
+// Text on its own. A flex row would cut it off without the ellipsis.
+.cellContent.plainText {
+  display: block;
+  align-content: center;
+}
+
 // Pinned columns need contain: none because contain breaks position: sticky
 .pinnedColLeft .cellContent,
 .pinnedColRight .cellContent {
@@ -437,15 +448,17 @@
 }
 
 // A row with a manual height (row resize, `rowHeights`) keeps it, like Excel:
-// taller content is clipped instead of growing the row. BaseGridRow sets the
-// variable on the <tr>; the 1px is the cell's bottom border.
-.dataTable tbody tr[data-custom-height] > td > .cellContent,
-.dataTable tbody tr[data-custom-height] > td > .editingCellContent {
+// taller content is clipped instead of growing the row. So do the rows of a virtual
+// grid that doesn't measure them. BaseGridRow sets the variable on the <tr>,
+// BaseDataGridTable on the grid; without it there is no limit. The 1px is the
+// cell's bottom border.
+.dataTable tbody tr > td > .cellContent,
+.dataTable tbody tr > td > .editingCellContent {
   max-height: calc(var(--ogrid-row-max-height) - 1px);
 }
 
 // A merged cell spans several rows, so one row's height doesn't bound it.
-.dataTable tbody tr[data-custom-height] > td.mergedCell > .cellContent {
+.dataTable tbody tr > td.mergedCell > .cellContent {
   max-height: none;
 }
 
@@ -568,7 +581,7 @@
 
 .fillHandle {
   position: absolute;
-  right: -3px;
+  inset-inline-end: -3px;
   bottom: -3px;
   width: 7px;
   height: 7px;
@@ -584,7 +597,7 @@
   @media (pointer: coarse) {
     width: 14px;
     height: 14px;
-    right: -7px;
+    inset-inline-end: -7px;
     bottom: -7px;
     border-radius: 2px;
   }
@@ -666,7 +679,7 @@
     width: 1px;
     height: 14px;
     background: var(--ogrid-border, rgba(0, 0, 0, 0.12));
-    margin-left: 12px;
+    margin-inline-start: 12px;
   }
 }
 
@@ -685,6 +698,7 @@
   @include menu.menu;
   position: fixed;
   z-index: var(--ogrid-z-context-menu, 10000);
+  box-sizing: border-box;
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -702,8 +716,8 @@
 
 .contextMenuItemLabel { flex: 1; }
 .contextMenuItemShortcut {
-  margin-left: auto;
-  padding-left: 16px;
+  margin-inline-start: auto;
+  padding-inline-start: 16px;
   color: var(--ogrid-muted, #616161);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -862,11 +876,11 @@
 
 // ---- Cell notes ----
 
-// Red triangle in the top-right corner of a cell with a note (Excel's note marker).
+// Red triangle in the top corner at the end of a cell with a note (Excel's note marker).
 .cellNoteIndicator {
   position: absolute;
   top: 2px;
-  right: 2px;
+  inset-inline-end: 2px;
   width: 0;
   height: 0;
   border-style: solid;
@@ -874,6 +888,7 @@
   border-color: transparent var(--ogrid-note-indicator-color, var(--ogrid-danger, #d13438)) transparent transparent;
   pointer-events: none;
   z-index: 1;
+  &:dir(rtl) { scale: -1 1; }
 }
 
 .cellNote {
@@ -990,7 +1005,7 @@
   gap: 4px;
   box-sizing: border-box;
   background: var(--ogrid-bg, #fff);
-  border-left: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-start: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   @media (pointer: coarse) { flex-basis: 44px; }
 }
 

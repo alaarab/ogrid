@@ -17,7 +17,7 @@ export default defineConfig({
   external: [
     '@alaarab/ogrid-react',
     '@alaarab/ogrid-core',
-    '@alaarab/ogrid-core/formula', '@alaarab/ogrid-core/formula/assist',
+    '@alaarab/ogrid-core/formula', '@alaarab/ogrid-core/formula/assist', '@alaarab/ogrid-core/formula/excel-functions',
     '@alaarab/ogrid-react-radix',
     'react',
     'react-dom',

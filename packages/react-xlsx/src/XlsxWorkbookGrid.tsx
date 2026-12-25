@@ -28,6 +28,8 @@ export type XlsxWorkbookGridProps = Source & {
   density?: 'compact' | 'normal' | 'comfortable';
   /** Called when the user switches sheets. */
   onSheetChange?: (sheetName: string) => void;
+  /** See {@link XlsxGridProps.dateOrder}. */
+  dateOrder?: XlsxGridProps['dateOrder'];
   /** See {@link SheetToGridDataOptions.headerRow}. Defaults to 'auto'. */
   headerRow?: SheetToGridDataOptions['headerRow'];
   /** Per-sheet load limits; see {@link XlsxGridProps.limits}. */
@@ -50,7 +52,7 @@ export type XlsxWorkbookGridProps = Source & {
   onDocument?: (document: XlsxWorkbookDocument) => void;
 };
 
-const StreamingWorkbookGrid = lazy(() => import('./StreamingWorkbookGrid'));
+const StreamingWorkbookGrid = /* @__PURE__ */ lazy(() => import('./StreamingWorkbookGrid'));
 
 export function XlsxWorkbookGrid(props: XlsxWorkbookGridProps) {
   if ('blob' in props && props.blob && (props.streaming ?? (!props.onDocument && props.blob.size >= 1024 ** 2))) {
@@ -61,7 +63,7 @@ export function XlsxWorkbookGrid(props: XlsxWorkbookGridProps) {
 
 /** @param props.startSheet The sheet to show first, when that isn't `initialSheet` any more. */
 export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?: string }) {
-  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp, startSheet = initialSheet } = props;
+  const { height = '100%', initialSheet, density, onSheetChange, headerRow, limits, onTruncated, editable, dateOrder, circleInvalidData, toolbar, exportFileName, onDocument, document: documentProp, startSheet = initialSheet } = props;
   const sourceBlob = 'blob' in props ? props.blob : null;
   const sourceWorkbook = 'workbook' in props ? props.workbook : null;
   const [workbook, setWorkbook] = useState<Workbook | null>(sourceWorkbook);
@@ -85,11 +87,11 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
     // Drop the previous file's workbook so it isn't shown (and editable)
     // while the new one parses.
     setWorkbook(null);
-    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes }, signal)
+    workbookFromBlob(sourceBlob, { maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder }, signal)
       .then((loaded) => { if (!signal.aborted) setWorkbook(loaded); })
       .catch((reason) => { if (!signal.aborted) setError(String(reason?.message ?? reason)); });
     return () => controller.abort();
-  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes]);
+  }, [sourceBlob, sourceWorkbook, maxRows, maxCols, maxCells, maxFileBytes, maxUncompressedBytes, dateOrder]);
 
   const sheetNames = useMemo(() => shownSheets(workbook?.worksheets ?? [], initialSheet), [workbook, initialSheet]);
   // One document per loaded workbook and mapping options: edits survive sheet switches.
@@ -130,9 +132,10 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
     const { signal } = controller;
     // The grid says so when the sheet is damaged. The other sheets, and what was changed on them, are still there.
     const show = () => { if (!signal.aborted) setRead({ doc, sheet: active }); };
+    if (editable) doc.keepRoom();
     doc.loadSheet(active, signal).then(show, show);
     return () => controller.abort();
-  }, [doc, active]);
+  }, [doc, active, editable]);
 
   if (error) {
     return <div style={errorStyle}>Could not parse workbook: {error}</div>;
@@ -161,6 +164,7 @@ export function LoadedWorkbookGrid(props: XlsxWorkbookGridProps & { startSheet?:
           sheetName={active}
           density={density}
           headerRow={headerRow}
+          dateOrder={dateOrder}
           limits={limits}
           onTruncated={onTruncated}
           editable={editable}

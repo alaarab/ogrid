@@ -160,7 +160,7 @@ export function extractValueMatrix<T>(
       const val = getCellValue(item, col);
       const textColumn = textValues?.[c];
       if (textColumn) textColumn[r] = formatCellValue(val, item, col) ?? '';
-      if (val == null) {
+      if (val == null || (val instanceof Date && Number.isNaN(val.getTime()))) {
         row[c] = null;
       } else if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
         row[c] = val;
@@ -237,8 +237,8 @@ export function processClientSideDataAsync<T>(
       case 'condition': {
         const condition = normalizeConditionFilter(val.value);
         if (!condition) break;
-        // Text conditions read the column as text, like the sync path's String(value).
-        if (condition.kind === 'text') stringColumns.add(workerColumnOf(col));
+        // Other conditions than those for dates see a Date as text and not as a number, as in the sync path.
+        if (condition.kind !== 'date') stringColumns.add(workerColumnOf(col));
         workerFilters[workerColumnOf(col)] = { type: 'condition', value: condition };
         break;
       }

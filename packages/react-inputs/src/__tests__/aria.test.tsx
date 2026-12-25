@@ -2,7 +2,6 @@
  * ARIA semantics for the premium cell editors: screen readers must be able
  * to identify each editor's role and current value.
  */
-import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { RatingEditor } from '../Rating/RatingEditor';
 import { SliderEditor } from '../Slider/SliderEditor';

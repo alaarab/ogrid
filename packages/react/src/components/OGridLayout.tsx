@@ -8,6 +8,8 @@ import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react
 import { SideBar } from './SideBar';
 import type { SideBarProps } from './SideBar';
 import { GRID_BORDER_RADIUS } from '@alaarab/ogrid-core';
+import { useOwnEscape } from '../hooks/useOwnEscape';
+import { targetOf, viewOf } from '../utils/domScope';
 
 export interface OGridLayoutProps {
   className?: string;
@@ -190,6 +192,9 @@ const CollapseIcon = () => (
 const ESCAPE_OWNER_SELECTOR =
   'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]';
 
+/** Text boxes and the find panel: Escape puts the text back, or closes the panel. */
+const ESCAPE_FIELD_SELECTOR = 'input:not([type="checkbox"]):not([type="radio"]), textarea, [role="search"]';
+
 interface PageScroll { x: number; y: number }
 
 /**
@@ -197,34 +202,29 @@ interface PageScroll { x: number; y: number }
  * the page's overflow and scroll position, the last release puts them back.
  * Per-grid locks would unlock the page under a grid that is still fullscreen.
  */
-let pageLockCount = 0;
-let pageLockSaved: { html: string; body: string; scroll: PageScroll } | null = null;
+const pageLocks = new WeakMap<Document, { count: number; html: string; body: string; scroll: PageScroll }>();
 
 /**
  * Locks page scroll while a grid covers the viewport and returns the release.
  * The grid leaves the page flow, so the page can get shorter and the browser
  * clamps its scroll; the release puts back `scroll`, read before that happened.
  */
-function lockPageScroll(scroll: PageScroll): () => void {
-  const html = document.documentElement;
-  const body = document.body;
-  if (pageLockCount === 0) {
-    pageLockSaved = { html: html.style.overflow, body: body.style.overflow, scroll };
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-  }
-  pageLockCount++;
+function lockPageScroll(page: Document, scroll: PageScroll): () => void {
+  const { documentElement: html, body } = page;
+  const lock = pageLocks.get(page) ?? { count: 0, html: html.style.overflow, body: body.style.overflow, scroll };
+  pageLocks.set(page, lock);
+  html.style.overflow = 'hidden';
+  body.style.overflow = 'hidden';
+  lock.count++;
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    pageLockCount--;
-    if (pageLockCount > 0 || !pageLockSaved) return;
-    const saved = pageLockSaved;
-    pageLockSaved = null;
-    html.style.overflow = saved.html;
-    body.style.overflow = saved.body;
-    window.scrollTo(saved.scroll.x, saved.scroll.y);
+    if (--lock.count > 0) return;
+    pageLocks.delete(page);
+    html.style.overflow = lock.html;
+    body.style.overflow = lock.body;
+    page.defaultView?.scrollTo(lock.scroll.x, lock.scroll.y);
   };
 }
 
@@ -254,6 +254,7 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
     onFullScreenChange,
   } = props;
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const [internalFullScreen, setInternalFullScreen] = useState(false);
   const isFullScreen = controlledFullScreen ?? internalFullScreen;
   const isFullScreenRef = useRef(isFullScreen);
@@ -285,11 +286,12 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
   // grid is already fixed and the browser has clamped the page scroll.
   const pageScrollRef = useRef<PageScroll>({ x: 0, y: 0 });
   if (isFullScreen && !releaseScrollLockRef.current && typeof window !== 'undefined') {
-    pageScrollRef.current = { x: window.scrollX, y: window.scrollY };
+    const { scrollX: x, scrollY: y } = viewOf(rootRef.current);
+    pageScrollRef.current = { x, y };
   }
   useLayoutEffect(() => {
     if (isFullScreen) {
-      if (!releaseScrollLockRef.current) releaseScrollLockRef.current = lockPageScroll(pageScrollRef.current);
+      if (!releaseScrollLockRef.current) releaseScrollLockRef.current = lockPageScroll(rootRef.current?.ownerDocument ?? document, pageScrollRef.current);
     } else if (releaseScrollLockRef.current) {
       releaseScrollLockRef.current();
       releaseScrollLockRef.current = null;
@@ -300,6 +302,12 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
     releaseScrollLockRef.current = null;
   }, []);
 
+  useOwnEscape(rootRef, useCallback((target) => {
+    const field = target?.closest?.(ESCAPE_FIELD_SELECTOR);
+    // An empty quick filter has nothing to clear, so its Escape is for the page.
+    return !!field && !!rootRef.current?.contains(field) && !(field.matches('[data-ogrid-quick-filter]') && (field as HTMLInputElement).value === '');
+  }, []));
+
   // ESC key to exit fullscreen
   useEffect(() => {
     if (!isFullScreen) return;
@@ -308,12 +316,14 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
       // Leave Escape to whatever already handled it (grid clearing its selection,
       // a popover or menu closing, an editor cancelling).
       if (e.defaultPrevented) return;
-      const target = e.target as Element | null;
-      if (target?.closest?.(ESCAPE_OWNER_SELECTOR)) return;
+      const owner = targetOf(e)?.closest?.(ESCAPE_OWNER_SELECTOR);
+      // The grid can be in a dialog itself.
+      if (owner && !owner.contains(rootRef.current)) return;
       setIsFullScreen(false);
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    const page = rootRef.current?.ownerDocument;
+    page?.addEventListener('keydown', handleKeyDown);
+    return () => page?.removeEventListener('keydown', handleKeyDown);
   }, [isFullScreen, setIsFullScreen]);
 
   const hasSideBar = sideBar != null;
@@ -339,6 +349,7 @@ export function OGridLayout(props: OGridLayoutProps): React.ReactElement {
 
   return (
     <div
+      ref={rootRef}
       className={className}
       style={isFullScreen ? fullscreenRootStyle : rootStyle}
     >

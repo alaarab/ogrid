@@ -1,6 +1,7 @@
 ---
 sidebar_position: 8
 title: Accessibility
+description: Keyboard use, focus, ARIA attributes, screen reader announcements and accessibility testing
 ---
 
 # Accessibility
@@ -14,9 +15,9 @@ OGrid is built with this in mind. Keyboard navigation, screen reader support, hi
 You get all of this without any extra setup:
 
 - Full keyboard navigation — arrow keys, Tab, Home/End, Ctrl+Arrow, all working like a spreadsheet
-- Screen reader announcements for sort, filter, edit, selection, and pagination changes
+- Screen reader announcements for sort, filter, edit, row selection and page changes
 - Proper ARIA roles and attributes on the grid, rows, cells, and headers
-- Roving focus: the active cell holds real keyboard focus, so screen readers announce each cell as you move
+- Roving focus: the active cell holds real keyboard focus, so screen readers can read each cell as you move
 - `:focus-visible` indicators so keyboard users always know where they are
 - Focus trapping in dropdowns and popovers (Escape always gets you out)
 - High contrast mode support via CSS custom properties with system color fallbacks
@@ -47,7 +48,7 @@ OGrid uses Excel-style keyboard shortcuts, so if your users know spreadsheets, t
 | `Home` | First column in row |
 | `End` | Last column in row |
 | `Ctrl+Home` | Top-left cell |
-| `Ctrl+End` | Bottom-right cell |
+| `Ctrl+End` | Bottom-right cell; with `cellReferences`, the end of the filled part |
 
 ### Selecting cells
 
@@ -56,7 +57,7 @@ OGrid uses Excel-style keyboard shortcuts, so if your users know spreadsheets, t
 | `Shift+↑↓←→` | Extend selection |
 | `Shift+Home` / `Shift+End` | Extend selection to row edge |
 | `Shift+Ctrl+Home` / `Shift+Ctrl+End` | Extend to grid corner |
-| `Ctrl+A` | Select all cells |
+| `Ctrl+A` | Select all cells; with `cellReferences`, the filled part first |
 | `←` from the first column | Move to the row's checkbox cell (when `rowSelection="multiple"`) |
 | `Space` (on the checkbox cell) | Toggle that row's selection |
 | `Shift+Space` (on the checkbox cell) | Select the rows from the last toggled row to this one, like Shift+click on a checkbox |
@@ -80,14 +81,14 @@ OGrid uses Excel-style keyboard shortcuts, so if your users know spreadsheets, t
 | `Delete` | Clear selected cells |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Shift+F10` | Open context menu |
-| `Enter` / `Space` on column header | Toggle sort |
+| `Enter` / `Space` on a column's options button (⋮) | Open the column menu, to sort or pin the column or fit its width |
 | `←` `→` on a column resize handle | Resize the column (`Shift` for 1px steps; `Home` = min width, `Escape` = restore) |
 
 ## Focus model
 
 OGrid follows the [WAI-ARIA grid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) with a roving tabindex:
 
-- **One tab stop.** Exactly one body cell has `tabindex="0"`: the active cell, or the first data cell before any cell is active. Every other body cell has `tabindex="-1"`. Tab enters the grid on that cell; Tab from the last cell (or Shift+Tab from the first) leaves it. Header controls (sort and filter buttons, column menus, resize handles) keep their own tab stops.
+- **One tab stop.** Exactly one body cell has `tabindex="0"`: the active cell, or the first data cell before any cell is active. Every other body cell has `tabindex="-1"`. Tab enters the grid on that cell; Tab from the last cell (or Shift+Tab from the first) leaves it. Header controls (filter buttons, column menus, resize handles) keep their own tab stops. A click on a column name sorts; from the keyboard, sort in the column's menu.
 - **In-cell controls are not tab stops.** The row selection checkboxes and boolean cell checkboxes have `tabindex="-1"`, so Tab never stops inside a row. The cell is what you focus: with `rowSelection="multiple"`, ← from the first data column moves to the row's checkbox cell, Space there toggles the row, and Shift+Space selects the range from the last toggled row. Space on an editable boolean cell toggles it. A mouse click on a checkbox still works as before.
 - **The select-all checkbox stays a tab stop.** It sits in the header row with the other header controls, which are tab stops before the grid body; the header is not part of arrow-key navigation, so making only this checkbox reachable by arrows would leave it the one header control a keyboard user can't Tab to. Tab to it and press Space.
 - **Focus follows the active cell.** Arrow keys, Ctrl+Arrow, Home/End, Page Up/Down, Tab, clicks and Shift+click all move real DOM focus to the active cell's `<td>` (Shift+Arrow and Shift+click keep focus on the anchor cell while the range grows). Focusing a cell, for example by Tabbing in or from a screen reader, makes it active.
@@ -104,12 +105,11 @@ The grid renders with full ARIA attributes so assistive technologies have the co
 
 ```html
 <div role="region" aria-label="Product catalog" tabindex="-1">
-  <table role="grid" aria-rowcount="1001" aria-colcount="4">
+  <table role="grid" aria-label="Product catalog" aria-rowcount="1001" aria-colcount="2" aria-multiselectable="true">
     <thead>
-      <tr>
-        <th role="columnheader" aria-sort="ascending" scope="col">
-          Product Name
-        </th>
+      <tr aria-rowindex="1">
+        <th scope="col" aria-label="Product Name" aria-sort="ascending">Product Name</th>
+        <th scope="col" aria-label="Price">Price</th>
       </tr>
     </thead>
     <tbody>
@@ -122,7 +122,7 @@ The grid renders with full ARIA attributes so assistive technologies have the co
 </div>
 ```
 
-Body cells are native `<td>` elements, which take the `gridcell` role inside `role="grid"`. `aria-rowindex` counts the header rows.
+Header cells are native `<th scope="col">` elements, which take the `columnheader` role, and body cells are native `<td>` elements, which take the `gridcell` role inside `role="grid"`. `aria-rowindex` counts the header rows.
 
 Key attributes and what they do:
 
@@ -130,26 +130,30 @@ Key attributes and what they do:
 |-----------|---------|
 | `role="grid"` | Identifies the interactive grid container |
 | `aria-label` | Gives the grid an accessible name |
+| `aria-describedby` | Points to a longer description, from the prop of the same name |
 | `aria-rowcount` | Total rows (useful for server-side pagination where not all rows are in the DOM) |
 | `aria-rowindex` | Row position in the full dataset |
 | `aria-sort` | Current sort state on column headers |
-| `aria-selected` | Whether a row is selected |
-| `aria-expanded` | Open/closed state of filter dropdowns |
+| `aria-multiselectable` | More than one cell or row can be selected |
+| `aria-selected` | Set on selected rows and on the cells of the selected range |
+| `aria-expanded` | Open/closed state of filters and menus |
 | `aria-current="page"` | Current page in pagination |
 
 The status bar uses `role="status"` with `aria-live="off"`, so its running counts and totals can be read on demand without talking over the grid. Changes are announced from a separate polite live region, described below.
 
 ## Screen reader support
 
-OGrid announces meaningful state changes:
+The grid writes these texts to a polite live region, which screen readers read out:
 
-- **Navigation:** the focused cell itself, with its column header and row and column position (the exact wording depends on the screen reader)
 - **Sort:** "Sorted by Product Name, ascending"
 - **Edit:** "Editing Salary, row 3"
 - **Value change:** "Salary changed from $68,000 to $72,000"
 - **Paste or fill:** "12 cells changed"
+- **Filter:** "12 rows match the filters", or "Filters removed, 250 rows"
 - **Pagination:** "Showing 21 to 40 of 250 rows, page 2 of 13"
-- **Selection:** "5 rows selected"
+- **Row selection:** "5 rows selected"
+
+Moves between cells are not among them: focus moves to the cell, and the screen reader reads it with its header and position, in its own words.
 
 Use the `announcements` prop to translate or reword them. Any text you leave out keeps its English default, an empty string skips that announcement, and `announcements={false}` turns them all off:
 
@@ -165,7 +169,7 @@ Use the `announcements` prop to translate or reword them. Any text you leave out
 />
 ```
 
-Designed for NVDA and JAWS (Windows), VoiceOver (macOS) and Narrator (Windows). The roving focus model is covered by automated browser tests; manual screen reader testing of it is pending, so please report anything that reads incorrectly.
+Automated browser tests cover focus, keyboard use and the ARIA attributes. Testing by hand with NVDA, JAWS, VoiceOver and Narrator is still to be done, so please report anything that reads incorrectly.
 
 ## Providing extra context
 
@@ -187,7 +191,7 @@ For grids embedded in a page with other content, it helps to connect the grid to
 </div>
 ```
 
-If you need to announce dynamic state changes from outside the grid (selection counts, save confirmations), use an ARIA live region alongside it:
+If you need to announce other changes, such as that something was saved, use an ARIA live region alongside the grid:
 
 ```tsx
 function GridWithAnnouncements() {
@@ -202,10 +206,9 @@ function GridWithAnnouncements() {
         data={orders}
         columns={columns}
         getRowId={(item) => item.id}
-        rowSelection="multiple"
-        onSelectionChange={({ selectedRowIds }) => {
-          const count = selectedRowIds.length;
-          setStatus(`${count} ${count === 1 ? 'order' : 'orders'} selected`);
+        onCellValueChanged={async (event) => {
+          await saveOrder(event);
+          setStatus('Saved');
         }}
       />
     </>

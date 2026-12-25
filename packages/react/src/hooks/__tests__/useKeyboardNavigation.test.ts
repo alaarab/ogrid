@@ -626,6 +626,7 @@ describe('useKeyboardNavigation  -  onKeyDown intercept prop', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -690,6 +691,7 @@ describe('useKeyboardNavigation  -  onKeyDown intercept prop', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -749,6 +751,7 @@ describe('useKeyboardNavigation  -  onKeyDown intercept prop', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {

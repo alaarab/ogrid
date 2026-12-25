@@ -36,10 +36,7 @@ const people: Person[] = NAMES.map((name, i) => ({
 }));
 
 function RadixGrid() {
-  const {
-    OGrid,
-    useUndoRedo,
-  } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
+  const { OGrid } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
 
   type CellChange = import('@alaarab/ogrid-react-radix').ICellValueChangedEvent<Person>;
 
@@ -68,15 +65,11 @@ function RadixGrid() {
     { columnId: 'email', name: 'Email' },
   ], []);
 
-  const applyChange = useCallback((event: CellChange) => {
+  const handleChange = useCallback((event: CellChange) => {
     setData((prev) =>
       prev.map((row) => (row.id === event.item.id ? { ...row, [event.columnId]: event.newValue } : row))
     );
   }, []);
-
-  const { onCellValueChanged, undo, redo, canUndo, canRedo } = useUndoRedo<Person>({
-    onCellValueChanged: applyChange,
-  });
 
   return (
     <OGrid
@@ -87,11 +80,7 @@ function RadixGrid() {
       cellSelection
       statusBar
       defaultPageSize={10}
-      onCellValueChanged={onCellValueChanged}
-      onUndo={undo}
-      onRedo={redo}
-      canUndo={canUndo}
-      canRedo={canRedo}
+      onCellValueChanged={handleChange}
       aria-label="Radix UI showcase grid"
     />
   );

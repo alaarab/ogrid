@@ -22,6 +22,7 @@
         "src/**/*.ts",
         "src/**/*.tsx",
         "src/**/*.scss",
+        "src/**/*.css",
         "src/**/*.html",
         "package.json",
         "tsconfig*.json",
@@ -83,20 +84,45 @@
         "coverage/**"
       ]
     },
-    "lint": {
-      "cache": true
-    },
-    "storybook": {
-      "cache": true,
-      "inputs": [
-        "src/**/*.stories.tsx",
-        "src/**/*.stories.ts",
-        "src/**/*.tsx",
-        "src/**/*.ts",
-        "src/**/*.scss",
-        ".storybook/**"
+    "@alaarab/ogrid-react-fluent#test": {
+      "dependsOn": [
+        "build"
       ],
-      "persistent": true
+      "inputs": [
+        "src/**",
+        "$TURBO_ROOT$/bun-test.setup.ts",
+        "$TURBO_ROOT$/packages/react-radix/src/**",
+        "tsconfig.*"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
+    },
+    "@alaarab/ogrid-docs#test": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "$TURBO_ROOT$/bun-test.setup.ts",
+        "tsconfig.*"
+      ],
+      "outputs": [
+        "coverage/**"
+      ]
+    },
+    "@alaarab/ogrid-docs#typecheck": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "docusaurus.config.ts",
+        "sidebars.ts",
+        "$TURBO_ROOT$/bun-test.d.ts",
+        "tsconfig*.json"
+      ],
+      "outputs": []
     },
     "@alaarab/ogrid-docs#build": {
       "dependsOn": [
@@ -106,6 +132,7 @@
         "docs/**",
         "src/**",
         "static/**",
+        "babel.config.js",
         "docusaurus.config.*",
         "sidebars.*",
         "package.json",

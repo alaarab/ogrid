@@ -1,8 +1,10 @@
-import { resolveReference } from '../../references';
+import { areasOf, resolveReference } from '../../references';
 import type { IFormulaFunction, IFormulaContext, IEvaluator, ASTNode, ICellAddress } from '../../types';
 import { FormulaError } from '../../types';
-import { asArray } from '../../arrays';
-import { toNumber, flattenArgs, evalArg, serialValue } from '../../evaluator';
+import { define, orThrow } from '../../arguments';
+import { toNumber, evalArg, serialValue } from '../../evaluator';
+
+const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0);
 
 const SUBTOTAL_FUNCTIONS: Record<number, string> = {
   1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT',
@@ -29,9 +31,9 @@ function withoutSubtotalCells(context: IFormulaContext): IFormulaContext {
   };
 }
 
-/** A context whose reads treat cells in hidden rows as blank (SUBTOTAL 101-111). */
-function withoutHiddenRows(context: IFormulaContext): IFormulaContext {
-  const isRowHidden = context.isRowHidden?.bind(context);
+/** A context whose reads treat cells in rows that a filter hides as blank, or in all that are hidden (SUBTOTAL 101-111). */
+function withoutHiddenRows(context: IFormulaContext, isFiltered: boolean): IFormulaContext {
+  const isRowHidden = (isFiltered ? context.isRowFiltered : context.isRowHidden)?.bind(context);
   if (!isRowHidden) return context;
   return {
     ...context,
@@ -49,298 +51,83 @@ function withoutHiddenRows(context: IFormulaContext): IFormulaContext {
  * COUNT, COUNTA, PRODUCT, SUMPRODUCT, SUMSQ, SUBTOTAL, MEDIAN, LARGE, SMALL, RANK.
  */
 export function registerMathAggregationFunctions(registry: Map<string, IFormulaFunction>): void {
-  registry.set('SUM', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
-      let sum = 0;
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') {
-          sum += val;
-        } else if (typeof val === 'boolean') {
-          sum += val ? 1 : 0;
-        }
-        // non-numeric (strings, null, undefined) are ignored in SUM
-      }
-      return sum;
-    },
-  });
+  registry.set('SUM', define(1, -1, (args) => sum(args.numbers())));
+  registry.set('AVERAGE', define(1, -1, (args) => {
+    const numbers = args.numbers();
+    return numbers.length ? sum(numbers) / numbers.length : new FormulaError('#DIV/0!', 'No numeric values for AVERAGE');
+  }));
+  registry.set('MIN', define(1, -1, (args) => args.numbers().reduce<number | undefined>((min, n) => min === undefined || n < min ? n : min, undefined) ?? 0));
+  registry.set('MAX', define(1, -1, (args) => args.numbers().reduce<number | undefined>((max, n) => max === undefined || n > max ? n : max, undefined) ?? 0));
+  registry.set('PRODUCT', define(1, -1, (args) => {
+    const numbers = args.numbers();
+    return numbers.length ? numbers.reduce((product, n) => product * n, 1) : 0;
+  }));
+  registry.set('SUMSQ', define(1, -1, (args) => args.numbers().reduce((total, n) => total + n * n, 0)));
 
-  registry.set('AVERAGE', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
-      let sum = 0;
-      let count = 0;
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') {
-          sum += val;
-          count++;
-        } else if (typeof val === 'boolean') {
-          sum += val ? 1 : 0;
-          count++;
-        }
-      }
-      if (count === 0) return new FormulaError('#DIV/0!', 'No numeric values for AVERAGE');
-      return sum / count;
-    },
-  });
+  registry.set('COUNT', define(1, -1, (args) => {
+    // Errors are skipped, not passed on.
+    let count = 0;
+    args.each(0, args.count, (raw, isTyped) => {
+      const value = serialValue(raw);
+      if (typeof value === 'number' || (isTyped && value !== '' && typeof toNumber(value) === 'number')) count++;
+    });
+    return count;
+  }));
 
-  registry.set('MIN', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
-      let min = Infinity;
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') {
-          if (val < min) min = val;
-        } else if (typeof val === 'boolean') {
-          const n = val ? 1 : 0;
-          if (n < min) min = n;
-        }
-      }
-      return min === Infinity ? 0 : min;
-    },
-  });
+  registry.set('COUNTA', define(1, -1, (args) => {
+    // Every cell that isn't blank counts, also with empty text, TRUE or an error.
+    let count = 0;
+    args.each(0, args.count, (value) => { if (value !== null && value !== undefined) count++; });
+    return count;
+  }));
 
-  registry.set('MAX', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
-      let max = -Infinity;
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') {
-          if (val > max) max = val;
-        } else if (typeof val === 'boolean') {
-          const n = val ? 1 : 0;
-          if (n > max) max = n;
-        }
-      }
-      return max === -Infinity ? 0 : max;
-    },
-  });
-
-  registry.set('COUNT', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // Errors are skipped, not passed on.
-      const values = flattenArgs(args, context, evaluator, true);
-      let count = 0;
-      for (const val of values) {
-        if (typeof val === 'number') {
-          count++;
-        }
-      }
-      return count;
-    },
-  });
-
-  registry.set('COUNTA', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // Every non-blank cell counts, true/false and errors included.
-      const values = flattenArgs(args, context, evaluator);
-      let count = 0;
-      for (const val of values) {
-        if (val !== null && val !== undefined && val !== '') {
-          count++;
-        }
-      }
-      return count;
-    },
-  });
-
-  registry.set('PRODUCT', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
+  registry.set('SUMPRODUCT', define(1, -1, (args) => {
+    const tables = Array.from({ length: args.count }, (_, i) => args.table(i));
+    // References alone can end with the data. Next to a computed array they need its size.
+    const areAllCells = tables.every(({ area }) => area);
+    const arrays = areAllCells ? tables.map(({ values }) => values) : tables.map(({ values, area }, i) => area ? args.matrix(i) : values);
+    const size = (i: number) => areAllCells ? [tables[i]?.rows, tables[i]?.cols] : [arrays[i]?.length, arrays[i]?.[0]?.length];
+    if (arrays.some((_, i) => String(size(i)) !== String(size(0)))) return new FormulaError('#VALUE!', 'SUMPRODUCT arrays must have same dimensions');
+    let total = 0;
+    for (const [r, row] of (arrays[0] ?? []).entries()) for (const c of row.keys()) {
       let product = 1;
-      let hasNumber = false;
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') {
-          product *= val;
-          hasNumber = true;
-        }
+      for (const array of arrays) {
+        const value = orThrow(serialValue(array[r]?.[c]));
+        product *= typeof value === 'number' ? value : 0;
       }
-      return hasNumber ? product : 0;
-    },
-  });
+      total += product;
+    }
+    return total;
+  }));
 
-  registry.set('SUMPRODUCT', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      // Ranges or computed arrays, all of the same dimensions. Ranges alone can be
-      // clipped to the data; next to a computed array they need their full shape.
-      const refs = args.map((node) => resolveReference(node, context));
-      const onlyRanges = refs.every((arg) => arg.kind === 'range');
-      const arrays: unknown[][][] = [];
-      for (const arg of refs) {
-        if (onlyRanges && arg.kind === 'range') {
-          arrays.push(context.getRangeValues({ start: arg.start, end: arg.end }));
-          continue;
-        }
-        const value = evaluator.evaluate(arg, context);
-        if (value instanceof FormulaError) return value;
-        arrays.push(asArray(value));
-      }
-      const firstArray = arrays[0];
-      if (firstArray === undefined) return 0;
-      const rows = firstArray.length;
-      const firstRow = firstArray[0];
-      const cols = firstRow !== undefined ? firstRow.length : 0;
-      // Verify same dimensions
-      for (let a = 1; a < arrays.length; a++) {
-        const arr = arrays[a];
-        if (arr === undefined) continue;
-        if (arr.length !== rows || (rows > 0 && arr[0]?.length !== cols)) {
-          return new FormulaError('#VALUE!', 'SUMPRODUCT arrays must have same dimensions');
-        }
-      }
-      let sum = 0;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          let product = 1;
-          for (let a = 0; a < arrays.length; a++) {
-            const v = serialValue(arrays[a]?.[r]?.[c]);
-            if (v instanceof FormulaError) return v;
-            product *= typeof v === 'number' ? v : 0;
-          }
-          sum += product;
-        }
-      }
-      return sum;
-    },
-  });
+  registry.set('MEDIAN', define(1, -1, (args) => {
+    const numbers = args.numbers().sort((a, b) => a - b);
+    const middle = numbers.length >> 1;
+    const upper = numbers[middle];
+    if (upper === undefined) return new FormulaError('#NUM!', 'No numeric values for MEDIAN');
+    return numbers.length % 2 ? upper : ((numbers[middle - 1] ?? 0) + upper) / 2;
+  }));
 
-  registry.set('MEDIAN', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const values = flattenArgs(args, context, evaluator, true);
-      const nums: number[] = [];
-      for (const val of values) {
-        if (val instanceof FormulaError) return val;
-        if (typeof val === 'number') nums.push(val);
-      }
-      if (nums.length === 0) return new FormulaError('#NUM!', 'No numeric values for MEDIAN');
-      nums.sort((a, b) => a - b);
-      const mid = Math.floor(nums.length / 2);
-      const upper = nums[mid];
-      if (nums.length % 2 !== 0) return upper;
-      const lower = nums[mid - 1];
-      if (upper === undefined || lower === undefined) {
-        return new FormulaError('#NUM!', 'No numeric values for MEDIAN');
-      }
-      return (lower + upper) / 2;
-    },
-  });
+  const nth = (order: (a: number, b: number) => number, round: (k: number) => number) => define(2, 2, (args) =>
+    args.numbers(0, 1).sort(order)[args.number(1) < 1 ? -1 : round(args.number(1)) - 1] ?? new FormulaError('#NUM!', 'There are not as many numbers'));
+  registry.set('LARGE', nth((a, b) => b - a, Math.ceil));
+  registry.set('SMALL', nth((a, b) => a - b, Math.trunc));
 
-  registry.set('LARGE', {
-    minArgs: 2,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rangeArg = resolveReference(args[0], context);
-      if (rangeArg === undefined || (rangeArg.kind !== 'range' && rangeArg.kind !== 'cellRef')) {
-        return new FormulaError('#VALUE!', 'LARGE first argument must be a range');
-      }
-      const rangeData = rangeArg.kind === 'range' ? context.getRangeValues({ start: rangeArg.start, end: rangeArg.end }) : [[context.getCellValue(rangeArg.address)]];
-      const rawK = evalArg(evaluator, args[1], context);
-      if (rawK instanceof FormulaError) return rawK;
-      const k = toNumber(rawK);
-      if (k instanceof FormulaError) return k;
-      const nums: number[] = [];
-      for (const row of rangeData) {
-        for (const raw of row) {
-          const cell = serialValue(raw);
-          if (typeof cell === 'number') nums.push(cell);
-        }
-      }
-      const ki = Math.trunc(k);
-      if (ki < 1 || ki > nums.length) return new FormulaError('#NUM!', 'LARGE k out of range');
-      nums.sort((a, b) => b - a);
-      return nums[ki - 1];
-    },
-  });
-
-  registry.set('SMALL', {
-    minArgs: 2,
-    maxArgs: 2,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rangeArg = resolveReference(args[0], context);
-      if (rangeArg === undefined || (rangeArg.kind !== 'range' && rangeArg.kind !== 'cellRef')) {
-        return new FormulaError('#VALUE!', 'SMALL first argument must be a range');
-      }
-      const rangeData = rangeArg.kind === 'range' ? context.getRangeValues({ start: rangeArg.start, end: rangeArg.end }) : [[context.getCellValue(rangeArg.address)]];
-      const rawK = evalArg(evaluator, args[1], context);
-      if (rawK instanceof FormulaError) return rawK;
-      const k = toNumber(rawK);
-      if (k instanceof FormulaError) return k;
-      const nums: number[] = [];
-      for (const row of rangeData) {
-        for (const raw of row) {
-          const cell = serialValue(raw);
-          if (typeof cell === 'number') nums.push(cell);
-        }
-      }
-      const ki = Math.trunc(k);
-      if (ki < 1 || ki > nums.length) return new FormulaError('#NUM!', 'SMALL k out of range');
-      nums.sort((a, b) => a - b);
-      return nums[ki - 1];
-    },
-  });
-
-  // SUMSQ: references contribute only their numbers; direct arguments are
-  // coerced (TRUE, "3"), and non-numeric direct text is #VALUE!, as in Excel.
-  registry.set('SUMSQ', {
-    minArgs: 1,
-    maxArgs: -1,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      let sum = 0;
-      for (const arg of args) {
-        if (arg.kind === 'range' || arg.kind === 'cellRef') {
-          for (const raw of flattenArgs([arg], context, evaluator)) {
-            const value = serialValue(raw);
-            if (value instanceof FormulaError) return value;
-            if (typeof value === 'number') sum += value * value;
-          }
-          continue;
-        }
-        const value = evaluator.evaluate(arg, context);
-        if (value instanceof FormulaError) return value;
-        if (Array.isArray(value)) {
-          for (const row of value as unknown[][]) for (const raw of row) {
-            const cell = serialValue(raw);
-            if (cell instanceof FormulaError) return cell;
-            if (typeof cell === 'number') sum += cell * cell;
-          }
-          continue;
-        }
-        const n = toNumber(value);
-        if (n instanceof FormulaError) return n;
-        sum += n * n;
-      }
-      return sum;
-    },
-  });
+  // RANK(number, range, [order]): 1 is the largest, or with an order the smallest.
+  registry.set('RANK', define(2, 3, (args) => {
+    const number = args.number(0);
+    if (!areasOf(args.node(1)).every(({ kind }) => kind === 'range' || kind === 'cellRef')) throw new FormulaError('#VALUE!', 'A cell range is expected');
+    const numbers = args.numbers(1, 2);
+    if (!numbers.includes(number)) return new FormulaError('#N/A', 'RANK value not found in range');
+    const isAscending = args.number(2) !== 0;
+    return numbers.filter((n) => isAscending ? n < number : n > number).length + 1;
+  }));
 
   // SUBTOTAL(function_num, ref1, ...): 1-11 and 101-111 map to AVERAGE, COUNT,
   // COUNTA, MAX, MIN, PRODUCT, STDEV, STDEVP, SUM, VAR, VARP. Cells holding
   // their own SUBTOTAL formula are skipped so nested subtotals don't double
-  // count. 101-111 also skip rows the data accessor reports hidden
-  // (`isRowHidden`); without that information they behave like 1-11.
+  // count. Rows that a filter hides are skipped too, and by 101-111 all that
+  // are hidden, as far as the data accessor knows about either.
   registry.set('SUBTOTAL', {
     minArgs: 2,
     maxArgs: -1,
@@ -355,48 +142,11 @@ export function registerMathAggregationFunctions(registry: Map<string, IFormulaF
       if (fn === undefined) return new FormulaError('#VALUE!', 'SUBTOTAL function_num must be 1-11 or 101-111');
       const refs = args.slice(1).map(arg => resolveReference(arg, context));
       for (const ref of refs) {
-        const isReference = ref.kind === 'range' || ref.kind === 'cellRef' || ref.kind === 'functionCall' && (ref.name === 'OFFSET' || ref.name === 'INDIRECT');
-        if (!isReference) return new FormulaError('#VALUE!', 'SUBTOTAL arguments must be references');
+        if (ref.kind !== 'range' && ref.kind !== 'cellRef') return new FormulaError('#VALUE!', 'SUBTOTAL arguments must be references');
       }
-      const visible = n >= 101 ? withoutHiddenRows(context) : context;
+      const visible = withoutHiddenRows(context, n < 101);
       return fn.evaluate(refs, withoutSubtotalCells(visible), evaluator);
     },
   });
 
-  registry.set('RANK', {
-    minArgs: 2,
-    maxArgs: 3,
-    evaluate(args: ASTNode[], context: IFormulaContext, evaluator: IEvaluator): unknown {
-      const rawNum = evalArg(evaluator, args[0], context);
-      if (rawNum instanceof FormulaError) return rawNum;
-      const num = toNumber(rawNum);
-      if (num instanceof FormulaError) return num;
-      const rangeArg = resolveReference(args[1], context);
-      if (rangeArg === undefined || (rangeArg.kind !== 'range' && rangeArg.kind !== 'cellRef')) {
-        return new FormulaError('#VALUE!', 'RANK second argument must be a range');
-      }
-      const rangeData = rangeArg.kind === 'range' ? context.getRangeValues({ start: rangeArg.start, end: rangeArg.end }) : [[context.getCellValue(rangeArg.address)]];
-      let order = 0; // 0 = descending, 1 = ascending
-      if (args.length >= 3) {
-        const rawO = evalArg(evaluator, args[2], context);
-        if (rawO instanceof FormulaError) return rawO;
-        const o = toNumber(rawO);
-        if (o instanceof FormulaError) return o;
-        order = o;
-      }
-      const nums: number[] = [];
-      for (const row of rangeData) {
-        for (const raw of row) {
-          const cell = serialValue(raw);
-          if (typeof cell === 'number') nums.push(cell);
-        }
-      }
-      if (!nums.includes(num)) return new FormulaError('#N/A', 'RANK value not found in range');
-      let rank = 1;
-      for (const n of nums) {
-        if (order === 0 ? n > num : n < num) rank++;
-      }
-      return rank;
-    },
-  });
 }

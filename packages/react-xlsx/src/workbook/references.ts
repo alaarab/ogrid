@@ -27,8 +27,10 @@ const TOKENS = new RegExp([
   // Table references: Sales[Amount], [@Price], with nested brackets.
   String.raw`\[(?:[^[\]]|\[[^\]]*\])*\]`,
   // The one function whose name is also a cell.
-  String.raw`(?<![\p{L}\p{N}_.\\$!])LOG10\s*\(`,
-  String.raw`(?<![\p{L}\p{N}_.\\$])(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  String.raw`LOG10\s*\(`,
+  String.raw`(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  // Any other name, whole, so that nothing is found in the middle of it.
+  "'(?:[^']|'')*'", String.raw`[\p{L}\p{N}_.\\$]+`,
 ].join('|'), 'giu');
 
 function endOf(text: string): ReferenceEnd | undefined {
@@ -133,6 +135,27 @@ export function shiftReferences(formula: string, owner: string, target: string, 
     if (!next) return undefined;
     const [a, b] = first <= last ? next : [next[1], next[0]];
     return a === first && b === last ? ref : { ...ref, start: { ...ref.start, [axis]: a }, end: { ...ref.end, [axis]: b } };
+  });
+}
+
+/** Where cells of a sheet went, by their old place. */
+export type CellPlaces = ReadonlyMap<number, { row: number; col: number }>;
+export const placeKey = (row: number, col: number): number => row * (MAX_COLUMN + 1) + col;
+
+/**
+ * Follow cells that were cut and pasted elsewhere on `target`. A range follows
+ * when all of it went the same way. `fixedOnly` is for formulas that many
+ * cells share, where only `$A$1` names one cell.
+ */
+export function followCells(formula: string, owner: string, target: string, places: CellPlaces, fixedOnly = false): string {
+  const wanted = target.toLowerCase();
+  const next = (end: ReferenceEnd) => end.row === undefined || end.col === undefined || (fixedOnly && !(end.rowFixed && end.colFixed)) ? undefined : places.get(placeKey(end.row, end.col));
+  return mapReferences(formula, (ref) => {
+    if ((ref.sheet ?? owner).toLowerCase() !== wanted || ref.lastSheet !== undefined) return ref;
+    const { start, end = start } = ref;
+    const [first, last] = [next(start), next(end)];
+    if (!first || !last || first.row - Number(start.row) !== last.row - Number(end.row) || first.col - Number(start.col) !== last.col - Number(end.col)) return ref;
+    return { ...ref, start: { ...start, ...first }, ...(ref.end ? { end: { ...ref.end, ...last } } : {}) };
   });
 }
 

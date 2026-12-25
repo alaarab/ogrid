@@ -132,10 +132,10 @@ describe('Date extended functions', () => {
       expect(result).toBeCloseTo(0.5, 5);
     });
 
-    it('should return #VALUE! for invalid basis', () => {
+    it('should return #NUM! for an invalid basis', () => {
       const result = evalFormula('=YEARFRAC("2024-01-01T00:00:00", "2024-07-01T00:00:00", 5)');
       expect(result).toBeInstanceOf(FormulaError);
-      expect((result as FormulaError).type).toBe('#VALUE!');
+      expect((result as FormulaError).type).toBe('#NUM!');
     });
   });
 
@@ -290,10 +290,10 @@ describe('Date extended functions', () => {
       expect(result.getUTCDate()).toBe(6); // Saturday
     });
 
-    it('should return #VALUE! for invalid weekend number', () => {
+    it('should return #NUM! for an invalid weekend number', () => {
       const result = evalFormula('=WORKDAY.INTL("2024-01-05T00:00:00", 1, 99)');
       expect(result).toBeInstanceOf(FormulaError);
-      expect((result as FormulaError).type).toBe('#VALUE!');
+      expect((result as FormulaError).type).toBe('#NUM!');
     });
   });
 });

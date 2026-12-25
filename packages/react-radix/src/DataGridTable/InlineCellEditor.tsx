@@ -13,6 +13,7 @@ export function InlineCellEditor<T>(props: InlineCellEditorProps<T>): React.Reac
       renderCheckbox={(checked, onCommit, onCancel) => (
         <Checkbox.Root
           className={styles.rowCheckbox}
+          aria-label={props.column.name}
           checked={checked}
           onCheckedChange={(c: boolean | 'indeterminate') => onCommit(c === true)}
           onKeyDown={(e: React.KeyboardEvent) => {

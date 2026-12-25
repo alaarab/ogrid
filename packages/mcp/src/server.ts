@@ -2,8 +2,11 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { z } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import type { DocsIndex } from './docsLoader.js';
+import { excerptFor, type DocsIndex } from './docsLoader.js';
 import type { BridgeStore, GridCommandType } from './bridge.js';
+
+/** Most characters of row data in one get_grid_state answer (about 12,000 tokens). */
+const MAX_DATA_CHARS = 50_000;
 
 /** Per-command payload schemas for send_grid_command, so malformed payloads never reach the app. */
 const COMMAND_PAYLOADS: Record<GridCommandType, z.ZodType<Record<string, unknown>>> = {
@@ -120,20 +123,25 @@ function toResourcePath(docPath: string): string {
   return docPath.replace(/\.(mdx|md)$/, '');
 }
 
-/** Reverse: add back .mdx suffix for index lookup (try both). */
-function fromResourcePath(resourcePath: string, index: DocsIndex): ReturnType<DocsIndex['getByPath']> {
-  return (
-    index.getByPath(resourcePath + '.mdx') ??
-    index.getByPath(resourcePath + '.md') ??
-    index.getByPath(resourcePath)
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Server factory
 // ---------------------------------------------------------------------------
 
-export function createOGridMcpServer(index: DocsIndex, bridge?: BridgeStore, version = '0.0.0-dev'): McpServer {
+/**
+ * @param bridgeError Why the live bridge that was asked for isn't running. The client is told in the
+ * server's instructions, since the grid tools are then missing.
+ */
+export function createOGridMcpServer(
+  index: DocsIndex,
+  bridge?: BridgeStore,
+  version = '0.0.0-dev',
+  bridgeError?: string,
+): McpServer {
+  const liveTools = bridge
+    ? '\nLive grid tools: list_grids, get_grid_state, send_grid_command (grids connected with connectGridToBridge()).'
+    : bridgeError
+      ? `\nThe live grid tools (list_grids, get_grid_state, send_grid_command) are off because the bridge did not start: ${bridgeError}`
+      : '';
   const server = new McpServer(
     {
       name: 'ogrid-docs',
@@ -142,18 +150,30 @@ export function createOGridMcpServer(index: DocsIndex, bridge?: BridgeStore, ver
     {
       instructions: `OGrid documentation server. OGrid is a lightweight, headless data grid for React (Radix and Fluent UI implementations).
 
-Tools: search_docs (keyword search), list_docs (browse by category), get_docs (full page), get_code_example (code snippets), detect_version (detect OGrid version in your project).
+Tools: search_docs (search by keywords or a question), list_docs (browse by category), get_docs (full page), get_code_example (code snippets), detect_version (detect OGrid version in your project).
 Resources: ogrid://quick-reference (key API overview), ogrid://docs/{path} (any doc page by path).
-Categories: features, getting-started, guides, api.`,
+Categories: ${[...new Set(index.entries.map((e) => e.category))].join(', ')}.${liveTools}`,
     },
   );
+
+  function unknownCategory(category: string) {
+    const available = [...new Set(index.entries.map((e) => e.category))];
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: `No docs found in category "${category}". Available categories: ${available.join(', ')}`,
+        },
+      ],
+    };
+  }
 
   // -------------------------------------------------------------------------
   // Tool: search_docs
   // -------------------------------------------------------------------------
   server.tool(
     'search_docs',
-    'Search OGrid documentation by keyword. Returns matching docs with title, description, and content excerpt.',
+    'Search OGrid documentation by keywords or a question. Returns matching docs with title, description, and the best matching excerpt.',
     {
       query: z.string().describe('Search query string'),
       limit: z
@@ -167,16 +187,21 @@ Categories: features, getting-started, guides, api.`,
         .enum(['react'])
         .optional()
         .describe('Filter code examples to this framework'),
+      category: z
+        .string()
+        .optional()
+        .describe('Search only this category: features, getting-started, guides, api, spreadsheet-hooks'),
     },
-    async ({ query, limit, framework }) => {
-      const results = index.search(query, limit ?? 5);
+    async ({ query, limit, framework, category }) => {
+      if (category && index.getByCategory(category).length === 0) return unknownCategory(category);
+      const results = index.search(query, limit ?? 5, category);
 
       if (results.length === 0) {
         return {
           content: [
             {
               type: 'text' as const,
-              text: `No documentation found for "${query}". Try a different search term or use list_docs to browse available docs.`,
+              text: `No documentation found for "${query}"${category ? ` in category "${category}"` : ''}. Try a different search term or use list_docs to browse available docs.`,
             },
           ],
         };
@@ -184,9 +209,6 @@ Categories: features, getting-started, guides, api.`,
 
       const formatted = results
         .map((entry, i) => {
-          const excerpt =
-            entry.content.length > 400 ? entry.content.slice(0, 400) + '...' : entry.content;
-
           // If framework filter given, show only code blocks for that framework
           const relevantCode = framework
             ? entry.codeBlocks.filter((b) => !b.framework || b.framework === framework).slice(0, 1)
@@ -200,9 +222,8 @@ Categories: features, getting-started, guides, api.`,
           return [
             `## ${i + 1}. ${entry.title}`,
             `**Path:** ${entry.path}  |  **Category:** ${entry.category}`,
-            `**Description:** ${entry.description}`,
-            '',
-            excerpt,
+            entry.description && `**Description:** ${entry.description}`,
+            excerptFor(entry, query),
             codeSnippet,
           ]
             .filter(Boolean)
@@ -226,34 +247,26 @@ Categories: features, getting-started, guides, api.`,
   // -------------------------------------------------------------------------
   server.tool(
     'list_docs',
-    'List available OGrid documentation pages, optionally filtered by category (features, getting-started, guides, api).',
+    'List available OGrid documentation pages, optionally filtered by category (features, getting-started, guides, api, spreadsheet-hooks).',
     {
       category: z
         .string()
         .optional()
-        .describe('Filter by category: features, getting-started, guides, api'),
+        .describe('Filter by category: features, getting-started, guides, api, spreadsheet-hooks'),
     },
     async ({ category }) => {
       const entries = category ? index.getByCategory(category) : index.entries;
 
       if (entries.length === 0) {
-        const available = [...new Set(index.entries.map((e) => e.category))];
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: category
-                ? `No docs found in category "${category}". Available categories: ${available.join(', ')}`
-                : 'No documentation entries found.',
-            },
-          ],
-        };
+        return category
+          ? unknownCategory(category)
+          : { content: [{ type: 'text' as const, text: 'No documentation entries found.' }] };
       }
 
       const formatted = entries
         .map(
           (entry) =>
-            `- **${entry.title}**  -  ${entry.description}\n  Path: \`${entry.path}\` | Resource: \`ogrid://docs/${toResourcePath(entry.path)}\``,
+            `- **${entry.title}**${entry.description ? `  -  ${entry.description}` : ''}\n  Path: \`${entry.path}\` | Resource: \`ogrid://docs/${toResourcePath(entry.path)}\``,
         )
         .join('\n');
 
@@ -274,10 +287,10 @@ Categories: features, getting-started, guides, api.`,
     'get_docs',
     'Get the full content of an OGrid documentation page by its path.',
     {
-      path: z.string().describe('Document path (e.g. "features/sorting" or "api/column-def")'),
+      path: z.string().describe('Document path or docs link (e.g. "features/sorting", "/docs/api/column-def")'),
     },
     async ({ path }) => {
-      const entry = fromResourcePath(path, index);
+      const entry = index.getByPath(path);
 
       if (!entry) {
         const available = index.entries.map((e) => `  - ${toResourcePath(e.path)}`).join('\n');
@@ -294,7 +307,7 @@ Categories: features, getting-started, guides, api.`,
       const header = [
         `# ${entry.title}`,
         `**Category:** ${entry.category}`,
-        `**Description:** ${entry.description}`,
+        ...(entry.description ? [`**Description:** ${entry.description}`] : []),
         '',
         '---',
         '',
@@ -471,18 +484,18 @@ Categories: features, getting-started, guides, api.`,
             '| `dataSource` | `IDataSource<T>` | Server-side data source (mutually exclusive with `data`) |',
             '| `columns` | `(IColumnDef<T> \\| IColumnGroupDef<T>)[]` | Column definitions (and optional groups) |',
             '| `getRowId` | `(item: T) => RowId` | **Required.** Stable unique id for each row |',
-            '| `defaultPageSize` | `number` | Initial page size in uncontrolled mode (default 25) |',
-            '| `pageSizeOptions` | `number[]` | Options shown in the page-size dropdown |',
+            '| `defaultPageSize` | `number \\| "all"` | Initial page size in uncontrolled mode (default 25) |',
+            '| `pageSizeOptions` | `(number \\| "all")[]` | Options shown in the page-size dropdown |',
             '| `rowSelection` | `"none" \\| "single" \\| "multiple"` | Row selection mode |',
-            '| `editable` | `boolean` | Enable inline cell editing globally |',
+            '| `editable` | `boolean` | Enable inline cell editing globally. Needs `onCellValueChanged` |',
             '| `formulas` | `boolean` | Enable formula engine (=SUM, =IF, etc.) |',
             '| `cellReferences` | `boolean` | Excel-style A1 column headers + name box |',
             '| `workerSort` | `boolean \\| "auto"` | Web Worker sort/filter |',
-            '| `columnChooser` | `boolean \\| "toolbar" \\| "sidebar"` | Column visibility control |',
+            '| `columnChooser` | `boolean \\| "toolbar" \\| "sidebar" \\| "external"` | Column visibility control |',
             '| `sideBar` | `boolean \\| ISideBarDef` | Sidebar panel |',
             '| `toolbar` | `ReactNode` | Custom toolbar content |',
             '| `onSelectionChange` | `(e: IRowSelectionChangeEvent<T>) => void` | Row selection callback |',
-            '| `onCellValueChanged` | `(e: ICellValueChangedEvent<T>) => void` | Cell edit callback |',
+            '| `onCellValueChanged` | `(e: ICellValueChangedEvent<T>) => void` | Cell edit callback. `e.item` is the row before the edit: store `{ ...e.item, [e.columnId]: e.newValue }` |',
             '',
             '## IColumnDef Key Fields',
             '| Field | Type | Description |',
@@ -544,10 +557,7 @@ Categories: features, getting-started, guides, api.`,
     'ogrid://migration-guide',
     { description: 'Full migration guide from AG Grid to OGrid with side-by-side API mapping', mimeType: 'text/markdown' },
     async (uri) => {
-      const entry =
-        index.getByPath('guides/migration-from-ag-grid.mdx') ??
-        index.getByPath('guides/migration-from-ag-grid.md') ??
-        index.getByPath('guides/migration-from-ag-grid');
+      const entry = index.getByPath('guides/migration-from-ag-grid');
 
       const text = entry
         ? `# ${entry.title}\n> ${entry.description}\n\n${entry.markdown}`
@@ -572,10 +582,7 @@ Categories: features, getting-started, guides, api.`,
     'migrate-from-ag-grid',
     'Step-by-step guide to migrate from AG Grid to OGrid',
     async () => {
-      const entry =
-        index.getByPath('guides/migration-from-ag-grid.mdx') ??
-        index.getByPath('guides/migration-from-ag-grid.md') ??
-        index.getByPath('guides/migration-from-ag-grid');
+      const entry = index.getByPath('guides/migration-from-ag-grid');
 
       const guideContent = entry
         ? entry.markdown
@@ -622,7 +629,7 @@ Categories: features, getting-started, guides, api.`,
     }),
     { description: 'OGrid documentation page. Use path like "features/filtering" or "api/column-def".', mimeType: 'text/markdown' },
     async (uri, { path }) => {
-      const entry = fromResourcePath(path as string, index);
+      const entry = index.getByPath(path as string);
 
       if (!entry) {
         return {
@@ -678,7 +685,7 @@ Categories: features, getting-started, guides, api.`,
                   'To connect your app, add the bridge client:',
                   '```js',
                   "import { connectGridToBridge } from '@alaarab/ogrid-mcp/bridge-client';",
-                  "const bridge = connectGridToBridge({ gridId: 'my-grid', getData: () => rows, getColumns: () => columns });",
+                  "const bridge = connectGridToBridge({ gridId: 'my-grid', api: apiRef.current, getRowId: (row) => row.id });",
                   '```',
                   '',
                   'Then start the MCP server with bridge enabled:',
@@ -792,14 +799,25 @@ Categories: features, getting-started, guides, api.`,
         ];
 
         if (includeData) {
-          const limit = maxRows ?? 20;
-          const rows = state.data.slice(0, limit);
+          const wanted = state.data.slice(0, maxRows ?? 20);
+          const rows: string[] = [];
+          let size = 0;
+          for (const row of wanted) {
+            const json = JSON.stringify(row, null, 2);
+            size += json.length;
+            if (size > MAX_DATA_CHARS) break;
+            rows.push(json);
+          }
           sections.push('', `## Data (first ${rows.length} of ${state.rowCount} rows)`);
-          sections.push('```json');
-          sections.push(JSON.stringify(rows, null, 2));
-          sections.push('```');
-          if (state.rowCount > limit) {
-            sections.push(`\n_${state.rowCount - limit} more rows not shown. Increase maxRows to see more._`);
+          sections.push('```json', `[${rows.join(',\n')}]`, '```');
+          const left = state.rowCount - rows.length;
+          if (left > 0) {
+            const why = rows.length < wanted.length
+              ? `The rows are large, so the answer stops at ${MAX_DATA_CHARS.toLocaleString('en-US')} characters`
+              : rows.length < state.data.length
+                ? 'Increase maxRows (up to 200) to see more'
+                : 'The app sends no more rows than these; filter or sort the grid to see others';
+            sections.push(`\n_${left} more rows not shown. ${why}._`);
           }
         }
 
@@ -818,10 +836,10 @@ Categories: features, getting-started, guides, api.`,
         'Send a command to a connected OGrid instance and wait for the result.',
         '',
         'Command types:',
-        '  update_cell    -  { rowIndex: number, columnId: string, value: unknown }',
+        '  update_cell    -  { rowIndex: number, columnId: string, value: unknown }  (rowIndex counts the rows of get_grid_state, from 0)',
         '  set_filter     -  { columnId: string, value: string | string[] }',
         '  clear_filters  -  {}',
-        '  set_sort       -  { sortModel: [{ columnId, direction: "asc"|"desc" }] }',
+        '  set_sort       -  { sortModel: [{ columnId, direction: "asc"|"desc" }] }  (first level is the primary sort; [] removes the sort)',
         '  go_to_page     -  { page: number }',
       ].join('\n'),
       {
@@ -887,6 +905,7 @@ Categories: features, getting-started, guides, api.`,
                   text: `Command failed: ${result.error ?? 'unknown error'}\n\nCommand: ${JSON.stringify({ type, payload }, null, 2)}`,
                 },
               ],
+              isError: true,
             };
           }
           return {

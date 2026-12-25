@@ -42,7 +42,7 @@ function Inner() {
       columns={columns}
       data={data}
       getRowId={(r: Row) => r.id}
-      virtualScroll={{ enabled: true, rowHeight: 36 }}
+      virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
       statusBar
     />
   );

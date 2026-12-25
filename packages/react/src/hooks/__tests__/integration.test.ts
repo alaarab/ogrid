@@ -389,6 +389,7 @@ describe('Integration: Keyboard navigation at grid boundaries', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -535,6 +536,7 @@ describe('Integration: Keyboard navigation at grid boundaries', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -993,6 +995,7 @@ describe('Integration: Keyboard shortcuts for copy/cut/paste', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -1073,6 +1076,7 @@ describe('Integration: Escape key clears selection and editing', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
         clearClipboardRanges,
       },
@@ -1131,6 +1135,7 @@ describe('Integration: Escape key clears selection and editing', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {
@@ -1200,6 +1205,7 @@ describe('Integration: Delete/Backspace clears cell values', () => {
         handleCopyEvent: jest.fn(),
         handleCutEvent: jest.fn(),
         handlePaste: jest.fn().mockResolvedValue(undefined),
+        handlePasteEvent: jest.fn(),
         setContextMenu: jest.fn(),
       },
       features: {

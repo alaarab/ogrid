@@ -76,7 +76,7 @@ describe('Statistical Extended functions', () => {
     });
 
     it('should return #DIV/0! with no numeric values', () => {
-      const result = evalFormula('=STDEVP("text")');
+      const result = evalFormula('=STDEVP(A1)');
       expect(result).toBeInstanceOf(FormulaError);
       expect((result as FormulaError).type).toBe('#DIV/0!');
     });
@@ -293,7 +293,7 @@ describe('Statistical Extended functions', () => {
     });
 
     it('should return #N/A when no numeric values', () => {
-      const result = evalFormula('=MODE("a")');
+      const result = evalFormula('=MODE(A1:A2)');
       expect(result).toBeInstanceOf(FormulaError);
       expect((result as FormulaError).type).toBe('#N/A');
     });

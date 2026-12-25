@@ -39,6 +39,7 @@ import {
   resolveCutClear,
   tilePastedRows,
   formatTsvAsHtmlTable,
+  copyCells,
 } from '@alaarab/ogrid-core';
 import type {
   ISelectionRange,
@@ -48,7 +49,7 @@ import type {
 import type { IColumnDef } from '../types';
 import type { UseRangeSelectionResult } from './useRangeSelection';
 import { useLatestRef } from './useLatestRef';
-import { getPastedText, TEXT_ENTRY_SELECTOR, useClipboardMarks } from './useClipboardMarks';
+import { copyOf, getPastedText, rememberCopy, TEXT_ENTRY_SELECTOR, useClipboardMarks } from './useClipboardMarks';
 
 export interface UseCellClipboardParams<T> {
   /** Current range selection. Copy/cut/paste targets resolve from here. */
@@ -213,10 +214,17 @@ export function useCellClipboard<T>(
     markCutSource(range, captureCutSource(range, rows, columns, rowKeyOf, text));
   }, [rows, columns, rowKeyOf, markCutSource]);
 
+  /** The text of a range, which a paste in a grid on this page takes for its cells. */
+  const textOf = useCallback((range: ISelectionRange): string => {
+    const text = formatSelectionAsTsv(rows, columns, range);
+    rememberCopy({ text, valuesText: text, cells: copyCells(rows, columns, range) });
+    return text;
+  }, [rows, columns]);
+
   const copyRange = useCallback(async () => {
     const range = rangeSelection.range;
     if (!range) return;
-    const text = formatSelectionAsTsv(rows, columns, range);
+    const text = textOf(range);
     try {
       await clipboard.writeText(text);
     } catch (err) {
@@ -224,12 +232,12 @@ export function useCellClipboard<T>(
       return;
     }
     markCopied(range);
-  }, [rangeSelection.range, rows, columns, clipboard, onClipboardErrorRef, markCopied]);
+  }, [rangeSelection.range, textOf, clipboard, onClipboardErrorRef, markCopied]);
 
   const cutRange = useCallback(async () => {
     const range = rangeSelection.range;
     if (!range) return;
-    const text = formatSelectionAsTsv(rows, columns, range);
+    const text = textOf(range);
     try {
       await clipboard.writeText(text);
     } catch (err) {
@@ -237,27 +245,27 @@ export function useCellClipboard<T>(
       return;
     }
     markCut(range, text);
-  }, [rangeSelection.range, rows, columns, clipboard, onClipboardErrorRef, markCut]);
+  }, [rangeSelection.range, textOf, clipboard, onClipboardErrorRef, markCut]);
 
   const onCopy = useCallback((event: CellClipboardCopyEvent) => {
     const range = rangeSelection.range;
     if (!range || isTextEntryTarget(event) || !event.clipboardData) return;
-    const text = formatSelectionAsTsv(rows, columns, range);
+    const text = textOf(range);
     event.clipboardData.setData('text/plain', text);
     event.clipboardData.setData('text/html', formatTsvAsHtmlTable(text));
     event.preventDefault();
     markCopied(range);
-  }, [rangeSelection.range, rows, columns, markCopied]);
+  }, [rangeSelection.range, textOf, markCopied]);
 
   const onCut = useCallback((event: CellClipboardCopyEvent) => {
     const range = rangeSelection.range;
     if (!range || isTextEntryTarget(event) || !event.clipboardData) return;
-    const text = formatSelectionAsTsv(rows, columns, range);
+    const text = textOf(range);
     event.clipboardData.setData('text/plain', text);
     event.clipboardData.setData('text/html', formatTsvAsHtmlTable(text));
     event.preventDefault();
     markCut(range, text);
-  }, [rangeSelection.range, rows, columns, markCut]);
+  }, [rangeSelection.range, textOf, markCut]);
 
   /** Apply clipboard text at the range anchor and complete the pending cut. */
   const pasteText = useCallback((text: string) => {
@@ -272,7 +280,7 @@ export function useCellClipboard<T>(
     // A copied block repeats over a selection that is an exact multiple of it
     // (Excel); a cut moves its block once.
     const block = cut ? parsed : tilePastedRows(parsed, anchor);
-    const events = applyPastedValues(block, anchor.startRow, anchor.startCol, rows, columns);
+    const events = applyPastedValues(block, anchor.startRow, anchor.startCol, rows, columns, undefined, undefined, copyOf(text)?.cells);
     const cutEvents = cut
       ? resolveCutClear({ cut, text, pasteEvents: events, anchorRow: anchor.startRow, anchorCol: anchor.startCol, items: rows, visibleCols: columns, rowKeyOf })
       : [];
@@ -295,7 +303,7 @@ export function useCellClipboard<T>(
   const onPaste = useCallback((event: CellClipboardPasteEvent) => {
     if (!rangeSelection.range || isTextEntryTarget(event)) return;
     const text = getPastedText(event.clipboardData);
-    if (!text.trim()) return;
+    if (!text) return;
     event.preventDefault();
     pasteText(text);
   }, [rangeSelection.range, pasteText]);

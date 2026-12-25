@@ -86,7 +86,7 @@
 .dataTable :global(.fui-TableCell) {
   min-width: 80px;
   box-sizing: border-box;
-  border-right: 1px solid var(--colorNeutralStroke1, #c4c4c4);
+  border-inline-end: 1px solid var(--colorNeutralStroke1, #c4c4c4);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -119,12 +119,13 @@
 
 .dataTable :global(.fui-TableCell) {
   padding: 0;
+  text-align: start; // Fluent says left, also from right to left
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   height: 100%; // with the table's 1px height, content fills the cell in Firefox too
-  border-right: 1px solid var(--colorNeutralStroke1, #c4c4c4);
+  border-inline-end: 1px solid var(--colorNeutralStroke1, #c4c4c4);
   position: relative;
   border-bottom: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   user-select: none;
@@ -151,13 +152,13 @@
 /* No extra right border on last column */
 .dataTable :global(.fui-TableHeaderCell:last-of-type),
 .dataTable :global(.fui-TableCell:last-of-type) {
-  border-right: none;
+  border-inline-end: none;
 }
 
 /* No left border on first column — the grid container provides the left edge */
 .dataTable :global(.fui-TableHeaderCell:first-of-type),
 .dataTable :global(.fui-TableCell:first-of-type) {
-  border-left: none;
+  border-inline-start: none;
 }
 
 /* No extra bottom border on last row */
@@ -196,14 +197,21 @@
   z-index: var(--ogrid-z-selection-header-pinned, 12);
 }
 
+// No vertical padding: only the data cells set the height of a row, so low rows
+// stay as low as `rowHeight`.
 .dataTable .selectionCellWrapper {
   width: 48px;
   min-width: 48px;
   max-width: 48px;
-  padding: 4px;
+  padding: 0 4px;
   text-align: center;
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
   z-index: var(--ogrid-z-selection-cell, 7);
+
+  // Fluent's 32px checkbox keeps its click area without making the row higher.
+  :global(.fui-Checkbox) {
+    margin-block: -8px;
+  }
 }
 
 .dataTable .rowNumberHeaderCellWrapper {
@@ -212,18 +220,18 @@
   background: var(--ogrid-header-bg, #f5f5f5);
   font-weight: 600;
   color: var(--colorNeutralForeground3, #666);
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   position: sticky; // left offset is applied inline (after the checkbox column)
   z-index: var(--ogrid-z-header-focus, 11);
 }
 
 .dataTable .rowNumberCellWrapper {
-  padding: 4px 8px;
+  padding: 0 8px;
   text-align: center;
   background: var(--colorNeutralBackground3, #f5f5f5);
   font-weight: 600;
   color: var(--colorNeutralForeground3, #666);
-  border-right: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
+  border-inline-end: 1px solid var(--ogrid-border, rgba(0, 0, 0, 0.12));
   user-select: none;
   z-index: var(--ogrid-z-selection-cell, 7);
 }
@@ -266,6 +274,12 @@
   padding: var(--ogrid-cell-padding, 4px 8px);
 }
 
+// Popover around a custom cellEditor component. Fluent limits its height to the screen.
+.popoverEditor {
+  box-sizing: border-box;
+  overflow: auto;
+}
+
 // Fluent-specific active cell override: qualify with .tableWrapper to raise specificity
 // above Fluent's row-hover background rules.
 .tableWrapper .activeCellContent {
@@ -292,19 +306,21 @@
 
 // ---- Fluent-specific: sticky header ----
 
+// All of its rows stick as one; cells that stuck by themselves would end up on
+// top of each other.
 .stickyHeader {
-  z-index: var(--ogrid-z-thead, 8);
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--ogrid-z-frozen-pinned, 9) + 1);
   background-color: var(--colorSubtleBackgroundSelected, var(--ogrid-header-bg, #f3f2f1));
 }
 
 .stickyHeader :global(.fui-TableHeaderCell) {
   position: sticky;
-  top: 0;
 }
 
 .stickyHeader .pinnedColLeft,
 .stickyHeader .pinnedColRight {
-  top: 0;
   z-index: var(--ogrid-z-pinned-header, 10);
 }
 
@@ -314,8 +330,9 @@
 
 .dataTable .pinnedColLeft {
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
-  border-right: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
+  border-inline-end: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
   box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.1);
+  &:dir(rtl) { box-shadow: -2px 0 4px -1px rgba(0, 0, 0, 0.1); }
 }
 
 .dataTable :global(.fui-TableHeader) .pinnedColLeft {
@@ -324,8 +341,9 @@
 
 .dataTable .pinnedColRight {
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
-  border-left: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
+  border-inline-start: 1px solid var(--colorNeutralStroke1, var(--ogrid-border, rgba(0, 0, 0, 0.12)));
   box-shadow: -2px 0 4px -1px rgba(0, 0, 0, 0.1);
+  &:dir(rtl) { box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.1); }
 }
 
 /* A right-pinned column draws its own left line. In the separate border model the
@@ -334,7 +352,7 @@
    that edge is hidden under the pinned column anyway. */
 .dataTable :global(.fui-TableHeaderCell):has(+ .pinnedColRight),
 .dataTable :global(.fui-TableCell):has(+ .pinnedColRight) {
-  border-right: none;
+  border-inline-end: none;
 }
 
 .dataTable :global(.fui-TableHeader) .pinnedColRight {

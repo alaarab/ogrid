@@ -1,7 +1,10 @@
 import * as React from 'react';
 import { GRID_CONTEXT_MENU_ITEMS, getContextMenuHandlers, getStructureMenuItems, getHidingMenuItems, getCellNoteMenuItems, getFreezeMenuItems, formatShortcut } from '../utils';
 import type { GridContextMenuHandlerProps } from '../utils';
+import { useOwnEscape } from '../hooks/useOwnEscape';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
+import { getFixedBox } from '../utils/overlayContainer';
+import { targetOf, viewOf } from '../utils/domScope';
 
 export interface GridContextMenuClassNames {
   contextMenu?: string;
@@ -137,29 +140,34 @@ export function GridContextMenu(props: GridContextMenuProps): React.ReactElement
   React.useEffect(() => {
     // Handle both mouse and touch click-outside to close the menu
     const handlePointerOutside = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(targetOf(e))) onClose();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    document.addEventListener('pointerdown', handlePointerOutside, true);
-    document.addEventListener('keydown', handleKeyDown, true);
+    const page = ref.current?.ownerDocument;
+    page?.addEventListener('pointerdown', handlePointerOutside, true);
+    page?.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.removeEventListener('pointerdown', handlePointerOutside, true);
-      document.removeEventListener('keydown', handleKeyDown, true);
+      page?.removeEventListener('pointerdown', handlePointerOutside, true);
+      page?.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [onClose]);
+  useOwnEscape(ref);
 
-  // Compute viewport-aware menu position to prevent overflow on small screens
-  const menuStyle = React.useMemo((): React.CSSProperties => {
-    const menuWidth = 200;
-    const menuHeight = (GRID_CONTEXT_MENU_ITEMS.length + structureItems.length + hidingItems.length + noteItems.length + freezeItems.length) * 44 + 16; // approx
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const left = x + menuWidth > vw ? Math.max(0, vw - menuWidth - 8) : x;
-    const top = y + menuHeight > vh ? Math.max(0, vh - menuHeight - 8) : y;
-    return { left, top };
-  }, [x, y, structureItems.length, hidingItems.length, noteItems.length, freezeItems.length]);
+  // Keep the menu on screen. Runs before paint, so it is never seen elsewhere.
+  const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties>({ left: x, top: y });
+  React.useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!menu) return;
+    const { width, height } = menu.getBoundingClientRect();
+    const box = getFixedBox(menu.parentElement ?? menu);
+    const { innerWidth, innerHeight } = viewOf(menu);
+    setMenuStyle({
+      left: Math.max(8, Math.min(x, innerWidth - width - 8)) - box.left,
+      top: Math.max(8, Math.min(y, innerHeight - height - 8)) - box.top,
+    });
+  }, [x, y]);
 
   return (
     <div

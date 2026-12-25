@@ -62,6 +62,11 @@ export class RowStore {
     this.byNumber.clear();
     return rows;
   }
+  /** Forget rows at the end that say nothing. Some programs write those in the last places a sheet has. */
+  trimEnd(): void {
+    const rows = this.list() as Row[];
+    while (rows[rows.length - 1]?.isBlank) this.byNumber.delete((rows.pop() as Row).index);
+  }
   /** Take a new set of rows, or the same ones after their numbers changed. */
   replace(rows: Row[]): void {
     this.order = rows;

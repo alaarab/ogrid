@@ -40,8 +40,9 @@ describe('Math functions', () => {
       expect(engine.getValue(1, 0)).toBe(60);
     });
 
-    it('should ignore strings in a range', () => {
-      expect(evalFormula('=SUM(1,"hello",3)')).toBe(4);
+    it('should take typed text for a number, and refuse other text', () => {
+      expect(evalFormula('=SUM(1,"5",TRUE)')).toBe(7);
+      expect((evalFormula('=SUM(1,"hello",3)') as FormulaError).type).toBe('#VALUE!');
     });
 
     it('should treat booleans as 1/0', () => {
@@ -76,7 +77,7 @@ describe('Math functions', () => {
     });
 
     it('should return #DIV/0! when no numeric values exist', () => {
-      const result = evalFormula('=AVERAGE("a","b")');
+      const result = evalFormula('=AVERAGE(C1:D1)');
       expect(result).toBeInstanceOf(FormulaError);
       expect((result as FormulaError).type).toBe('#DIV/0!');
     });
@@ -93,7 +94,7 @@ describe('Math functions', () => {
     });
 
     it('should return 0 when no numbers are provided', () => {
-      expect(evalFormula('=MIN("a","b")')).toBe(0);
+      expect(evalFormula('=MIN(C1:D1)')).toBe(0);
     });
 
     it('should handle negative numbers', () => {
@@ -108,7 +109,7 @@ describe('Math functions', () => {
     });
 
     it('should return 0 when no numbers are provided', () => {
-      expect(evalFormula('=MAX("a","b")')).toBe(0);
+      expect(evalFormula('=MAX(C1:D1)')).toBe(0);
     });
 
     it('should handle negative numbers', () => {
@@ -137,8 +138,8 @@ describe('Math functions', () => {
       expect(evalFormula('=COUNTA(1,"hello",TRUE)')).toBe(3);
     });
 
-    it('should not count empty strings', () => {
-      expect(evalFormula('=COUNTA("",1)')).toBe(1);
+    it('counts empty text, as it is not a blank cell', () => {
+      expect(evalFormula('=COUNTA("",1)')).toBe(2);
     });
 
     it('should not count null cells', () => {
@@ -197,8 +198,9 @@ describe('Math functions', () => {
       expect(evalFormula('=FLOOR(4.8,1)')).toBe(4);
     });
 
-    it('should return 0 when significance is 0', () => {
-      expect(evalFormula('=FLOOR(4.8,0)')).toBe(0);
+    it('should return #DIV/0! when significance is 0', () => {
+      expect((evalFormula('=FLOOR(4.8,0)') as FormulaError).type).toBe('#DIV/0!');
+      expect((evalFormula('=FLOOR(4.8,-1)') as FormulaError).type).toBe('#NUM!');
     });
 
     it('should round down to the nearest multiple', () => {

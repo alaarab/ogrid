@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { IActiveCell, IColumnDef, IGridCellNavigator, ISelectionRange } from '../types';
 import type { IFormulaRowMap, ISheetReferenceRange } from '@alaarab/ogrid-core';
 import { useLatestRef } from './useLatestRef';
+import { elementAt, viewOf } from '../utils/domScope';
 
 export interface UseSheetSelectionParams<T> {
   wrapperRef: React.RefObject<HTMLElement | null>;
@@ -46,9 +47,8 @@ function firstVisibleRow(wrapper: HTMLElement | null): number {
 }
 
 /** Index from the header under the pointer, read from `attr`. */
-function headerIndexAt(x: number, y: number, attr: string): number | null {
-  if (typeof document.elementFromPoint !== 'function') return null;
-  const el = document.elementFromPoint(x, y)?.closest(`[${attr}]`);
+function headerIndexAt(wrapper: HTMLElement | null, x: number, y: number, attr: string): number | null {
+  const el = elementAt(wrapper, x, y)?.closest(`[${attr}]`);
   const value = Number(el?.getAttribute(attr));
   return el && Number.isFinite(value) ? value : null;
 }
@@ -94,21 +94,22 @@ export function useSheetSelection<T>(params: UseSheetSelectionParams<T>): UseShe
     dragCleanupRef.current?.();
     const attr = axis === 'col' ? COLUMN_HEADER_INDEX_ATTR : ROW_HEADER_INDEX_ATTR;
     let last = index;
+    const view = viewOf(wrapperRef.current);
     const onMove = (ev: PointerEvent) => {
-      const at = headerIndexAt(ev.clientX, ev.clientY, attr);
+      const at = headerIndexAt(wrapperRef.current, ev.clientX, ev.clientY, attr);
       if (at == null || at === last) return;
       last = at;
       select(at);
     };
     const cleanup = () => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', cleanup, true);
-      window.removeEventListener('pointercancel', cleanup, true);
+      view.removeEventListener('pointermove', onMove, true);
+      view.removeEventListener('pointerup', cleanup, true);
+      view.removeEventListener('pointercancel', cleanup, true);
       dragCleanupRef.current = null;
     };
-    window.addEventListener('pointermove', onMove, true);
-    window.addEventListener('pointerup', cleanup, true);
-    window.addEventListener('pointercancel', cleanup, true);
+    view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('pointerup', cleanup, true);
+    view.addEventListener('pointercancel', cleanup, true);
     dragCleanupRef.current = cleanup;
   }, [p]);
 

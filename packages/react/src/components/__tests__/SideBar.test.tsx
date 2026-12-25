@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import '@testing-library/jest-dom';
 import { SideBar, type SideBarProps } from '../SideBar';
 import type { IFilters, FilterValue } from '../../types';
 

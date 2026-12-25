@@ -165,11 +165,13 @@ export function workerBody(): void {
         if (spec === undefined) continue;
         const columnIndex = spec.columnIndex;
         let isDateSort = false;
+        let isNumeric = false;
         for (let i = 0; i < columnMeta.length; i++) {
           const meta = columnMeta[i];
           if (meta === undefined) continue;
           if (meta.index === columnIndex) {
             isDateSort = meta.type === 'date';
+            isNumeric = meta.type === 'numeric';
             break;
           }
         }
@@ -180,7 +182,7 @@ export function workerBody(): void {
           const r = indices[i];
           if (r === undefined) continue;
           const v = values[r]?.[columnIndex] ?? null;
-          keys[r] = isDateSort ? toDateTimestamp(v) : toSortKey(v);
+          keys[r] = isDateSort ? toDateTimestamp(v) : toSortKey(v, isNumeric);
         }
         levels.push([keys, isDateSort, spec.direction === 'asc' ? 1 : -1]);
       }

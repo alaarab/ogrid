@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { sharedFormula } from './excelJsTypes';
 
 /** Excel's dynamic-array OOXML: independent of ExcelJS's legacy array writer.
  * XLDAPR is the second metadata type/record to exercise index preservation. */
@@ -7,7 +8,7 @@ export async function dynamicArrayFixture(): Promise<Blob> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Arrays');
   ws.addRows([[3, 1], [null, 2], [null, 3]]);
-  ws.getCell('B1').value = { formula: '_xlfn.SEQUENCE(A1)', shareType: 'array', ref: 'B1:B3', result: 1 };
+  ws.getCell('B1').value = sharedFormula({ formula: '_xlfn.SEQUENCE(A1)', shareType: 'array', ref: 'B1:B3', result: 1 });
   const zip = await JSZip.loadAsync(await wb.xlsx.writeBuffer());
   const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata';
@@ -18,5 +19,5 @@ export async function dynamicArrayFixture(): Promise<Blob> {
   zip.file('xl/_rels/workbook.xml.rels', rels.replace('</Relationships>', `<Relationship Id="rIdMetadata" Type="${rel}" Target="metadata.xml"/></Relationships>`));
   const types = await zip.file('[Content_Types].xml')!.async('string');
   zip.file('[Content_Types].xml', types.replace('</Types>', '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/></Types>'));
-  return new Blob([await zip.generateAsync({ type: 'uint8array' })]);
+  return new Blob([await zip.generateAsync({ type: 'arraybuffer' })]);
 }

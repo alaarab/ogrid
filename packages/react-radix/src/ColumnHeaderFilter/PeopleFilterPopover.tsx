@@ -37,7 +37,7 @@ function UserAvatar({ user, size = 32 }: { user: UserLike; size?: number }) {
   );
 }
 
-export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
+export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = /* @__PURE__ */ Object.assign<React.FC<PeopleFilterPopoverProps>, { displayName: string }>(({
   inputLabel,
   selectedUser,
   searchText,
@@ -127,6 +127,4 @@ export const PeopleFilterPopover: React.FC<PeopleFilterPopoverProps> = ({
       </div>
     )}
   </>
-);
-
-PeopleFilterPopover.displayName = 'PeopleFilterPopover';
+), { displayName: 'PeopleFilterPopover' });

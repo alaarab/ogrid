@@ -6,6 +6,7 @@ import type { FilterOption } from '@alaarab/ogrid-core';
  * Uses inline styles for framework-agnostic rendering.
  */
 import * as React from 'react';
+import { useInstanceId } from '../hooks/useInstanceId';
 import type { IColumnDefinition, SideBarPanelId, IFilters, FilterValue } from '../types';
 
 /** Describes a filterable column for the sidebar filters panel. */
@@ -120,9 +121,6 @@ const multiSelectContainerStyle: React.CSSProperties = { maxHeight: 120, overflo
 
 const multiSelectLabelStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, padding: '1px 0', cursor: 'pointer', fontSize: 13 };
 
-// React 17 compatible stable id (no useId).
-let sideBarIdCounter = 0;
-
 export function SideBar(props: SideBarProps): React.ReactElement {
   const {
     activePanel,
@@ -145,7 +143,7 @@ export function SideBar(props: SideBarProps): React.ReactElement {
     onPanelChange(activePanel === panel ? null : panel);
   };
 
-  const [baseId] = React.useState(() => `ogrid-sidebar-${++sideBarIdCounter}`);
+  const baseId = useInstanceId('ogrid-sidebar');
   const tabId = (panel: SideBarPanelId) => `${baseId}-tab-${panel}`;
   const panelId = (panel: SideBarPanelId) => `${baseId}-panel-${panel}`;
 

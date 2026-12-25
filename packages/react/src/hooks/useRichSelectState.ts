@@ -22,6 +22,7 @@ export interface UseRichSelectStateResult {
   searchText: string;
   setSearchText: (text: string) => void;
   filteredValues: unknown[];
+  /** -1 while nothing is searched and the current value is not one of the choices. */
   highlightedIndex: number;
   handleKeyDown: (e: React.KeyboardEvent) => void;
   selectValue: (value: unknown) => void;
@@ -38,8 +39,8 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
   const [searchText, setSearchTextState] = useState(params.initialSearchText ?? '');
   // Opening with search text highlights the first match, not the current value.
   const searchingRef = useRef(!!params.initialSearchText);
-  const initialIndex = searchingRef.current ? 0 : values.findIndex((v) => String(v) === String(initialValue));
-  const [highlightedIndex, setHighlightedIndex] = useState(Math.max(initialIndex, 0));
+  const currentIndex = values.findIndex((v) => String(v) === String(initialValue));
+  const [highlightedIndex, setHighlightedIndex] = useState(searchingRef.current ? 0 : currentIndex);
 
   // Compare the choices themselves: apps often pass a new array on every render.
   const choices = useMemo(() => values.map(String).join('\n'), [values]);
@@ -48,15 +49,14 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
   // biome-ignore lint/correctness/useExhaustiveDependencies: choices stands for the contents of valuesRef
   useEffect(() => {
     if (searchingRef.current) return;
-    const idx = valuesRef.current.findIndex((v) => String(v) === String(initialValue));
-    setHighlightedIndex(Math.max(idx, 0));
+    setHighlightedIndex(valuesRef.current.findIndex((v) => String(v) === String(initialValue)));
   }, [initialValue, choices, valuesRef]);
 
-  // The highlight indexes the filtered list, so any search change restarts it at the top.
+  // The highlight indexes the filtered list, so a search restarts it at the top.
   const setSearchText = useCallback((text: string) => {
     setSearchTextState(text);
-    setHighlightedIndex(0);
-  }, []);
+    setHighlightedIndex(text.trim() ? 0 : currentIndex);
+  }, [currentIndex]);
 
   const getDisplayText = useCallback(
     (value: unknown): string => getSelectDisplayText(value, formatValue),
@@ -79,6 +79,11 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (isImeKeyEvent(e)) return;
+      // Enter and Tab without a search or a move keep the value, also one that is not a choice.
+      const commitHighlighted = () => {
+        if (!searchText.trim() && highlightedIndex === currentIndex) selectValue(initialValue);
+        else if (highlightedIndex < filteredValues.length) selectValue(filteredValues[highlightedIndex]);
+      };
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
@@ -91,16 +96,12 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
         case 'Enter':
           e.preventDefault();
           e.stopPropagation();
-          if (filteredValues.length > 0 && highlightedIndex < filteredValues.length) {
-            selectValue(filteredValues[highlightedIndex]);
-          }
+          commitHighlighted();
           break;
         case 'Tab':
           // Commit like Enter but let Tab bubble so the grid moves to the next cell.
           e.preventDefault();
-          if (filteredValues.length > 0 && highlightedIndex < filteredValues.length) {
-            selectValue(filteredValues[highlightedIndex]);
-          }
+          commitHighlighted();
           break;
         case 'Escape':
           e.preventDefault();
@@ -109,7 +110,7 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
           break;
       }
     },
-    [filteredValues, highlightedIndex, selectValue, onCancel]
+    [filteredValues, searchText, highlightedIndex, currentIndex, initialValue, selectValue, onCancel]
   );
 
   return {

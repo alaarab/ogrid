@@ -1,5 +1,5 @@
 import { FormulaError, type ASTNode, type IFormulaContext, type IEvaluator, type IFormulaFunction } from '../types';
-import { compareValues, evalArg, logicalValue, toNumber } from '../evaluator';
+import { compareForSort, evalArg, logicalValue, toNumber } from '../evaluator';
 import { asArray, checkArraySize, transpose } from '../arrays';
 
 function numberArg(args: ASTNode[], index: number, fallback: number, context: IFormulaContext, evaluator: IEvaluator): number | FormulaError {
@@ -99,7 +99,7 @@ export function registerDynamicArrayFunctions(registry: Map<string, IFormulaFunc
       if (byCol instanceof FormulaError) return byCol;
       const array = byCol ? transpose(asArray(value)) : asArray(value);
       if (index < 1 || index > (array[0]?.length ?? 0) || (order !== 1 && order !== -1)) return new FormulaError('#VALUE!', 'Invalid sort arguments');
-      const result = array.slice().sort((a, b) => { context.consumeWork?.(1); return order * compareValues(a[Math.trunc(index) - 1], b[Math.trunc(index) - 1]); });
+      const result = array.slice().sort((a, b) => { context.consumeWork?.(1); return compareForSort(a[Math.trunc(index) - 1], b[Math.trunc(index) - 1], order); });
       return byCol ? transpose(result) : result;
     },
   });
@@ -127,7 +127,7 @@ export function registerDynamicArrayFunctions(registry: Map<string, IFormulaFunc
       const indices = rows.map((_, i) => i).sort((a, b) => {
         for (const key of keys) {
           context.consumeWork?.(1);
-          const comparison = key.order * compareValues(key.values[a], key.values[b]);
+          const comparison = compareForSort(key.values[a], key.values[b], key.order);
           if (comparison) return comparison;
         }
         return a - b;

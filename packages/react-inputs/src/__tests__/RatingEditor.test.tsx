@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { StrictMode } from 'react';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -36,10 +35,8 @@ function renderEditor(overrides: Partial<RatingEditorTestProps> = {}) {
   return { ...result, props };
 }
 
-function getStarButtons(): HTMLButtonElement[] {
-  return screen.getAllByRole('button').filter(
-    (btn) => btn.textContent !== 'Clear',
-  ) as HTMLButtonElement[];
+function getStars(): Element[] {
+  return [...screen.getByRole('slider').children];
 }
 
 // ---------- Tests ----------
@@ -52,16 +49,16 @@ describe('RatingEditor', () => {
       expect(() => renderEditor()).not.toThrow();
     });
 
-    it('renders the default 5 star buttons', () => {
+    it('renders the default 5 stars', () => {
       renderEditor();
-      const starButtons = getStarButtons();
-      expect(starButtons).toHaveLength(5);
+      const stars = getStars();
+      expect(stars).toHaveLength(5);
     });
 
     it('renders custom maxStars count', () => {
       renderEditor({ cellEditorParams: { maxStars: 3 } });
-      const starButtons = getStarButtons();
-      expect(starButtons).toHaveLength(3);
+      const stars = getStars();
+      expect(stars).toHaveLength(3);
     });
 
     it('renders a Clear button', () => {
@@ -115,9 +112,9 @@ describe('RatingEditor', () => {
     it('clicking a star calls onValueChange', async () => {
       const user = userEvent.setup();
       const { props } = renderEditor({ value: 0 });
-      const starButtons = getStarButtons();
+      const stars = getStars();
 
-      await user.click(starButtons[0]!);
+      await user.click(stars[0]!);
 
       expect(props.onValueChange).toHaveBeenCalled();
     });
@@ -125,9 +122,9 @@ describe('RatingEditor', () => {
     it('clicking a star auto-commits via setTimeout', async () => {
       const user = userEvent.setup();
       const { props } = renderEditor({ value: 0 });
-      const starButtons = getStarButtons();
+      const stars = getStars();
 
-      await user.click(starButtons[2]!);
+      await user.click(stars[2]!);
 
       await act(async () => {
         await new Promise((r) => setTimeout(r, 10));
@@ -169,7 +166,7 @@ describe('RatingEditor', () => {
       const user = userEvent.setup();
       const { props } = renderEditor({ value: 3 });
 
-      const root = screen.getAllByRole('button')[0]!.closest('div[tabindex]') as HTMLElement;
+      const root = screen.getByRole('slider');
       root.focus();
 
       await user.keyboard('{Escape}');
@@ -181,7 +178,7 @@ describe('RatingEditor', () => {
       const user = userEvent.setup();
       const { props } = renderEditor({ value: 3 });
 
-      const root = screen.getAllByRole('button')[0]!.closest('div[tabindex]') as HTMLElement;
+      const root = screen.getByRole('slider');
       root.focus();
 
       await user.keyboard('{Enter}');
@@ -218,5 +215,13 @@ describe('RatingEditor', () => {
       expect(props.onValueChange).toHaveBeenCalledTimes(1);
       expect(props.onValueChange).toHaveBeenCalledWith(4);
     });
+  });
+
+  it('Enter on the Clear button clears the rating', async () => {
+    const { props } = renderEditor({ value: 3 });
+    screen.getByText('Clear').focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
   });
 });

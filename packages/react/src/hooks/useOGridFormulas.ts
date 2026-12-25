@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { cellEditText } from '@alaarab/ogrid-core';
 import { getCellValue } from '../utils';
 import { useFormulaBar } from './useFormulaBar';
-import { useFormulaEngine } from './useFormulaEngine';
+import { namedRangeNames, readHostFormulaEngine, useFormulaEngine } from './useFormulaEngine';
 import { useLatestRef } from './useLatestRef';
 import { useOGridActiveCell } from './useOGridActiveCell';
 import { formulasFollowData } from './undoRouting';
@@ -38,6 +39,7 @@ export function useOGridFormulaBar<T>(
   activeCell: Pick<UseOGridActiveCellState, 'activeCellRef' | 'activeCellCoords'>,
   /** Name box navigation; without it the formula bar's name box is read-only. */
   onNameBoxNavigate?: (text: string) => boolean,
+  sheetName?: string,
 ): UseOGridFormulaBarState {
   const engineEnabled = engine.enabled;
   const engineGetFormula = engine.getFormula;
@@ -47,7 +49,8 @@ export function useOGridFormulaBar<T>(
     const item = sheetItems[row];
     const colDef = columns[col];
     if (item === undefined || colDef === undefined) return undefined;
-    return getCellValue(item, colDef);
+    const value = getCellValue(item, colDef);
+    return cellEditText(value, item, colDef) ?? value;
   }, [sheetItems, columns]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: formulaVersion is the deliberate trigger — a recalc or formula edit must refresh the bar's text
   const getFormulaForBar = useCallback(
@@ -75,6 +78,7 @@ export function useOGridFormulaBar<T>(
     getFormula: engineEnabled ? getFormulaForBar : undefined,
     getRawValue,
     setFormula: engineEnabled ? writeFromBar : undefined,
+    sheet: sheetName,
     onCellValueChanged: writeValueFromBar,
   });
   // The bar only enters edit mode on a cell the grid lets the user edit.
@@ -120,6 +124,7 @@ export function useOGridFormulas<T>(
   props: Pick<
     IOGridProps<T>,
     'formulas' | 'initialFormulas' | 'onFormulaRecalc' | 'formulaFunctions' | 'namedRanges' | 'formulaLimits' | 'sheets' | 'onUndo' | 'mergedCells' | 'getRowId' | 'formulaDataAccessor'
+    | 'formulaEngine' | 'onCellsMoved' | 'onCellsCopied' | 'onPasteOverflow' | 'activeSheet' | 'sheetName' | 'sheetDefs'
   >,
   sheetItems: T[],
   columns: IColumnDef<T>[],
@@ -127,12 +132,15 @@ export function useOGridFormulas<T>(
   nameBox?: Pick<UseOGridNameBoxResult, 'navigate'>,
   /** Whether a sheet row is hidden (SUBTOTAL 101-111). */
   isRowHidden?: (row: number) => boolean,
+  /** Whether one of the grid's filters hides a sheet row (SUBTOTAL 1-11 as well). */
+  isRowFiltered?: (row: number) => boolean,
+  rowsAbove = 0,
 ) {
   const { formulas, initialFormulas, onFormulaRecalc, formulaFunctions, namedRanges, formulaLimits, sheets } = props;
-  const { mergedCells, getRowId } = props;
+  const { mergedCells, getRowId, formulaEngine: host, onCellsMoved, onCellsCopied, onPasteOverflow } = props;
   const isCellMerged = useMemo(() => {
     if (!formulas || !mergedCells?.length) return undefined;
-    const rows = new Map(sheetItems.map((item, row) => [getRowId(item), row]));
+    const rows = new Map(sheetItems.flatMap((item, row) => item === undefined ? [] : [[getRowId(item), row] as const]));
     const cols = new Map(columns.map((column, col) => [column.columnId, col]));
     const bounds = mergedCells.map(merge => ({
       row: rows.get(merge.rowId) ?? -1, col: cols.get(merge.columnId) ?? -1,
@@ -140,13 +148,14 @@ export function useOGridFormulas<T>(
     })).filter(b => b.row >= 0 && b.col >= 0);
     return (col: number, row: number) => bounds.some(b => row >= b.row && row < b.row + b.rows && col >= b.col && col < b.col + b.cols);
   }, [formulas, mergedCells, getRowId, sheetItems, columns]);
-  const [formulaVersion, setFormulaVersion] = useState(0);
+  const [ownVersion, setFormulaVersion] = useState(0);
+  const formulaVersion = host?.version ?? ownVersion;
   const wrappedOnFormulaRecalc = useCallback((result: IRecalcResult) => {
     setFormulaVersion(v => v + 1);
     onFormulaRecalc?.(result);
   }, [onFormulaRecalc]);
-  const formulaEngine = useFormulaEngine({
-    formulas,
+  const ownEngine = useFormulaEngine({
+    formulas: formulas && !host,
     items: sheetItems,
     flatColumns: columns,
     initialFormulas,
@@ -157,13 +166,31 @@ export function useOGridFormulas<T>(
     sheets,
     formulasFromData: formulasFollowData(props.onUndo != null),
     isRowHidden,
+    isRowFiltered,
     isCellMerged,
     formulaDataAccessor: props.formulaDataAccessor,
+    activeSheet: props.activeSheet,
+    rowsAbove,
   });
+  const hostEngine = host?.engine;
+  const hostAccessor = host?.accessor;
+  const hostSheet = host?.sheet;
+  // Someone else's formulas follow the grid's filters if they can.
+  useLayoutEffect(() => {
+    if (!hostAccessor?.setRowFilter || !isRowFiltered) return;
+    hostAccessor.setRowFilter(isRowFiltered);
+    return () => hostAccessor.setRowFilter?.(undefined);
+  }, [hostAccessor, isRowFiltered]);
+  const formulaEngine = useMemo(() => formulas && hostEngine && hostAccessor
+    ? readHostFormulaEngine({ engine: hostEngine, accessor: hostAccessor, sheet: hostSheet }, namedRangeNames(namedRanges))
+    : ownEngine, [formulas, hostEngine, hostAccessor, hostSheet, namedRanges, ownEngine]);
+  const sheetItemsRef = useLatestRef(sheetItems);
+  const getSheetItems = useCallback(() => sheetItemsRef.current, [sheetItemsRef]);
 
+  const sheetName = props.sheetName ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
   const activeCell = useOGridActiveCell();
   const { formulaBarState, formulaCellWriterRef, formulaBarEl } = useOGridFormulaBar(
-    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate,
+    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName,
   );
 
   const dgFormulaProps = useMemo(() => ({
@@ -174,6 +201,14 @@ export function useOGridFormulas<T>(
     getFormula: formulaEngine.enabled ? formulaEngine.getFormula : undefined,
     setFormula: formulaEngine.enabled ? formulaEngine.setFormula : undefined,
     onFormulaCellChanged: formulaEngine.enabled ? formulaEngine.onCellChanged : undefined,
+    getAllFormulas: formulaEngine.enabled ? formulaEngine.getAllFormulas : undefined,
+    getSheetItems,
+    formulaNames: formulaEngine.names,
+    sheetName,
+    onCellsMoved,
+    onCellsCopied,
+    onPasteOverflow,
+    copyOwner: host?.engine,
     getPrecedents: formulaEngine.enabled ? formulaEngine.getPrecedents : undefined,
     getDependents: formulaEngine.enabled ? formulaEngine.getDependents : undefined,
     getAuditTrail: formulaEngine.enabled ? formulaEngine.getAuditTrail : undefined,
@@ -182,7 +217,7 @@ export function useOGridFormulas<T>(
     onFormulaInsertReference: formulaBarState.insertReference,
     formulaRowMap,
     formulaCellWriterRef: formulas ? formulaCellWriterRef : undefined,
-  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef]);
+  }), [formulas, formulaEngine, formulaVersion, formulaBarState.referencedCells, formulaBarState.insertReference, formulaRowMap, formulaCellWriterRef, getSheetItems, onCellsMoved, onCellsCopied, onPasteOverflow, host?.engine, sheetName]);
 
   return {
     dgFormulaProps, formulaBarEl, activeCellRef: activeCell.activeCellRef, onActiveCellChange: activeCell.onActiveCellChange,

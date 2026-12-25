@@ -69,6 +69,8 @@ export interface UseDataGridTableOrchestrationResult<T> {
   getRowSize: UseVirtualScrollResult['getRowSize'];
   /** Ref callback measuring a rendered row (virtual scroll with wrapped text). */
   measureRowRef?: UseVirtualScrollResult['measureRowRef'];
+  /** Virtual rows are not measured, so their content must not grow them. */
+  fixedRowHeight: boolean;
 
   // Row heights (row resize, controlled `rowHeights`)
   /** Row-number resize handle pointer-down; undefined when rows can't be resized. */

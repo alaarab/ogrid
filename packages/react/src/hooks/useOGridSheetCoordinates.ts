@@ -20,7 +20,7 @@ export interface UseOGridSheetCoordinatesState<T> {
  * Sheet coordinates (formulas, A1 references, row numbers, name box).
  * A formula row is the record's index in the full client-side data, not its
  * position on screen, so formulas stay with their record through sort, filter
- * and paging. Server-side grids only hold the current page, so there the sheet
+ * and paging. Rows of the sheet above the data are holes in `sheetItems`. Server-side grids only hold the current page, so there the sheet
  * row is the absolute row in the server's order.
  */
 export function useOGridSheetCoordinates<T>(
@@ -31,6 +31,8 @@ export function useOGridSheetCoordinates<T>(
   pagination: { page: number; pageSize: PageSize },
   getRowId: (item: T) => RowId,
   preserveRowOrder = false,
+  /** Rows of the sheet above the data, see `firstRowNumber`. */
+  rowsAbove = 0,
 ): UseOGridSheetCoordinatesState<T> {
   const { displayItems, windowed } = dataFetching;
   const pageOffset = resolveSheetPageOffset(isServerSide, pagination.page, pagination.pageSize);
@@ -45,16 +47,16 @@ export function useOGridSheetCoordinates<T>(
     return ids.map(id => byId.get(id) as T);
   }, [displayData, getRowId, preserveRowOrder, isServerSide]);
   const sheetItems = useMemo(
-    () => resolveSheetItems(windowed, isServerSide, formulaData, displayItems, pageOffset),
-    [windowed, isServerSide, formulaData, displayItems, pageOffset]
+    () => resolveSheetItems(windowed, isServerSide, formulaData, displayItems, pageOffset, rowsAbove),
+    [windowed, isServerSide, formulaData, displayItems, pageOffset, rowsAbove]
   );
   const sheetRowById = useMemo(
     () => (!spreadsheetMode || isServerSide ? null : buildSheetRowIndex(sheetItems, getRowId)),
     [spreadsheetMode, isServerSide, sheetItems, getRowId]
   );
   const formulaRowMap = useMemo(
-    () => selectFormulaRowMap(spreadsheetMode, windowed ? windowed.rowCount : null, sheetRowById, pageOffset, displayItems, getRowId),
-    [spreadsheetMode, windowed, sheetRowById, pageOffset, displayItems, getRowId]
+    () => selectFormulaRowMap(spreadsheetMode, windowed ? windowed.rowCount : null, sheetRowById, pageOffset, displayItems, getRowId, rowsAbove),
+    [spreadsheetMode, windowed, sheetRowById, pageOffset, displayItems, getRowId, rowsAbove]
   );
   return { sheetItems, formulaRowMap };
 }

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: OGrid Props
+description: Every prop of the OGrid component, with its type, default and meaning
 ---
 
 # OGrid Props
@@ -46,7 +47,7 @@ sort / filter / page props as plain hook parameters, and the
 | `sort` | `{ field: string; direction: 'asc' \| 'desc' }` | `undefined` | Controlled sort state. When provided, the grid uses this value and calls `onSortChange` when the user clicks a sortable column header. |
 | `onSortChange` | `(sort: { field: string; direction: 'asc' \| 'desc' }) => void` | `undefined` | Callback fired when the user changes the sort. Required for controlled sort mode. |
 | `defaultSortBy` | `string` | first sortable column | Column ID to sort by initially in uncontrolled mode. Columns with `sortable: false` are never used as the default. |
-| `defaultSortDirection` | `'asc' \| 'desc'` | `undefined` | Initial sort direction in uncontrolled mode. Used together with `defaultSortBy`. |
+| `defaultSortDirection` | `'asc' \| 'desc'` | `'asc'` | Initial sort direction in uncontrolled mode. Used together with `defaultSortBy`. |
 | `sortModel` | `ISortModelItem[]` | `undefined` | Controlled multi-level sort (`{ field, direction }` levels, primary first). Takes precedence over `sort`. |
 | `onSortModelChange` | `(sortModel: ISortModelItem[]) => void` | `undefined` | Called with every sort level when the sort changes (Shift+click a header or **Add to sort** adds levels). |
 | `defaultSortModel` | `ISortModelItem[]` | `undefined` | Initial multi-level sort in uncontrolled mode. Takes precedence over `defaultSortBy`. |
@@ -69,7 +70,7 @@ sort / filter / page props as plain hook parameters, and the
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `page` | `number` | `undefined` | Controlled current page (1-based). |
-| `pageSize` | `number` | `undefined` | Controlled page size. |
+| `pageSize` | `number \| 'all'` | `undefined` | Controlled page size. `'all'` shows every row on one page. |
 | `onPageChange` | `(page: number) => void` | `undefined` | Callback fired when the user navigates to a different page. |
 | `onPageSizeChange` | `(size: number \| 'all') => void` | `undefined` | Callback fired when the user changes the page size. |
 | `defaultPageSize` | `number \| 'all'` | `25` | Initial page size in uncontrolled mode. `'all'` shows every row on one page. |
@@ -93,12 +94,53 @@ sort / filter / page props as plain hook parameters, and the
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `editable` | `boolean` | `false` | Whether inline cell editing is enabled globally. Individual columns can override this via `IColumnDef.editable`. |
-| `onCellValueChanged` | `(event: ICellValueChangedEvent<T>) => void` | `undefined` | Callback fired after a cell value is committed. The event contains `item`, `columnId`, `oldValue`, `newValue`, and `rowIndex`. |
+| `editable` | `boolean` | `false` | Turns on inline cell editing. Needs `onCellValueChanged`: without it no cell opens an editor. A column can be excluded with `IColumnDef.editable: false`. |
+| `onCellValueChanged` | `(event: ICellValueChangedEvent<T>) => void` | `undefined` | Called for each edited cell. The grid doesn't change your rows: put `newValue` into your data here. `event.item` is the row as it was before the edit. See [ICellValueChangedEvent](./types#icellvaluechangedeventt). |
 | `onUndo` | `() => void` | `undefined` | Callback fired when the user triggers undo (Ctrl+Z or context menu). Replaces the grid's internal history; with `formulas`, formula edits then arrive through `onCellValueChanged` as formula text (see [Formulas](../features/formulas#undo-with-host-controlled-history)). |
 | `onRedo` | `() => void` | `undefined` | Callback fired when the user triggers redo (Ctrl+Y or context menu). |
 | `canUndo` | `boolean` | `false` | Whether undo is available. Controls the enabled state of the undo context menu item. |
 | `canRedo` | `boolean` | `false` | Whether redo is available. Controls the enabled state of the redo context menu item. |
+
+## Data Validation
+
+See [Data Validation](../features/data-validation).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `dataValidations` | `IDataValidationRule<T>[]` | `undefined` | Validation rules: lists, numbers, dates, text length and custom formulas. |
+| `onDataValidationsChange` | `(rules: IDataValidationRule<T>[]) => void` | `undefined` | Called with the full new list when the user changes the rules. |
+| `allowValidationEditing` | `boolean` | `false` | Adds "Data validation…" to the cell context menu. Without `onDataValidationsChange`, the grid keeps the changed rules itself. |
+| `circleInvalidData` | `boolean` | `false` | Draws a red ellipse around cells whose current value breaks a rule. |
+| `onValidationFail` | `OnValidationFail<T>` | `undefined` | Called when a value breaks a rule. Return `true` to accept a warning for a value written through the API. |
+| `validationSourceResolver` | `IDataValidationContext<T>['resolveSource']` | `undefined` | Reads list sources that lie outside this grid, for example on another sheet of a workbook. |
+
+## Find & Replace
+
+See [Find & Replace](../features/find-replace).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `findReplace` | `boolean` | `false` | Opens a find panel with Ctrl+F and a replace panel with Ctrl+H while the grid has focus. |
+
+## Conditional Formatting
+
+See [Conditional Formatting](../features/conditional-formatting).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `conditionalFormats` | `IConditionalFormatRule<T>[]` | `undefined` | Highlight rules, color scales, data bars and icon sets. `formula` rules need `formulas`. |
+
+## Cell Notes
+
+See [Cell Notes](../features/cell-notes).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `cellNotes` | `ICellNote[]` | `undefined` | Controlled notes. A note sits on one cell (`rowId`, `columnId`). |
+| `defaultCellNotes` | `ICellNote[]` | `undefined` | Starting notes when `cellNotes` is not set. |
+| `onCellNotesChange` | `(notes: ICellNote[]) => void` | `undefined` | Called with the full new list after a note is added, edited or deleted. |
+| `cellNotesEditable` | `boolean` | `true` with `onCellNotesChange`, else `false` | Lets users add, edit and delete notes (context menu, Shift+F2). |
+| `cellNoteAuthor` | `string` | `undefined` | Author written on the notes that the user creates. |
 
 ## Structure Editing
 
@@ -123,6 +165,29 @@ See [Structure Editing](../features/structure-editing).
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `cellSelection` | `boolean` | `true` | Whether cell selection (active cell, range selection, drag selection) is enabled. When `false`, clicking cells does not highlight them. |
+| `onCellSelectionChange` | `(selection: ICellSelection \| null) => void` | `undefined` | Called when other cells are selected, also when sorting puts other rows in their place. The selection has `rowIds`, `columnIds` and `activeCell`; it is `null` when no cell is selected. |
+
+## Merged Cells
+
+See [Merged Cells](../features/merged-cells).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `mergedCells` | `IMergedCell[]` | `undefined` | Cells that span several displayed rows (`rowSpan`) or visible columns (`colSpan`). |
+
+## Frozen Rows and Columns
+
+See [Frozen Rows](../features/frozen-rows).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `frozenRows` | `number` | `undefined` | Controlled number of displayed rows that stay below the header while the body scrolls. |
+| `defaultFrozenRows` | `number` | `0` | Starting number of frozen rows when `frozenRows` is not set. |
+| `onFrozenRowsChange` | `(rows: number) => void` | `undefined` | Called when the user changes the frozen rows from the Freeze menu. |
+| `frozenColumns` | `number` | `undefined` | Controlled number of visible columns frozen at the left. They are pinned columns. |
+| `defaultFrozenColumns` | `number` | `0` | Starting number of frozen columns when `frozenColumns` is not set. |
+| `onFrozenColumnsChange` | `(columns: number) => void` | `undefined` | Called when the user changes the frozen columns from the Freeze menu. |
+| `allowFreeze` | `boolean` | `false` | Adds the Freeze commands to the cell context menu. |
 
 ## Row Selection
 
@@ -148,13 +213,25 @@ See [Structure Editing](../features/structure-editing).
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `columnChooser` | `boolean \| 'toolbar' \| 'sidebar'` | `true` | Where to render the column chooser. `true`/`'toolbar'` shows it in the toolbar. `'sidebar'` moves it to the sidebar columns panel. `false` hides it entirely. |
+| `columnChooser` | `boolean \| 'toolbar' \| 'sidebar' \| 'external'` | `true` | Where to render the column chooser. `true`/`'toolbar'` shows it in the toolbar. `'sidebar'` moves it to the sidebar columns panel. `'external'` renders none, for a [`<ColumnChooser>`](./components-column-chooser) that you place yourself. `false` hides it entirely. |
 
 ## Column Reordering
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `columnReorder` | `boolean` | `false` | Enable column reordering: drag a header, or use Move left / Move right in the header menu. See [Column Reordering](../features/column-reordering). |
+
+## Dragging Rows and Cells
+
+See [Drag and Drop](../features/drag-and-drop).
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `rowDragging` | `boolean` | `false` | Drag rows by their row number to reorder them. Shows row numbers. Off while the grid is sorted. |
+| `onRowOrderChange` | `(event: IRowOrderChange<T>) => void` | `undefined` | Called with the complete new row order. Without it the grid keeps the order itself. |
+| `rangeMove` | `boolean` | `false` | Drag the border of the selection to move the selected cells. Hold Ctrl or Cmd to copy them. |
+| `cellDrop` | `boolean` | `false` | Accepts drops from outside the grid. Without `onCellDrop`, dropped text is written to the cell. |
+| `onCellDrop` | `(event: ICellDropEvent<T>) => void` | `undefined` | Handles a drop yourself. The grid then writes nothing. |
 
 ## Virtual Scrolling
 
@@ -184,7 +261,7 @@ See [Structure Editing](../features/structure-editing).
 | `className` | `string` | `undefined` | Additional CSS class name applied to the root grid element. |
 | `toolbar` | `ReactNode` | `undefined` | Custom toolbar content rendered in the left side of the primary toolbar strip. |
 | `toolbarBelow` | `ReactNode` | `undefined` | Secondary toolbar row rendered below the primary toolbar. Use for active filter chips, breadcrumbs, or other contextual controls. |
-| `entityLabelPlural` | `string` | `undefined` | Plural label for the entity type (e.g., `"projects"`, `"users"`). Used in status bar text and empty state messages. |
+| `entityLabelPlural` | `string` | `'items'` | Plural label for the rows (e.g., `"projects"`, `"users"`). Used in the pagination text ("Showing 1 to 25 of 60 projects"). |
 | `emptyState` | `{ message?: ReactNode; render?: () => ReactNode }` | `undefined` | Custom empty state configuration. Provide `message` for a simple text override, or `render` for a fully custom empty state component. |
 
 ## Formulas
@@ -198,8 +275,20 @@ See [Structure Editing](../features/structure-editing).
 | `namedRanges` | `Record<string, string>` | `undefined` | Named ranges for formulas, mapping a name to a cell/range ref (e.g. `{ Revenue: 'A1:A10' }`). |
 | `formulaLimits` | `IFormulaLimits` | `undefined` | Per-formula limits: `maxRangeCells` (default 5,000,000) and `maxWork` (default 20,000,000). A formula over a limit returns `#VALUE!`. Lower them for untrusted workbooks. |
 | `sheets` | `Record<string, IGridDataAccessor>` | `undefined` | Accessors for cross-sheet formula references (e.g. `{ Sheet2: accessor }`). |
+| `formulaDataAccessor` | `IGridDataAccessor` | `undefined` | Gives formulas access to the whole worksheet, including cells that are not in the grid's rows and columns. |
+| `firstRowNumber` | `number` | `1` | Row number of the first row of `data`. Pass `2` when row 1 of the sheet holds the column names. References, `initialFormulas`, conditional formats and validation rules then count from the first row of the sheet. |
+| `sheetName` | `string` | name of the active sheet in `sheetDefs` | What formulas and validation lists call the sheet that the grid shows. |
 
 See [Formulas](../features/formulas) for the full guide.
+
+These props are for hosts that keep more than values for a cell, or calculate formulas themselves, for example for a whole workbook:
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `formulaEngine` | `IHostFormulaEngine` | `undefined` | A formula engine that you run yourself. The grid only reads it. Needs `formulas` and `onUndo`. Formulas arrive in `onCellValueChanged` as text. |
+| `onCellsMoved` | `(event: ICellsMovedEvent) => void` | `undefined` | Called when cells were cut and pasted, or dragged elsewhere. Update the references to them in your formulas. Without it the grid does so itself. |
+| `onCellsCopied` | `(event: ICellsCopiedEvent) => void` | `undefined` | Called when cells were copied and pasted, filled, or dragged with Ctrl. Copy along what else they have, such as formatting. Not called for "Paste values only" or for text from elsewhere. |
+| `onPasteOverflow` | `(event: IPasteOverflowEvent) => void \| Promise<void>` | `undefined` | Called before a paste that needs more `rows` or `columns` than there are, so that you can add them. The paste waits for the promise. Without it, the cells past the end are left out. |
 
 ## Multi-Sheet
 
@@ -239,7 +328,8 @@ See [Multi-Sheet](../features/multi-sheet).
 |------|------|---------|-------------|
 | `aria-label` | `string` | `undefined` | Accessible label for the grid. Use this or `aria-labelledby`, not both. |
 | `aria-labelledby` | `string` | `undefined` | ID of an element that labels the grid. Use this or `aria-label`, not both. |
-| `announcements` | `IGridAnnouncements \| false` | English texts | Screen reader texts for sorting, editing, paging and row selection. `false` turns them off. See [Accessibility](../guides/accessibility#screen-reader-support). |
+| `aria-describedby` | `string` | `undefined` | ID of an element that describes the grid. |
+| `announcements` | `IGridAnnouncements \| false` | English texts | Screen reader texts for sorting, filtering, editing, paging and row selection. `false` turns them off. See [Accessibility](../guides/accessibility#screen-reader-support). |
 
 ## Ref
 

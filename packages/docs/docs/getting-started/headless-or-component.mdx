@@ -71,7 +71,7 @@ const undo = useUndoRedo({ onCellValueChanged: applyEdit });
 const commit = (e) => undo.onCellValueChanged?.({ ...e, rowIndex: grid.rows.indexOf(e.item) });
 const edit = useInlineEdit({ columns, getRowId: (r) => r.id, onCellEdit: commit });
 const fill = useFillHandle({ rangeSelection: range, rows: grid.rows, columns, onFillCells: (events) => events.forEach(commit) });
-const clipboard = useCellClipboard({ rangeSelection: range, rows: grid.rows, columns, onCellEdit: commit });
+const clipboard = useCellClipboard({ rangeSelection: range, rows: grid.rows, columns, onCellEdit: (events) => events.forEach(commit) });
 const focus = useGridFocus({ rowCount: grid.rows.length, colCount: grid.columns.length, rangeSelection: range });
 
 return (

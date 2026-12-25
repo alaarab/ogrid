@@ -8,7 +8,7 @@ export default function DataValidationDialog(p: DataValidationDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useValidationDialogMotion(dialogRef);
   return <Dialog open onOpenChange={(_e, data) => { if (!data.open) p.onClose(); }}>
-    <DialogSurface ref={dialogRef} style={p.theme} className={styles.surface}>
+    <DialogSurface ref={dialogRef} mountNode={p.container?.closest('dialog') ? p.container : undefined} style={p.theme} className={styles.surface}>
       <style>{styles.__css}</style>
       <DialogBody>
         <DialogTitle>{p.alert?.title ?? 'Data validation'}</DialogTitle>

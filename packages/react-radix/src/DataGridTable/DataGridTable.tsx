@@ -13,6 +13,7 @@ import { DropIndicator } from './DropIndicator';
 import { FindReplacePanel } from '../FindReplacePanel/FindReplacePanel';
 import {
   createDataGridTable,
+  getPopoverContainer,
   POPOVER_ANCHOR_STYLE,
   usePortalTheme,
 } from '@alaarab/ogrid-react';
@@ -41,7 +42,7 @@ const primitives: DataGridPrimitives = {
   DropIndicator,
   StatusBar,
   FindReplacePanel,
-  ValidationDialog: React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
+  ValidationDialog: /* @__PURE__ */ React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
   renderRowCheckbox: ({ checked, onCheckedChange, ariaLabel }) => (
     <Checkbox.Root
       className={styles.rowCheckbox}
@@ -92,7 +93,7 @@ function RadixCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }: 
   return (
     <Popover.Root open>
       <Popover.Anchor virtualRef={anchorRef} />
-      <Popover.Portal>
+      <Popover.Portal container={getPopoverContainer(anchorEl)}>
         <Popover.Content
           side="right"
           align="start"
@@ -121,7 +122,7 @@ function RadixCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }: 
 }
 
 /** Popover cell editor; copies the grid's scoped theme tokens into the portal. */
-function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor }: PopoverEditorRenderProps) {
+function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor, ariaLabel }: PopoverEditorRenderProps) {
   const escapedRef = React.useRef(false);
   const anchorRef = React.useRef<HTMLDivElement | null>(null);
   const portalTheme = usePortalTheme(anchorRef, open);
@@ -139,10 +140,11 @@ function RadixPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor 
           {anchorContent}
         </div>
       </Popover.Anchor>
-      <Popover.Portal>
+      <Popover.Portal container={getPopoverContainer(anchorRef.current)}>
         {/* Opens below the cell from its left edge, on its own panel so the grid doesn't show through. */}
         <Popover.Content
           className={styles.popoverEditor}
+          aria-label={ariaLabel}
           align="start"
           sideOffset={4}
           collisionPadding={8}

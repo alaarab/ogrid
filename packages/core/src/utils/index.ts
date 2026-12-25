@@ -16,6 +16,7 @@ export {
   countLeafColumns,
   insertColumnAt,
   removeColumnById,
+  restoreColumns,
   createStructureColumn,
   remapMergedCells,
 } from './structureEdits';
@@ -174,12 +175,16 @@ export {
   applyCutClear,
   captureCutSource,
   resolveCutClear,
+  resolveCutMoves,
   tilePastedRows,
   formatTsvAsHtmlTable,
   parseHtmlClipboard,
   htmlClipboardToTsv,
+  isSameClipboardText,
+  copyCells,
+  parseCopiedCell,
 } from './clipboardHelpers';
-export type { ICutSource, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
+export type { ICutSource, ICopiedCell, IMovedCell, ResolveCutClearParams, IPasteFormulaSource } from './clipboardHelpers';
 export { applyFillValues, areFillCompatible, computeFillRange, computeFillDragEdits, computeAutoFillEndRow } from './fillHelpers';
 export { detectFillSeries } from './fillSeries';
 export type { IFillSeries, IDetectFillSeriesOptions } from './fillSeries';
@@ -195,6 +200,7 @@ export {
   EMPTY_COLUMN_VISIBILITY, normalizeColumnVisibility, resolveColumnVisibility, getFitHiddenColumns,
   updateColumnVisibility, columnVisibilityFromVisibleColumns, sameColumnVisibility,
 } from './columnVisibility';
+export { cellEditText } from './cellFormatting';
 export { dateToEditText, formatDateForDisplay, parseUserInputDate, getDateInputPlaceholder, DEFAULT_DATE_FORMAT } from './dateFormatter';
 export { handleBooleanCellPointerDown } from './checkboxUtils';
 export type { BooleanCellSelectHandlers } from './checkboxUtils';

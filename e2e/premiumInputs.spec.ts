@@ -77,15 +77,10 @@ test.describe('Premium inputs parity', () => {
   });
 
   test('rating editor commits the clicked rating', async ({ page }) => {
-    const framework = getFramework(page);
-    const stars = page.locator('button[type="button"]').filter({ hasText: /★|☆/ });
+    const stars = page.locator('[data-star]');
     await openPopupEditor(page, 0, 'rating', stars.first());
     await expect(stars).toHaveCount(5);
-    if (framework.startsWith('vue-')) {
-      await stars.nth(4).press('Enter');
-    } else {
-      await stars.nth(4).click({ force: true });
-    }
+    await stars.nth(4).click();
 
     await expect.poll(async () => getCellText(page, 0, 'rating')).toContain('5');
   });

@@ -9,18 +9,18 @@ import ColumnTypesDemo from '@site/src/components/demos/ColumnTypesDemo';
 
 # Column Types
 
-OGrid provides built-in column types that automatically configure alignment, display formatting, cell editors, and filter types. Set `type` on a column definition to opt in.
+Set `type` on a column definition, and the grid picks the alignment, display format and cell editor for it. Filters are set separately, with `filterable`.
 
 <ColumnTypesDemo />
 
 ## Available Types
 
-| Type | Alignment | Default Editor | Default Filter | Display Format |
-|------|-----------|---------------|----------------|----------------|
-| `'text'` | Left (default) | Text input | Text search | `String()` |
-| `'numeric'` | Right | Text input | Text search | `String()` |
-| `'date'` | Left | Date picker | Date range (from/to) | `toLocaleDateString()` |
-| `'boolean'` | Center | Checkbox |  -  | `True` / `False` |
+| Type | Alignment | Default editor | Display | Filters that suit it |
+|------|-----------|----------------|---------|----------------------|
+| `'text'` | Left (default) | Text input | The value as text | `'text'`, `'multiSelect'`, `'condition'` |
+| `'numeric'` | Right | Text input | The value as text | `'number'` |
+| `'date'` | Left | Text input for a date | `YYYY-MM-DD`, or the column's `dateFormat` | `'date'`, `'condition'` |
+| `'boolean'` | Center | Checkbox | Checkbox | `'multiSelect'` |
 
 :::note Alignment and custom renderers
 A numeric column right-aligns its cell content as one box, including a `renderCell` result: a two-line renderer sits at the right edge with both lines right-aligned. To lay out a cell differently, style the renderer's root, for example `style={{ width: '100%', textAlign: 'left' }}`. See [Performance: alignment in mixed cells](./performance#alignment-in-mixed-cells).
@@ -50,15 +50,21 @@ const columns = [
 ### Usage
 
 ```tsx
+import { useState } from 'react';
 import { OGrid } from '@alaarab/ogrid-react-radix';
 
 function App() {
+  const [data, setData] = useState(initialData);
+
   return (
     <OGrid
       columns={columns}
       data={data}
       getRowId={(r) => r.id}
       editable
+      onCellValueChanged={({ item, columnId, newValue }) => {
+        setData((rows) => rows.map((row) => (row.id === item.id ? { ...row, [columnId]: newValue } : row)));
+      }}
     />
   );
 }
@@ -71,13 +77,18 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
 
+## Numeric Columns
+
+Typed and pasted text is read as a number: `1,234.5`, `$5`, `(5)` for -5 and `15%` for 0.15. Other text is rejected, and clearing a cell gives `null`. Use `valueParser` for other rules.
+
 ## Date Columns
 
 Setting `type: 'date'` provides:
 
-- **Display**: Values are automatically formatted via `toLocaleDateString()` (unless you provide a custom `valueFormatter` or `renderCell`).
+- **Display**: Dates show as `YYYY-MM-DD`. Set `dateFormat` for another order, such as `'DD/MM/YYYY'`, or use `valueFormatter` or `renderCell`.
 - **Sorting**: Dates are compared chronologically via `Date.getTime()`, not alphabetically.
-- **Cell editor**: Uses `<input type="date">` (native browser date picker) by default.
+- **Cell editor**: A text input that takes a date in the column's format. Set `cellEditorParams: { editorType: 'native' }` for the browser's own date picker.
+- **Values**: An edited cell keeps the kind of value it has: a `Date` stays a `Date`, a timestamp a number, and ISO text stays ISO text. A blank cell gets `YYYY-MM-DD`.
 - **Filter**: When `filterable: { type: 'date' }` is set, the column header filter shows **From** and **To** date inputs. Both are optional  -  you can filter by "after", "before", or a range.
 
 ### Date Filter Values
@@ -93,7 +104,7 @@ Date filter values use ISO `YYYY-MM-DD` strings wrapped in the `FilterValue` dis
 
 Setting `type: 'boolean'` provides:
 
-- **Display**: Shows `True` or `False` text (override with `valueFormatter` or `renderCell`).
+- **Display**: Shows a checkbox, which is disabled when the cell can't be edited.
 - **Alignment**: Center-aligned.
 - **Cell editor**: Defaults to checkbox editor.
 

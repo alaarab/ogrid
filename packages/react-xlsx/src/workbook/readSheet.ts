@@ -1,6 +1,6 @@
 // Reads one sheet into the model.
 
-import { dateToSerial } from '../numFmt';
+import { dateToSerial } from '@alaarab/ogrid-core/number-format';
 import { parseAddress, parseRange } from './address';
 import { Cell, DateValue, FormulaValue, Row, type PlainValue, type SharedFormula, type Stored } from './cells';
 import { readConditionalFormats } from './conditionalFormatting';
@@ -196,6 +196,8 @@ export function* readSheet(content: SheetContent, part: string, context: SheetCo
   const find = (name: string) => sections.filter((section) => section.name === name);
   const mark = (name: string, print: string) => { for (const section of find(name)) section.print = print; };
   readSettings(content, sections);
+  // Where rows are hidden by default, one that is listed is one that shows.
+  if (!content.properties.zeroHeight) content.rows.trimEnd();
 
   const targets = new Map(pkg.rels(part).map(({ id, target }) => [id, target]));
   for (const { raw } of find('hyperlinks')) readLinks(parseXml(raw), content, (id) => id === undefined ? undefined : targets.get(id));

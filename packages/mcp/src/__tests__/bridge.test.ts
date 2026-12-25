@@ -132,6 +132,17 @@ describe('bridge server request guards', () => {
 });
 
 describe('BridgeStore.prune', () => {
+  it('serves one page per grid id: the last to connect, until it goes quiet', () => {
+    const store = new BridgeStore();
+    expect(store.claimGrid('g', 'tab-a', true, 0)).toBe(true);
+    expect(store.claimGrid('g', 'tab-b', true, 100)).toBe(true);
+    expect(store.claimGrid('g', 'tab-a', false, 200)).toBe(false);
+    expect(store.claimGrid('g', 'tab-b', false, 300)).toBe(true);
+    expect(store.claimGrid('g', 'tab-a', false, 300 + 10_001)).toBe(true);
+    // Another grid is not affected.
+    expect(store.claimGrid('h', 'tab-b', false, 300)).toBe(true);
+  });
+
   it('forgets grids and results that went stale', () => {
     const store = new BridgeStore();
     store.upsertGrid('old', {});

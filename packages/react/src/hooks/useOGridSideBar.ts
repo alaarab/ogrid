@@ -19,7 +19,8 @@ export function useOGridSideBar<T>(
   sideBar: IOGridProps<T>['sideBar'],
   columns: IColumnDef<T>[],
   visibility: Pick<UseOGridColumnVisibilityState, 'visibleColumns' | 'handleVisibilityChange' | 'setVisibleColumns'>,
-  filtersState: Pick<UseOGridFiltersState, 'filters' | 'handleFilterChange' | 'clientFilterOptions'>,
+  filtersState: Pick<UseOGridFiltersState, 'filters' | 'handleFilterChange'>,
+  filterOptions: SideBarProps['filterOptions'],
 ): UseOGridSideBarState {
   const sideBarState = useSideBarState({ config: sideBar });
   const columnChooserColumns = useMemo(() => toColumnChooserColumns(columns), [columns]);
@@ -40,13 +41,13 @@ export function useOGridSideBar<T>(
       filterableColumns,
       filters: filtersState.filters,
       onFilterChange: filtersState.handleFilterChange,
-      filterOptions: filtersState.clientFilterOptions,
+      filterOptions,
     };
   }, [
     sideBarState.isEnabled, sideBarState.activePanel, sideBarState.setActivePanel,
     sideBarState.panels, sideBarState.position,
     columnChooserColumns, visibleColumns, handleVisibilityChange, setVisibleColumns,
-    filterableColumns, filtersState.filters, filtersState.handleFilterChange, filtersState.clientFilterOptions,
+    filterableColumns, filtersState.filters, filtersState.handleFilterChange, filterOptions,
   ]);
 
   return { sideBarProps, columnChooserColumns };

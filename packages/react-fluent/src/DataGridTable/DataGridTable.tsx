@@ -24,6 +24,7 @@ import { DropIndicator } from './DropIndicator';
 import { FindReplacePanel } from '../FindReplacePanel/FindReplacePanel';
 import {
   createDataGridTable,
+  getPopoverContainer,
   POPOVER_ANCHOR_STYLE,
 } from '@alaarab/ogrid-react';
 import type { DataGridStyles, DataGridPrimitives, PopoverEditorRenderProps, CellNotePopoverRenderProps } from '@alaarab/ogrid-react';
@@ -59,8 +60,6 @@ const primitives: DataGridPrimitives = {
   omitLeafRowSpan: true,
   // Same zero-per-cell-closure interaction handlers as Radix.
   useDelegatedCellHandlers: true,
-  getContextMenuPortalTarget: (wrapper) =>
-    (wrapper?.closest('.fui-FluentProvider') as HTMLElement) ?? document.body,
   InlineCellEditor: InlineCellEditor as DataGridPrimitives['InlineCellEditor'],
   ColumnHeaderFilter,
   ColumnHeaderMenu,
@@ -70,7 +69,7 @@ const primitives: DataGridPrimitives = {
   DropIndicator,
   StatusBar,
   FindReplacePanel,
-  ValidationDialog: React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
+  ValidationDialog: /* @__PURE__ */ React.lazy(() => import('../DataValidationDialog/DataValidationDialog')),
   renderRowCheckbox: ({ checked, onCheckedChange, ariaLabel }) => (
     <Checkbox
       checked={checked}
@@ -112,6 +111,8 @@ function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }:
   return (
     <Popover
       open
+      mountNode={getPopoverContainer(anchorEl)}
+      trapFocus={mode === 'edit'}
       positioning={{ target: anchorEl, position: 'after', align: 'top', offset: 4 }}
       onOpenChange={(e: OpenPopoverEvents, data: OnOpenChangeData) => {
         if (data.open) return;
@@ -120,7 +121,7 @@ function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }:
           return;
         }
         // Pressing the viewed cell itself keeps its note open.
-        if (mode === 'view' && e.target instanceof Node && anchorEl.contains(e.target)) return;
+        if (mode === 'view' && anchorEl.contains(e.target as Node | null)) return;
         onDismiss();
       }}
     >
@@ -136,7 +137,7 @@ function FluentCellNotePopover({ anchorEl, mode, onDismiss, onEscape, content }:
  * render-time prop) so Fluent gets a positioning target on the first open,
  * after the anchor's ref callback has run.
  */
-function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor }: PopoverEditorRenderProps) {
+function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor, ariaLabel }: PopoverEditorRenderProps) {
   const [target, setTarget] = React.useState<HTMLElement | null>(null);
   const anchorRef = React.useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
@@ -153,9 +154,11 @@ function FluentPopoverEditor({ open, onClose, setAnchorEl, anchorContent, editor
         onOpenChange={(event: OpenPopoverEvents, data: OnOpenChangeData) => {
           if (!data.open) onClose('key' in event && event.key === 'Escape' ? 'escape' : undefined);
         }}
-        positioning={{ target: target ?? undefined }}
+        mountNode={getPopoverContainer(target)}
+        trapFocus
+        positioning={{ target: target ?? undefined, overflowBoundaryPadding: 8, autoSize: 'height' }}
       >
-        <PopoverSurface>
+        <PopoverSurface className={styles.popoverEditor} aria-label={ariaLabel}>
           {editor}
         </PopoverSurface>
       </Popover>

@@ -19,10 +19,6 @@ OGrid supports two independent virtualization axes that can be combined:
 
 <VirtualScrollingDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
@@ -55,7 +51,7 @@ function App() {
       columns={columns}
       data={data}
       getRowId={(r) => r.id}
-      virtualScroll={{ enabled: true, rowHeight: 36 }}
+      virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
       statusBar
     />
   );
@@ -77,7 +73,7 @@ Pass a `virtualScroll` configuration object to enable virtualization:
 
 ```tsx
 <OGrid
-  virtualScroll={{ enabled: true, rowHeight: 36 }}
+  virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
   // ...other props
 />
 ```
@@ -95,7 +91,7 @@ Virtual scrolling automatically becomes a no-op when the dataset has fewer than 
 
 ### Full-Dataset Virtualization (No Pagination)
 
-By default, virtual scrolling windows the rows of the **current page** -- the grid still paginates, and each page is a separate scroll region. For a large in-memory dataset where paging would be an arbitrary interruption, set `paginate: false` to virtual-scroll the **entire** dataset in one continuous viewport:
+By default, virtual scrolling windows the rows of the **current page** -- the grid still paginates, and each page is a separate scroll region. With a small page size there is then nothing to virtualize, and `scrollToRow` only reaches rows on the current page. For a large in-memory dataset where paging would be an arbitrary interruption, set `paginate: false` to virtual-scroll the **entire** dataset in one continuous viewport:
 
 ```tsx
 <OGrid
@@ -130,7 +126,7 @@ The `rowHeight` property sets the fixed pixel height for every row. Choose a val
 />
 ```
 
-`rowHeight` is the default height. Rows can differ from it: manual heights (`rowHeights`, `rowResize`) are part of the scroll geometry, and when a visible column has `wrapText` or a custom `renderCell`, the rendered rows are measured (rows not rendered yet count as `rowHeight`). Turn measuring off with `measureRows: false` when every row is exactly `rowHeight` tall. Past the browser height cap (the scaled model) and with windowed data sources, every row is exactly `rowHeight` tall. See [Wrap Text](./wrap-text#virtual-scrolling).
+`rowHeight` is the default height. Rows can differ from it: manual heights (`rowHeights`, `rowResize`) are part of the scroll geometry, and when a visible column has `wrapText` or a custom `renderCell`, the rendered rows are measured (rows not rendered yet count as `rowHeight`). Turn measuring off with `measureRows: false` when every row is exactly `rowHeight` tall. Rows that aren't measured always are: taller content is cut off. Past the browser height cap (the scaled model) and with windowed data sources, every row is exactly `rowHeight` tall. See [Wrap Text](./wrap-text#virtual-scrolling).
 
 ### Overscan
 
@@ -170,7 +166,7 @@ function App() {
         columns={columns}
         data={data}
         getRowId={(r) => r.id}
-        virtualScroll={{ enabled: true, rowHeight: 36 }}
+        virtualScroll={{ enabled: true, rowHeight: 36, paginate: false }}
       />
     </div>
   );

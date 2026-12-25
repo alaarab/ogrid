@@ -83,6 +83,8 @@ export interface PopoverEditorRenderProps {
   anchorContent: React.ReactNode;
   /** The editor element to render in the popover surface/content. */
   editor: React.ReactNode;
+  /** Accessible name of the popover: the column's name. */
+  ariaLabel: string;
 }
 
 /** Props passed to an adapter's Find & Replace panel. */
@@ -141,7 +143,7 @@ export interface DataGridPrimitives {
    * per-cell closures.
    */
   useDelegatedCellHandlers?: boolean;
-  /** Resolve the portal target for the context menu. Defaults to document.body. */
+  /** Resolve the portal target for the context menu. Defaults to the dialog the grid is in, else document.body. */
   getContextMenuPortalTarget?: (wrapper: HTMLElement | null) => HTMLElement;
   renderRowCheckbox: (p: RowCheckboxRenderProps) => React.ReactNode;
   renderHeaderSelectAll: (p: HeaderSelectAllRenderProps) => React.ReactNode;
@@ -195,6 +197,8 @@ export interface DataGridPrimitives {
 export interface DataValidationDialogProps {
   /** Preserve grid-scoped theme tokens on the modal portal. */
   theme?: React.CSSProperties;
+  /** Where the dialog is portaled; see getOverlayContainer. */
+  container?: HTMLElement;
   formulaOffset?: { col: number; row: number };
   rule?: import('@alaarab/ogrid-core').IDataValidationRule;
   alert?: import('@alaarab/ogrid-core').IDataValidationFailure | null;

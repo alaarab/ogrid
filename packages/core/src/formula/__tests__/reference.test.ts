@@ -231,13 +231,13 @@ describe('ROW', () => {
     expect(evalFn('ROW', [cell(0, 4)])).toBe(5);
   });
 
-  it('returns 1-based start row for a range reference', () => {
-    expect(evalFn('ROW', [range(0, 2, 1, 5)])).toBe(3);
+  it('returns the number of every row of a range', () => {
+    expect(evalFn('ROW', [range(0, 2, 1, 5)])).toEqual([[3], [4], [5], [6]]);
+    expect(evalFn('ROW', [range(0, 2, 1, 2)])).toBe(3);
   });
 
-  it('returns row via string lookup (INDIRECT-style)', () => {
-    // String arg: evaluate, then parse
-    expect(evalFn('ROW', [str('C5')])).toBe(5);
+  it('does not take text for a reference', () => {
+    expect((evalFn('ROW', [str('C5')]) as FormulaError).type).toBe('#VALUE!');
   });
 });
 
@@ -255,12 +255,12 @@ describe('COLUMN', () => {
     expect(evalFn('COLUMN', [cell(3, 0)])).toBe(4);
   });
 
-  it('returns 1-based start column for a range reference', () => {
-    expect(evalFn('COLUMN', [range(2, 0, 5, 1)])).toBe(3);
+  it('returns the number of every column of a range', () => {
+    expect(evalFn('COLUMN', [range(2, 0, 5, 1)])).toEqual([[3, 4, 5, 6]]);
   });
 
-  it('returns column via string lookup', () => {
-    expect(evalFn('COLUMN', [str('D1')])).toBe(4);
+  it('does not take text for a reference', () => {
+    expect((evalFn('COLUMN', [str('D1')]) as FormulaError).type).toBe('#VALUE!');
   });
 });
 
@@ -281,10 +281,8 @@ describe('ROWS', () => {
     expect(evalFn('ROWS', [cell(0, 0)])).toBe(1);
   });
 
-  it('returns #VALUE! for non-range argument', () => {
-    const result = evalFn('ROWS', [num(5)]);
-    expect(result).toBeInstanceOf(FormulaError);
-    expect((result as FormulaError).type).toBe('#VALUE!');
+  it('counts a single value as one row', () => {
+    expect(evalFn('ROWS', [num(5)])).toBe(1);
   });
 });
 
@@ -305,10 +303,8 @@ describe('COLUMNS', () => {
     expect(evalFn('COLUMNS', [cell(0, 0)])).toBe(1);
   });
 
-  it('returns #VALUE! for non-range argument', () => {
-    const result = evalFn('COLUMNS', [num(5)]);
-    expect(result).toBeInstanceOf(FormulaError);
-    expect((result as FormulaError).type).toBe('#VALUE!');
+  it('counts a single value as one column', () => {
+    expect(evalFn('COLUMNS', [num(5)])).toBe(1);
   });
 });
 
@@ -392,9 +388,8 @@ describe('MMULT', () => {
     expect((result as FormulaError).type).toBe('#VALUE!');
   });
 
-  it('returns #VALUE! if first argument is not a range', () => {
-    const result = evalFn('MMULT', [num(1), range(0, 0, 0, 0)]);
-    expect(result).toBeInstanceOf(FormulaError);
+  it('takes a single value for a matrix of one', () => {
+    expect(evalFn('MMULT', [num(1), range(0, 0, 0, 0)], { '0,0': 3 })).toEqual([[3]]);
   });
 });
 
@@ -430,10 +425,8 @@ describe('MDETERM', () => {
     expect(evalFn('MDETERM', [range(0, 0, 1, 0)], cells)).toBeInstanceOf(FormulaError);
   });
 
-  it('returns #VALUE! for non-range argument', () => {
-    const result = evalFn('MDETERM', [num(5)]);
-    expect(result).toBeInstanceOf(FormulaError);
-    expect((result as FormulaError).type).toBe('#VALUE!');
+  it('takes a single value for a matrix of one', () => {
+    expect(evalFn('MDETERM', [num(5)])).toBe(5);
   });
 });
 
@@ -465,10 +458,8 @@ describe('MINVERSE', () => {
     expect((result as FormulaError).type).toBe('#NUM!');
   });
 
-  it('returns #VALUE! for non-range argument', () => {
-    const result = evalFn('MINVERSE', [num(5)]);
-    expect(result).toBeInstanceOf(FormulaError);
-    expect((result as FormulaError).type).toBe('#VALUE!');
+  it('takes a single value for a matrix of one', () => {
+    expect(evalFn('MINVERSE', [num(5)])).toEqual([[0.2]]);
   });
 
   it('returns #VALUE! for non-square matrix', () => {

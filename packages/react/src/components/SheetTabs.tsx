@@ -9,10 +9,13 @@
  */
 
 import * as React from 'react';
+import { toColumnOrderKey } from '../utils/columnSides';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ISheetDef } from '@alaarab/ogrid-core';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
+import { getFixedBox } from '../utils/overlayContainer';
+import { scopeOf, targetOf, viewOf } from '../utils/domScope';
 
 export interface SheetTabsProps {
   sheets: ISheetDef[];
@@ -76,8 +79,9 @@ const addBtnStyle: React.CSSProperties = {
 
 const tabBaseStyle: React.CSSProperties = {
   background: 'none',
-  border: 'none',
-  borderBottom: '2px solid transparent',
+  borderStyle: 'solid',
+  borderWidth: '0 0 2px',
+  borderColor: 'transparent',
   cursor: 'pointer',
   padding: '4px 16px',
   fontSize: 12,
@@ -90,7 +94,7 @@ const tabBaseStyle: React.CSSProperties = {
 const activeTabStyle: React.CSSProperties = {
   ...tabBaseStyle,
   fontWeight: 600,
-  borderBottomColor: 'var(--ogrid-primary, #217346)',
+  borderColor: 'var(--ogrid-primary, #217346)',
   background: 'var(--ogrid-bg, #fff)',
 };
 
@@ -180,6 +184,17 @@ export function SheetTabs({
     [onSheetChange]
   );
 
+  // The active tab is all in view, also when something else changed the sheet.
+  // Only the bar scrolls: scrollIntoView would move the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tabs can move whenever the list changes
+  useLayoutEffect(() => {
+    const bar = tablistRef.current?.parentElement;
+    const tab = bar?.querySelector('[role="tab"][aria-selected="true"]')?.getBoundingClientRect();
+    if (!bar || !tab) return;
+    const { left, right } = bar.getBoundingClientRect();
+    bar.scrollLeft += Math.min(0, tab.left - left) || Math.max(0, tab.right - right);
+  }, [activeSheet, sheets]);
+
   // --- Rename ---
   const startRename = useCallback((sheetId: string) => {
     if (!onSheetRename) return;
@@ -242,9 +257,10 @@ export function SheetTabs({
         return;
       }
       const last = sheets.length - 1;
+      const key = toColumnOrderKey(e.key, e.currentTarget);
       const next =
-        e.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
-        : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
+        key === 'ArrowRight' ? (index === last ? 0 : index + 1)
+        : key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
         : e.key === 'Home' ? 0
         : e.key === 'End' ? last
         : -1;
@@ -333,7 +349,7 @@ export function SheetTabs({
           const drop = dropTarget?.sheetId === sheet.id && dragId !== sheet.id ? dropTarget.side : null;
           const style: React.CSSProperties = {
             ...base,
-            ...(sheet.color ? { borderBottomColor: sheet.color } : undefined),
+            ...(sheet.color ? { borderColor: sheet.color } : undefined),
             ...(drop ? { boxShadow: `inset ${drop === 'before' ? '2px' : '-2px'} 0 0 var(--ogrid-accent, #0078d4)` } : undefined),
             ...(dragId === sheet.id ? { opacity: 0.5 } : undefined),
           };
@@ -400,7 +416,7 @@ function SheetTabMenu(props: SheetTabMenuProps): React.ReactElement {
   const index = sheets.findIndex((s) => s.id === sheetId);
   const sheet = sheets[index];
   const getRestoreTarget = useCallback(
-    () => menuRef.current?.ownerDocument.querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${CSS.escape(sheetId)}"]`) ?? null,
+    () => scopeOf(menuRef.current).querySelector<HTMLElement>(`[role="tab"][data-sheet-id="${CSS.escape(sheetId)}"]`) ?? null,
     [menuRef, sheetId]
   );
   const { onKeyDown } = useMenuKeyboardNav(menuRef, { active: true, onClose, getRestoreTarget });
@@ -413,16 +429,18 @@ function SheetTabMenu(props: SheetTabMenuProps): React.ReactElement {
     const rect = el.getBoundingClientRect();
     const margin = 8;
     const top = Math.max(margin, menu.y - rect.height - 4);
-    const left = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin));
-    setPosition({ left, top });
+    const left = Math.max(margin, Math.min(menu.x, viewOf(el).innerWidth - rect.width - margin));
+    const box = getFixedBox(el.parentElement ?? el);
+    setPosition({ left: left - box.left, top: top - box.top });
   }, [menu, menuRef]);
 
   React.useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) onClose();
+      if (!menuRef.current?.contains(targetOf(e))) onClose();
     };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+    const page = menuRef.current?.ownerDocument;
+    page?.addEventListener('pointerdown', onPointerDown, true);
+    return () => page?.removeEventListener('pointerdown', onPointerDown, true);
   }, [menuRef, onClose]);
 
   const run = (action: () => void, refocus = true) => {

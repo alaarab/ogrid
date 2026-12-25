@@ -2,7 +2,7 @@
 // million formatted cells holds each look once. Styles are only ever added:
 // the numbers in sheets nobody opened stay right.
 
-import { isDateFormat } from '../numFmt';
+import { isDateFormat } from '@alaarab/ogrid-core/number-format';
 import { freeze, type Alignment, type Border, type Borders, type BorderStyle, type CellStyle, type ColorValue, type Fill, type FillPattern, type Font, type GradientStop, type Protection } from './types';
 import { child, element, flag, isElement, isOn, kids, localName, number, parseXml, tag, xmlOf, XML_HEADER, type XmlElement, type XmlNode } from './xml';
 

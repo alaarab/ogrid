@@ -14,10 +14,6 @@ Group related columns under shared parent headers. OGrid supports arbitrarily ne
 
 <ColumnGroupsDemo />
 
-:::tip Try it in your framework
-The demo above uses Radix UI for styling. To see this feature with the Fluent UI implementation, click **"Open in online demo"** below the demo.
-:::
-
 ## Quick Example
 
 ```tsx
@@ -135,6 +131,7 @@ Group headers are display-only:
 - **Not filterable.** No filter icon or popover appears on group headers.
 - **Not resizable.** Group headers cannot be dragged to resize.
 - **Centered text.** Group header labels are centered over their children by default.
+- **Always in view.** All header rows stay at the top while the grid scrolls (`stickyHeader`).
 
 Sorting, filtering, and resizing remain available on the leaf column headers beneath the groups.
 

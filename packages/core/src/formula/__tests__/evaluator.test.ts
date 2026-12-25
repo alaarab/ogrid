@@ -67,8 +67,9 @@ describe('toNumber', () => {
     expect(toNumber(undefined)).toBe(0);
   });
 
-  it('converts empty string to 0', () => {
-    expect(toNumber('')).toBe(0);
+  it('does not take empty text for a number, unlike a blank cell', () => {
+    expect(toNumber('')).toMatchObject({ type: '#VALUE!' });
+    expect(toNumber(null)).toBe(0);
   });
 
   it('returns FormulaError for non-numeric string', () => {

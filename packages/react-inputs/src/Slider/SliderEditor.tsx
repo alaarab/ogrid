@@ -7,11 +7,10 @@
  *   const columns = [{
  *     columnId: 'progress',
  *     cellEditor: SliderEditor,
- *     cellEditorPopup: true,
  *     cellEditorParams: { min: 0, max: 100, step: 5 },
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
@@ -148,6 +147,8 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
     return Number.isNaN(num) ? min : clampValue(snapToStep(num, min, step), min, max);
   }, [value, min, max, step]);
 
+  // Read once at mount: `value` follows the pending edit afterwards.
+  const [original] = React.useState(value);
   const [currentValue, setCurrentValue] = React.useState(initialValue);
   const [inputText, setInputText] = React.useState(String(initialValue));
   const [isDragging, setIsDragging] = React.useState(false);
@@ -168,7 +169,7 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
   );
 
   // One pending auto-commit at a time: a thumb drag that ends over the track
-  // fires mouseup and then click, which must not commit twice.
+  // fires pointerup and then click, which must not commit twice.
   const scheduleCommit = React.useCallback(() => {
     if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
     commitTimerRef.current = setTimeout(() => onCommit(), 0);
@@ -184,7 +185,8 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
     scheduleCommit();
   };
 
-  const handleThumbMouseDown = (e: React.MouseEvent) => {
+  const handleThumbPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
@@ -213,7 +215,7 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
   React.useEffect(() => {
     if (!isDragging) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (!trackRef.current) return;
       const rect = trackRef.current.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
@@ -221,31 +223,41 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
       updateValue(newVal);
     };
 
-    const handleMouseUp = () => {
+    const handlePointerCancel = () => setIsDragging(false);
+    const handlePointerUp = () => {
       setIsDragging(false);
-      // Auto-commit on mouse up after drag
+      // Auto-commit when the drag ends
       scheduleCommit();
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    const page = trackRef.current?.ownerDocument ?? document;
+    page.addEventListener('pointermove', handlePointerMove);
+    page.addEventListener('pointerup', handlePointerUp);
+    page.addEventListener('pointercancel', handlePointerCancel);
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      page.removeEventListener('pointermove', handlePointerMove);
+      page.removeEventListener('pointerup', handlePointerUp);
+      page.removeEventListener('pointercancel', handlePointerCancel);
     };
   }, [isDragging, min, max, step, updateValue, scheduleCommit]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const text = e.target.value;
     setInputText(text);
-    // Number('') is 0, so a blank box must not be read as "min".
-    if (text.trim() === '') return;
-    const num = Number(text);
-    if (!Number.isNaN(num)) {
-      const clamped = clampValue(snapToStep(num, min, step), min, max);
-      setCurrentValue(clamped);
-      onValueChange(clamped);
+    // Number('') is 0, but a blank box clears the cell.
+    if (text.trim() === '') {
+      onValueChange('');
+      return;
     }
+    const num = Number(text);
+    if (Number.isNaN(num)) {
+      // Not a number yet: an outside click keeps what the cell holds.
+      onValueChange(original);
+      return;
+    }
+    const clamped = clampValue(snapToStep(num, min, step), min, max);
+    setCurrentValue(clamped);
+    onValueChange(clamped);
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
@@ -313,8 +325,9 @@ export function SliderEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
               ...thumbStyle,
               left: `${percentage}%`,
               cursor: isDragging ? 'grabbing' : 'grab',
+              touchAction: 'none',
             }}
-            onMouseDown={handleThumbMouseDown}
+            onPointerDown={handleThumbPointerDown}
             onKeyDown={handleThumbKeyDown}
             tabIndex={0}
             role="slider"

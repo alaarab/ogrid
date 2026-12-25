@@ -5,11 +5,8 @@
 // model (unknown icon sets, formula-valued scale ends) are skipped, not
 // approximated.
 //
-// Coordinates: an Excel rule covers `ref` ranges in worksheet rows; the grid
-// shows data rows, one row lower when row 1 was promoted to the header. Rule
-// formulas are written for the range's top-left cell and are rebased onto the
-// grid's A1 rows (row 1 = first data row), which is what the grid's formula
-// engine evaluates.
+// Rows are those of the worksheet, counted from zero. Rule formulas are written
+// for the range's top-left cell.
 
 import type {
   ConditionalFormatDatePeriod,
@@ -23,15 +20,15 @@ import type {
 import { adjustFormulaReferences } from '@alaarab/ogrid-core/formula';
 import { indexToColumnLetter } from '@alaarab/ogrid-core';
 import { colorToCss, DEFAULT_THEME_PALETTE, type ThemePalette } from './cellStyles';
-import { normalizeFormula, rebaseFormulaRows } from './formulaReferences';
+import { normalizeFormula } from './formulaReferences';
 import type { SheetRow } from './sheetMapper';
 import type { CellStyle, ConditionalFormattingRule, ConditionalValue, Worksheet } from './workbook';
 import { parseRanges } from './workbook/address';
 
 /** Where the sheet's grid sits in the worksheet. */
 export interface ConditionalFormatLayout {
-  /** Row 1 became the column headers (grid row 0 is worksheet row 2). */
-  headerPromoted: boolean;
+  /** Number of the first row the grid shows: 2 when row 1 became the column names. */
+  firstRowNumber: 1 | 2;
   /** Columns the grid shows (A.. up to this many). */
   columnCount: number;
   /** Data rows the grid shows. */
@@ -113,50 +110,39 @@ function literalOf(f: string | number | undefined): number | string | null {
   return m ? (m[1] as string).replace(/""/g, '"') : null;
 }
 
-/**
- * Excel conditional formats of `sheet` as OGrid rules, in Excel's priority
- * order. Multi-range rules ("A2:A9 C2:C9") become one OGrid rule per range.
- */
+/** Excel conditional formats of `sheet` as OGrid rules, in Excel's priority order. */
 export function conditionalFormatsOf(
   sheet: Worksheet | undefined,
-  layout: ConditionalFormatLayout,
+  { firstRowNumber, columnCount, rowCount }: ConditionalFormatLayout,
   palette: ThemePalette = DEFAULT_THEME_PALETTE,
 ): IConditionalFormatRule<SheetRow>[] {
-  if (!sheet || layout.columnCount === 0) return [];
-  const offset = layout.headerPromoted ? 1 : 0;
+  if (!sheet || columnCount === 0) return [];
+  const date1904 = sheet.workbook.properties.date1904 === true;
   const out: IConditionalFormatRule<SheetRow>[] = [];
 
   for (const cf of sheet.conditionalFormattings) {
     const boxes = parseRanges(cf.ref);
-    const [first] = boxes;
-    for (const box of boxes) {
-      if (!first) continue;
-      // Grid rows / columns the range covers.
-      const right = Math.min(box.right, layout.columnCount);
-      const start = Math.max(0, box.top - 1 - offset);
-      const end = Math.min(layout.rowCount - 1, box.bottom - 1 - offset);
-      if (box.left > right || end < start) continue;
-      const columnIds: string[] = [];
-      for (let c = box.left; c <= right; c++) columnIds.push(indexToColumnLetter(c - 1));
-      const target = { columnIds, rows: { start, end } };
+    // What the grid shows of each range.
+    const shown = boxes.map(({ top, left, bottom, right }) => ({ top: Math.max(firstRowNumber, top), left, bottom: Math.min(firstRowNumber + rowCount - 1, bottom), right: Math.min(right, columnCount) }))
+      .filter(({ top, left, bottom, right }) => top <= bottom && left <= right);
+    const [first] = shown;
+    if (!first) continue;
+    const [target, ...moreRanges] = shown.map(({ top, left, bottom, right }) => ({ columnIds: Array.from({ length: right - left + 1 }, (_, i) => indexToColumnLetter(left - 1 + i)), rows: { start: top - 1, end: bottom - 1 } }));
+    // Formulas are written for the upper left cell. Move them to the first one the rule has in the grid.
+    const base = boxes.reduce((least, box) => box.left < least.left || (box.left === least.left && box.top < least.top) ? box : least);
+    const toGrid = (formula: string) => adjustFormulaReferences(normalizeFormula(formula), first.left - base.left, first.top - base.top);
+    const anchor = `${indexToColumnLetter(base.left - 1)}${base.top}`;
 
-      // Rule formulas are written for the top-left worksheet cell of the first range.
-      // Move them to this range and the first grid row it covers, then onto grid rows.
-      const firstSheetRow = start + 1 + offset;
-      const toGrid = (formula: string) =>
-        rebaseFormulaRows(adjustFormulaReferences(normalizeFormula(formula), box.left - first.left, firstSheetRow - first.top), -offset);
-      const anchor = `${indexToColumnLetter(box.left - 1)}${firstSheetRow}`;
-
-      for (const raw of cf.rules) {
-        const rule = mapRule(raw, anchor, toGrid, palette);
-        if (!rule) continue;
-        out.push({
-          ...target,
-          ...rule,
-          ...(raw.priority != null ? { priority: raw.priority } : {}),
-          ...(raw.stopIfTrue ? { stopIfTrue: true } : {}),
-        } as IConditionalFormatRule<SheetRow>);
-      }
+    for (const raw of cf.rules) {
+      const rule = mapRule(raw, anchor, toGrid, palette, date1904);
+      if (!rule) continue;
+      out.push({
+        ...target,
+        ...(moreRanges.length ? { moreRanges } : {}),
+        ...rule,
+        ...(raw.priority != null ? { priority: raw.priority } : {}),
+        ...(raw.stopIfTrue ? { stopIfTrue: true } : {}),
+      } as IConditionalFormatRule<SheetRow>);
     }
   }
   return out;
@@ -164,14 +150,15 @@ export function conditionalFormatsOf(
 
 type MappedRule = IConditionalFormatRule<SheetRow> extends infer R ? R extends unknown ? Omit<R, 'columnIds'> : never : never;
 
-function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formula: string) => string, palette: ThemePalette): MappedRule | null {
+function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formula: string) => string, palette: ThemePalette, date1904: boolean): MappedRule | null {
   const style = () => styleOf(raw.style, palette);
   switch (raw.type) {
     case 'cellIs': {
       const op = raw.operator ?? '';
       const [f1, f2] = raw.formulae ?? [];
-      const a = literalOf(f1);
-      const b = literalOf(f2);
+      // The grid compares dates by their number in a 1900 file. The formula engine knows better.
+      const literal = (value: typeof f1) => date1904 && typeof literalOf(value) === 'number' ? null : literalOf(value);
+      const [a, b] = [literal(f1), literal(f2)];
       if (op === 'between' || op === 'notBetween') {
         if (a !== null && b !== null) return { type: 'cellValue', operator: op, value: a, value2: b, style: style() };
         const test = `AND(${anchor}>=${f1},${anchor}<=${f2})`;
@@ -210,7 +197,7 @@ function mapRule(raw: ConditionalFormattingRule, anchor: string, toGrid: (formul
     case 'top10':
       return { type: 'topBottom', direction: raw.bottom ? 'bottom' : 'top', rank: raw.rank ?? 10, percent: !!raw.percent, style: style() };
     case 'aboveAverage':
-      return { type: 'average', direction: raw.aboveAverage === false ? 'below' : 'above', style: style() };
+      return { type: 'average', direction: raw.aboveAverage === false ? 'below' : 'above', ...(raw.stdDev ? { stdDev: raw.stdDev } : {}), ...(raw.equalAverage ? { orEqual: true } : {}), style: style() };
     case 'expression': {
       const f = raw.formulae?.[0];
       return f == null ? null : { type: 'formula', formula: toGrid(String(f)), style: style() };

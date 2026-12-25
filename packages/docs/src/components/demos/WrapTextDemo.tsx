@@ -1,4 +1,5 @@
 import { LiveDemo } from '../LiveDemo';
+import { useEditableRows } from './useEditableRows';
 
 interface Ticket {
   id: number;
@@ -14,26 +15,28 @@ const tickets: Ticket[] = [
   { id: 4, title: 'Typo in footer', notes: 'Fixed.', owner: 'Dee' },
 ];
 
+function Inner() {
+  const { OGrid } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
+  return (
+    <OGrid
+      columns={[
+        { columnId: 'title', name: 'Title', defaultWidth: 170, editable: true },
+        { columnId: 'notes', name: 'Notes', defaultWidth: 320, editable: true, wrapText: true },
+        { columnId: 'owner', name: 'Owner', defaultWidth: 90, editable: true },
+      ]}
+      {...useEditableRows(tickets)}
+      getRowId={(t: Ticket) => t.id}
+      editable
+      showRowNumbers
+      rowResize
+    />
+  );
+}
+
 export default function WrapTextDemo() {
   return (
     <LiveDemo height={420} title="Notes wraps and rows grow to fit. Double-click a note and press Alt+Enter (Option+Enter) for a new line; drag a row number's bottom edge to set a manual height">
-      {() => {
-        const { OGrid } = require('@alaarab/ogrid-react-radix') as typeof import('@alaarab/ogrid-react-radix');
-        return (
-          <OGrid
-            columns={[
-              { columnId: 'title', name: 'Title', defaultWidth: 170, editable: true },
-              { columnId: 'notes', name: 'Notes', defaultWidth: 320, editable: true, wrapText: true },
-              { columnId: 'owner', name: 'Owner', defaultWidth: 90, editable: true },
-            ]}
-            data={tickets}
-            getRowId={(t: Ticket) => t.id}
-            editable
-            showRowNumbers
-            rowResize
-          />
-        );
-      }}
+      {() => <Inner />}
     </LiveDemo>
   );
 }

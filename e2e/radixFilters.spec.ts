@@ -67,8 +67,9 @@ test.describe('phone controls', () => {
 
   async function expectTouchTarget(locator: Locator) {
     const bounds = await locator.boundingBox();
-    expect(bounds?.width).toBeGreaterThanOrEqual(44);
-    expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    // Chromium measures some boxes a fraction of a thousandth too low.
+    expect(bounds?.width).toBeGreaterThanOrEqual(43.99);
+    expect(bounds?.height).toBeGreaterThanOrEqual(43.99);
   }
 
   test('has 44px controls, non-overlapping virtual options, and menus within the viewport', async ({ page }) => {

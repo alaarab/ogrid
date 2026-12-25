@@ -8,6 +8,7 @@ import { createDragRangeMarker, dataCellAtPoint } from './dragRangeMarker';
 import { computeAutoFillEndRow, computeFillDragEdits } from '@alaarab/ogrid-core';
 import type { IFillFormulaOptions } from '../utils';
 import { useLatestRef } from './useLatestRef';
+import { viewOf } from '../utils/domScope';
 
 export interface UseFillHandleInternalParams<T> {
   items: T[];
@@ -23,6 +24,8 @@ export interface UseFillHandleInternalParams<T> {
   endBatch?: () => void;
   /** Optional formula-aware fill options. When provided, cells with formulas adjust references during fill. */
   formulaOptions?: IFillFormulaOptions<T>;
+  /** Called in the same batch once a range got what `source`, a part of it, has. */
+  onFilled?: (range: ISelectionRange, source: ISelectionRange) => void;
   /** Merge-covered cells count as empty when a double-click looks for the adjacent data's end. */
   isCoveredCell?: (row: number, col: number) => boolean;
 }
@@ -68,6 +71,7 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
     formulaOptions,
   } = params;
   const isCoveredCellRef = useLatestRef(params.isCoveredCell);
+  const onFilledRef = useLatestRef(params.onFilled);
 
   const onCellValueChangedRef = useLatestRef(onCellValueChangedProp);
   const [fillDrag, setFillDrag] = useState<{ startRow: number; startCol: number; endRow?: number; endCol?: number } | null>(null);
@@ -78,6 +82,24 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
   const itemsRef = useLatestRef(items);
   const visibleColsRef = useLatestRef(visibleCols);
   const formulaOptionsRef = useLatestRef(formulaOptions);
+
+  /**
+   * Fill `source` over `range` as one undo step, which the formulas are in
+   * too. Drags go through `computeFillDragEdits`, which the headless
+   * useFillHandle shares.
+   */
+  const commitFill = useCallback((compute: () => { events: ICellValueChangedEvent<T>[]; range: ISelectionRange }, source: ISelectionRange): ISelectionRange => {
+    beginBatch?.();
+    try {
+      const { events, range } = compute();
+      for (const event of events) onCellValueChangedRef.current?.(event);
+      onFilledRef.current?.(range, source);
+      return range;
+    } finally {
+      // Always close the batch, or a throwing handler leaves undo stuck.
+      endBatch?.();
+    }
+  }, [beginBatch, endBatch, onCellValueChangedRef, onFilledRef]);
 
   useEffect(() => {
     if (!fillDrag || editable === false || !onCellValueChangedRef.current || !wrapperRef.current) return;
@@ -169,18 +191,10 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       setSelectionRange(computeFillRange(source, end.endRow, end.endCol));
       setActiveCell({ rowIndex: fillDrag.startRow, columnIndex: fillDrag.startCol + colOffsetRef.current });
 
-      // Tile the original selection over the extension (the commit the headless
-      // useFillHandle shares). Series continue (1, 2 -> 3, 4; Mon -> Tue);
-      // Ctrl/Cmd held at release flips copy and series, as in Excel. The batch
-      // also covers formulas the fill writes, so one undo reverts the whole fill.
-      beginBatch?.();
-      try {
-        const { events } = computeFillDragEdits(source, end.endRow, end.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate: e.ctrlKey || e.metaKey });
-        for (const evt of events) onCellValueChangedRef.current?.(evt);
-      } finally {
-        // Always close the batch, or a throwing handler leaves undo stuck.
-        endBatch?.();
-      }
+      // Tile the original selection over the extension. Series continue
+      // (1, 2 -> 3, 4; Mon -> Tue); Ctrl/Cmd held at release flips copy and
+      // series, as in Excel.
+      commitFill(() => computeFillDragEdits(source, end.endRow, end.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate: e.ctrlKey || e.metaKey }), source);
       setFillDrag(null);
       liveFillRangeRef.current = null;
     };
@@ -197,15 +211,16 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       liveFillRangeRef.current = null;
     };
 
-    window.addEventListener('pointermove', onMove, true);
-    window.addEventListener('pointerup', onUp, true);
-    window.addEventListener('pointercancel', onCancel, true);
-    window.addEventListener('blur', onCancel);
+    const view = viewOf(wrapperRef.current);
+    view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('pointerup', onUp, true);
+    view.addEventListener('pointercancel', onCancel, true);
+    view.addEventListener('blur', onCancel);
     return () => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onCancel, true);
-      window.removeEventListener('blur', onCancel);
+      view.removeEventListener('pointermove', onMove, true);
+      view.removeEventListener('pointerup', onUp, true);
+      view.removeEventListener('pointercancel', onCancel, true);
+      view.removeEventListener('blur', onCancel);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, [
@@ -215,8 +230,7 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
     visibleColsRef,
     setSelectionRange,
     setActiveCell,
-    beginBatch,
-    endBatch,
+    commitFill,
     colOffsetRef,
     wrapperRef,
     onCellValueChangedRef,
@@ -255,65 +269,27 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       const endRow = computeAutoFillEndRow(src, itemsRef.current, visibleColsRef.current, isCoveredCellRef.current);
       if (endRow <= src.endRow) return;
       // The same commit as a drag down to `endRow`, so series and formulas fill alike.
-      let filled: ISelectionRange = src;
-      beginBatch?.();
-      try {
-        const result = computeFillDragEdits(src, endRow, src.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate: e.ctrlKey || e.metaKey });
-        filled = result.range;
-        for (const evt of result.events) onCellValueChangedRef.current?.(evt);
-      } finally {
-        endBatch?.();
-      }
+      const alternate = e.ctrlKey || e.metaKey;
+      const filled = commitFill(() => computeFillDragEdits(src, endRow, src.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate }), src);
       setSelectionRange(filled);
       setActiveCell({ rowIndex: src.startRow, columnIndex: src.startCol + colOffsetRef.current });
     },
-    [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef, isCoveredCellRef, setSelectionRange, setActiveCell, colOffsetRef]
+    [editable, commitFill, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef, isCoveredCellRef, setSelectionRange, setActiveCell, colOffsetRef]
   );
 
-  const fillDown = useCallback(() => {
-    const range = selectionRangeRef.current;
-    if (!range || editable === false || !onCellValueChangedRef.current) return;
-    const norm = normalizeSelectionRange(range);
-    // Ctrl+D copies each column's top cell down that column. The batch also
-    // covers formulas the fill writes, so one undo reverts the whole fill.
-    beginBatch?.();
-    try {
-      const fillEvents = applyFillValues(
-        norm,
-        norm.startRow,
-        norm.startCol,
-        itemsRef.current,
-        visibleColsRef.current,
-        formulaOptionsRef.current,
-        { ...norm, endRow: norm.startRow }
-      );
-      for (const evt of fillEvents) onCellValueChangedRef.current(evt);
-    } finally {
-      endBatch?.();
-    }
-  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef]);
+  const fillWithin = useCallback((sourceOf: (range: ISelectionRange) => ISelectionRange) => {
+    if (!selectionRangeRef.current || editable === false || !onCellValueChangedRef.current) return;
+    const range = normalizeSelectionRange(selectionRangeRef.current);
+    const source = sourceOf(range);
+    commitFill(() => ({
+      range,
+      events: applyFillValues(range, range.startRow, range.startCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, source, undefined, isCoveredCellRef.current),
+    }), source);
+  }, [editable, commitFill, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef, isCoveredCellRef]);
 
-  const fillRight = useCallback(() => {
-    const range = selectionRangeRef.current;
-    if (!range || editable === false || !onCellValueChangedRef.current) return;
-    const norm = normalizeSelectionRange(range);
-    // Ctrl+R copies each row's leftmost cell across that row (Ctrl+D turned sideways).
-    beginBatch?.();
-    try {
-      const fillEvents = applyFillValues(
-        norm,
-        norm.startRow,
-        norm.startCol,
-        itemsRef.current,
-        visibleColsRef.current,
-        formulaOptionsRef.current,
-        { ...norm, endCol: norm.startCol }
-      );
-      for (const evt of fillEvents) onCellValueChangedRef.current(evt);
-    } finally {
-      endBatch?.();
-    }
-  }, [editable, beginBatch, endBatch, onCellValueChangedRef, itemsRef, visibleColsRef, formulaOptionsRef]);
+  // Ctrl+D copies each column's top cell down that column, and Ctrl+R each row's leftmost cell across that row.
+  const fillDown = useCallback(() => fillWithin((range) => ({ ...range, endRow: range.startRow })), [fillWithin]);
+  const fillRight = useCallback(() => fillWithin((range) => ({ ...range, endCol: range.startCol })), [fillWithin]);
 
   return { fillDrag, setFillDrag, handleFillHandleMouseDown, handleFillHandleDoubleClick, fillDown, fillRight };
 }

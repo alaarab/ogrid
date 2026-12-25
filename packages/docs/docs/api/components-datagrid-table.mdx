@@ -1,6 +1,7 @@
 ---
 sidebar_position: 10
 title: DataGridTable
+description: Props, usage and markup of DataGridTable, the table component inside OGrid, for custom layouts.
 ---
 
 # DataGridTable
@@ -18,7 +19,7 @@ import { DataGridTable } from '@alaarab/ogrid-react-fluent';
 
 ## Props (React)
 
-`DataGridTable` receives `IOGridDataGridProps<T>` which includes:
+`DataGridTable` takes `IOGridDataGridProps<T>`. These are the props most layouts need. The type has the rest, which `OGrid` passes for its own features:
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
@@ -33,26 +34,30 @@ import { DataGridTable } from '@alaarab/ogrid-react-fluent';
 | `filterOptions` | `Record<string, FilterOption[]>` | **Required** | Choices for multi-select filters, by filter field. |
 | `loadingFilterOptions` | `Record<string, boolean>` | **Required** | Filter fields whose choices are still loading. |
 | `visibleColumns` | `Set<string>` | **Required** | Set of visible column IDs. |
-| `onVisibilityChange` | `(columnId: string, visible: boolean) => void` | `undefined` | Callback when column visibility changes. |
-| `onSetVisibleColumns` | `(columns: Set<string>) => void` | `undefined` | Bulk-set all visible columns (used by Select All / Clear All). |
-| `editable` | `boolean` | `false` | Enable inline cell editing. |
+| `columnOrder` | `string[]` | `undefined` | Display order of the columns, as column IDs. |
+| `onColumnOrderChange` | `(order: string[]) => void` | `undefined` | Callback when the user reorders columns. |
+| `editable` | `boolean` | `false` | Enable inline cell editing. Needs `onCellValueChanged`. |
 | `cellSelection` | `boolean` | `true` | Enable spreadsheet-like cell selection (active cell, range, fill handle, clipboard). |
 | `onCellValueChanged` | `(event: ICellValueChangedEvent<T>) => void` | `undefined` | Callback when a cell value is committed after edit. |
 | `rowSelection` | `RowSelectionMode` | `'none'` | Row selection mode: `'none'`, `'single'`, or `'multiple'`. |
 | `selectedRows` | `Set<RowId>` | `new Set()` | Set of selected row IDs. |
 | `onSelectionChange` | `(event: IRowSelectionChangeEvent<T>) => void` | `undefined` | Callback when row selection changes. |
 | `showRowNumbers` | `boolean` | `false` | Show Excel-style row numbers column at the start (1, 2, 3...). |
-| `statusBar` | `boolean \| IStatusBarProps` | `false` | Show status bar below the grid with row counts and aggregations. |
-| `emptyState` | `{ message?: ReactNode; render?: () => ReactNode }` | `undefined` | Custom empty state when no rows are available. |
+| `statusBar` | `IStatusBarProps` | `undefined` | Counts for the status bar below the rows. Without it there is no status bar. |
+| `emptyState` | `{ hasActiveFilters: boolean; onClearAll: () => void; message?: ReactNode; render?: () => ReactNode }` | `undefined` | What to show when there are no rows. `onClearAll` runs when the user clears the filters from there. |
 | `density` | `'compact' \| 'normal' \| 'comfortable'` | `'normal'` | Cell spacing/padding preset. |
 | `suppressHorizontalScroll` | `boolean` | `false` | Suppress horizontal scrolling (overflow-x hidden). |
+| `currentPage` | `number` | `1` | The page that `items` holds, for row numbers and `aria-rowindex`. |
+| `pageSize` | `number \| 'all'` | `undefined` | Rows per page, for row numbers and `aria-rowindex`. |
+| `totalCount` | `number` | `undefined` | Number of rows on all pages, for `aria-rowcount`. |
 | `virtualScroll` | `IVirtualScrollConfig` | `undefined` | Enable virtual scrolling for large datasets. |
 | `columnReorder` | `boolean` | `false` | Enable drag-and-drop column reordering. |
-| `dataSource` | `IDataSource<T>` | `undefined` | Server-side data source (for filter options and people search). |
+| `peopleSearch` | `(query: string) => Promise<UserLike[]>` | `undefined` | Search for `'people'` filters. |
 | `onCellError` | `(error: Error, errorInfo: ErrorInfo) => void` | `undefined` | Error boundary callback for cell rendering errors. |
 | `aria-label` | `string` | `undefined` | Accessible label for the grid. |
-| `aria-labelledby` | `string` | `undefined` | ID of element that labels the grid. |
-| `announcements` | `IGridAnnouncements \| false` | English texts | Screen reader texts for sorting, editing, paging and row selection. `false` turns them off. See [Accessibility](../guides/accessibility#screen-reader-support). |
+| `aria-labelledby` | `string` | `undefined` | ID of an element that labels the grid. |
+| `aria-describedby` | `string` | `undefined` | ID of an element that describes the grid. |
+| `announcements` | `IGridAnnouncements \| false` | English texts | Screen reader texts for sorting, filtering, editing, paging and row selection. `false` turns them off. See [Accessibility](../guides/accessibility#screen-reader-support). |
 
 ## Usage
 
@@ -146,125 +151,52 @@ function MyGrid() {
 
 ## Accessibility
 
-`DataGridTable` implements WCAG 2.1 AA standards with comprehensive keyboard navigation and screen reader support.
-
 ### ARIA Attributes
 
-The grid uses semantic HTML with proper ARIA roles:
+This is the markup without classes:
 
 ```html
-<div role="grid" aria-label="Product catalog" aria-rowcount="1000">
-  <table>
+<div role="region" aria-label="Product catalog" tabindex="-1">
+  <table role="grid" aria-label="Product catalog" aria-rowcount="3" aria-colcount="2" aria-multiselectable="true">
     <thead>
-      <tr role="row">
-        <th role="columnheader" aria-sort="ascending" scope="col">
-          Product Name
-        </th>
+      <tr aria-rowindex="1">
+        <th scope="col" aria-label="Product Name" aria-sort="ascending">Product Name</th>
+        <th scope="col" aria-label="Price">Price</th>
       </tr>
     </thead>
     <tbody>
-      <tr role="row" aria-rowindex="1">
-        <td role="gridcell" tabindex="-1">Widget</td>
+      <tr aria-rowindex="2">
+        <td aria-colindex="1" tabindex="0">Gadget</td>
+        <td aria-colindex="2" tabindex="-1">49.99</td>
+      </tr>
+      <tr aria-rowindex="3">
+        <td aria-colindex="1" tabindex="-1">Widget</td>
+        <td aria-colindex="2" tabindex="-1">29.99</td>
       </tr>
     </tbody>
   </table>
 </div>
 ```
 
+The rows, headers and cells are native table elements. Inside `role="grid"` browsers give them the roles `row`, `columnheader` and `gridcell`, so the attributes are not written out.
+
 | Attribute | Element | Purpose |
 |-----------|---------|---------|
-| `role="grid"` | Grid wrapper | Identifies the grid container for screen readers |
-| `role="row"` | `<tr>` | Identifies table rows |
-| `role="columnheader"` | `<th>` | Identifies column headers |
-| `role="gridcell"` | `<td>` | Identifies data cells |
-| `aria-label` | Grid wrapper | Provides accessible name (pass via `aria-label` prop) |
-| `aria-rowcount` | Grid wrapper | Total number of rows in dataset (server-side pagination) |
-| `aria-rowindex` | `<tr>` | Row's position in the full dataset (1-indexed) |
-| `aria-sort` | `<th>` | Current sort state: `"ascending"`, `"descending"`, or `"none"` |
-| `aria-colindex` | `<th>`, `<td>` | Column's position (1-indexed) |
-| `tabindex="-1"` | `<td>` | Enables programmatic focus for keyboard navigation |
-| `aria-readonly` | `<td>` | Indicates whether cell is editable (`"false"` when `editable: true`) |
+| `role="region"` | Scroll container | Holds focus while the focused row is scrolled out of the DOM |
+| `role="grid"` | `<table>` | Identifies the interactive grid |
+| `aria-label` | Both | The accessible name (pass via `aria-label` or `aria-labelledby`) |
+| `aria-rowcount` | `<table>` | Number of rows in the whole dataset plus the header rows, or `-1` when it is not known |
+| `aria-colcount` | `<table>` | Number of columns, including the checkbox and row number columns |
+| `aria-multiselectable` | `<table>` | Set when cells or several rows can be selected |
+| `aria-rowindex` | `<tr>` | The row's position in the whole dataset. Header rows count |
+| `aria-colindex` | `<td>` | The column's position, starting at 1 |
+| `aria-sort` | `<th>` | `"ascending"` or `"descending"` on the sorted column, left out on the others |
+| `aria-selected` | `<tr>`, `<td>` | Set to `"true"` on selected rows and on the cells of the selected range |
+| `tabindex` | `<td>` | `0` on the active cell and `-1` on the others, so the body is one tab stop |
 
-### Keyboard Navigation
+### Keyboard, Focus and Screen Readers
 
-Complete Excel-style keyboard navigation:
-
-**Arrow Keys:**
-- `↑` `↓` `←` ` to `  -  Move active cell one cell in the direction pressed
-- `Ctrl+↑` / `Ctrl+↓`  -  Jump to first/last row
-- `Ctrl+←` / `Ctrl+ to `  -  Jump to first/last column
-- `Home` / `End`  -  Jump to start/end of row
-- `Ctrl+Home` / `Ctrl+End`  -  Jump to first/last cell in grid
-
-**Selection:**
-- `Shift+Arrows`  -  Extend cell selection range
-- `Ctrl+A`  -  Select all cells
-- `Shift+Space`  -  Toggle the active row's selection
-- `←` from the first column  -  Move to the row's checkbox cell; `Space` there toggles the row, `Shift+Space` selects a range
-
-**Editing:**
-- `Enter` or `F2`  -  Start editing active cell
-- `Escape`  -  Cancel editing and revert
-- `Enter` (while editing)  -  Commit and move down
-- `Tab` (while editing)  -  Commit and move right
-
-**Clipboard:**
-- `Ctrl+C` / `Cmd+C`  -  Copy selected cells
-- `Ctrl+X` / `Cmd+X`  -  Cut selected cells
-- `Ctrl+V` / `Cmd+V`  -  Paste
-- `Delete`  -  Clear selected cells
-
-**Undo/Redo:**
-- `Ctrl+Z` / `Cmd+Z`  -  Undo last edit
-- `Ctrl+Y` / `Cmd+Shift+Z`  -  Redo
-
-**Context Menu:**
-- `Shift+F10`  -  Open context menu for active cell
-
-See the [Accessibility Guide](/docs/guides/accessibility) for complete keyboard shortcuts.
-
-### Focus Management
-
-- **Focus visible:** `:focus-visible` styles show a 2px solid outline (`--ogrid-accent`) only when navigating via keyboard
-- **Focus restoration:** After closing dialogs or exiting edit mode, focus returns to the active cell
-- **Tab order:** Header controls (including the select-all checkbox) are tab stops; the body is a single tab stop (the active cell). Row and boolean checkboxes have `tabindex="-1"`
-
-### Screen Reader Support
-
-Screen readers announce:
-- **Cell navigation:** "Product Name, cell, row 1, column 2"
-- **Sort changes:** "Sorted by Product Name, ascending"
-- **Edit mode:** "Editing Product Name, row 1, column 2"
-- **Value changes:** "Product Name changed from Widget to Gadget"
-
-Tested with NVDA, JAWS, VoiceOver, and Narrator.
-
-### High Contrast Mode
-
-In Windows High Contrast Mode (`forced-colors: active`):
-- Focus indicators, the selection border, the fill handle and drop indicators use the system `Highlight` color
-- The browser draws text, borders and backgrounds in the theme's colors, so row and range tints are not shown: selected rows show their checkbox, ranges their border
-
-### Usage Example
-
-```tsx
-import { OGrid } from '@alaarab/ogrid-react-radix';
-
-function AccessibleGrid() {
-  return (
-    <OGrid
-      data={products}
-      columns={columns}
-      getRowId={(item) => item.id}
-      aria-label="Product catalog"
-      rowSelection="multiple"
-      editable={true}
-    />
-  );
-}
-```
-
-For complete accessibility documentation, see the [Accessibility Guide](/docs/guides/accessibility).
+The keys, the focus model, the announcements and high contrast mode are the same as in `OGrid`. The [Accessibility Guide](../guides/accessibility) describes them, and [Keyboard Navigation](../features/keyboard-navigation) lists all keys.
 
 ## Related Components
 

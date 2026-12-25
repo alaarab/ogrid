@@ -7,16 +7,16 @@
  *   const columns = [{
  *     columnId: 'dueDate',
  *     cellEditor: DatePickerEditor,
- *     cellEditorPopup: true,
  *   }];
  *
- * Implements ICellEditorProps<T>  -  works with cellEditorPopup: true.
+ * Implements ICellEditorProps<T>. The grid opens it in a popup.
  */
 import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
 import { getCalendarGrid, formatDate, parseDate, DAY_NAMES, MONTH_NAMES } from './calendar-utils';
 import { useCalendarKeyboard } from '../shared/useCalendarKeyboard';
+import { storedDay, toStoredDay } from '../shared/stored-format';
 
 // ── Styles (inline to avoid CSS file dependency  -  keeps package sideEffects: false) ──
 
@@ -124,20 +124,15 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
   const { value, onValueChange, onCommit, onCancel } = props;
 
   // Parse initial value
-  const initial = React.useMemo(() => {
-    if (value == null || value === '') return null;
-    if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      // A Date cell holds a UTC calendar day, the same day the grid displays.
-      return { year: value.getUTCFullYear(), month: value.getUTCMonth(), date: value.getUTCDate() };
-    }
-    return parseDate(String(value));
-  }, [value]);
+  const initial = React.useMemo(() => storedDay(value), [value]);
 
   const today = new Date();
   const [viewYear, setViewYear] = React.useState(initial?.year ?? today.getFullYear());
   const [viewMonth, setViewMonth] = React.useState(initial?.month ?? today.getMonth());
   const [selectedDate, setSelectedDate] = React.useState(initial ? formatDate(initial.year, initial.month, initial.date) : '');
   const [inputText, setInputText] = React.useState(selectedDate);
+  // Read once at mount: `value` follows the pending edit afterwards.
+  const [stored] = React.useState({ value, day: selectedDate });
   const [hoveredCell, setHoveredCell] = React.useState<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const commitTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,11 +157,14 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
     }
   };
 
+  /** Reports a day in the stored shape, or the cell's own value when it is the day it opened with. */
+  const emitDay = (day: string) => onValueChange(day === stored.day ? stored.value : toStoredDay(day, stored.value));
+
   const selectDay = (year: number, month: number, date: number) => {
     const formatted = formatDate(year, month, date);
     setSelectedDate(formatted);
     setInputText(formatted);
-    onValueChange(formatted);
+    emitDay(formatted);
     // Auto-commit on date selection
     commitTimerRef.current = setTimeout(() => onCommit(), 0);
   };
@@ -180,8 +178,13 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
       setSelectedDate(formatted);
       setViewYear(parsed.year);
       setViewMonth(parsed.month);
-      // Emit the canonical date, not the raw text (which may carry a time suffix).
-      onValueChange(formatted);
+      emitDay(formatted);
+    } else if (text.trim() === '') {
+      setSelectedDate('');
+      emitDay('');
+    } else {
+      // Half-typed: an outside click keeps what the cell holds.
+      onValueChange(stored.value);
     }
   };
 
@@ -189,12 +192,8 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
     if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
-      // Only commit parseable text; refuse raw garbage such as "2024-02-30".
-      const parsed = parseDate(inputText);
-      if (!parsed) return;
-      const formatted = formatDate(parsed.year, parsed.month, parsed.date);
-      onValueChange(formatted);
-      onCommit();
+      // Typing has already reported the day; refuse raw garbage such as "2024-02-30".
+      if (inputText.trim() === '' || parseDate(inputText)) onCommit();
     }
   };
 
@@ -300,8 +299,8 @@ export function DatePickerEditor<T>(props: ICellEditorProps<T>): React.ReactElem
             cellStyle.color = 'var(--ogrid-accent, #0078d4)';
           }
           if (isSelected) {
-            cellStyle.background = 'var(--ogrid-accent, #0078d4)';
-            cellStyle.color = '#fff';
+            cellStyle.background = 'var(--ogrid-primary, #0078d4)';
+            cellStyle.color = 'var(--ogrid-primary-fg, #fff)';
             cellStyle.fontWeight = 600;
           } else if (isHovered) {
             cellStyle.background = 'var(--ogrid-bg-hover, #f0f0f0)';

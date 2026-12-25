@@ -1,6 +1,5 @@
 /** What an edited document saves: merges, results on other sheets, names in any case, and the kind of file. */
 import { describe, expect, spyOn, test } from 'bun:test';
-import { FormulaError } from '@alaarab/ogrid-core/formula';
 import { readDataValidations, validationSourceResolver, writeDataValidations } from '../dataValidation';
 import { workbookFromGridData } from '../exportToXlsx';
 import { streamWorkbook } from '../streamWorkbook';
@@ -133,12 +132,13 @@ describe('a block that starts in the header row', () => {
 
   test('stays in the way of arrays after other cells were merged', () => {
     const document = twoRowHeader();
-    const accessor = document.formulaDataAccessor('Data');
-    expect(accessor.isCellMerged?.(0, 0)).toBe(true);
+    // From the first row of the sheet, which has the column names.
+    const isMerged = (...places: Array<[col: number, row: number]>) => places.map(([col, row]) => document.formulaEngine('Data')?.accessor.isCellMerged?.(col, row));
+    expect(isMerged([0, 0], [0, 1])).toEqual([true, true]);
     document.mergeCells('Data', { rowIds: [1, 2], columnIds: ['B'] });
-    expect([accessor.isCellMerged?.(0, 0), accessor.isCellMerged?.(1, 1), accessor.isCellMerged?.(0, 1)]).toEqual([true, true, false]);
+    expect(isMerged([0, 1], [1, 2], [0, 2])).toEqual([true, true, false]);
     document.unmergeCells('Data', { rowIds: [1], columnIds: ['B'] });
-    expect([accessor.isCellMerged?.(0, 0), accessor.isCellMerged?.(1, 1)]).toEqual([true, false]);
+    expect(isMerged([0, 1], [1, 2])).toEqual([true, false]);
   });
 });
 
@@ -154,30 +154,26 @@ test('results follow when a row goes', () => {
   const document = documentOf([[1], [2], [3], [{ formula: 'SUM(A1:A3)', result: 6 }]], undefined, { headerRow: 'none' });
   document.sheet('Data');
   document.deleteRows('Data', 0, 1);
-  document.recordFormulaResults('Data', { updatedCells: [{ col: 0, row: 2, oldValue: 6, newValue: 5 }] } as never);
+  expect(document.getValue('Data', 2, 'A')).toBe(5);
   expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('A3').value).toEqual({ formula: 'SUM(A1:A2)', result: 5 });
   document.undo('Data');
   expect(document.toWorkbook().getWorksheet('Data')?.getCell('A4').value).toEqual({ formula: 'SUM(A1:A3)', result: 6 });
 });
 
 test('a formula that comes to empty text keeps that result', () => {
-  const document = documentOf([[1, { formula: 'IF(A1=1,"","x")', result: '' }]], undefined, { headerRow: 'none' });
+  const document = documentOf([[1, { formula: 'IF(A1<2,"","x")', result: '' }]], undefined, { headerRow: 'none' });
   document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 1.5 }]);
-  document.recordFormulaResults('Data', { updatedCells: [{ col: 1, row: 0, oldValue: '', newValue: '' }] } as never);
-  expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('B1').value).toEqual({ formula: 'IF(A1=1,"","x")', result: '' });
+  expect(readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getCell('B1').value).toEqual({ formula: 'IF(A1<2,"","x")', result: '' });
   const exported = workbookFromGridData([{ a: 1, b: '' }], [{ columnId: 'a', name: 'A' }, { columnId: 'b', name: 'B' }], (row, column) => row[column as 'a'], { formulas: [{ col: 1, row: 0, formula: '=IF(A1=1,"","x")' }] });
   expect(exported.worksheets[0]?.getCell('B2').value).toEqual({ formula: 'IF(A2=1,"","x")', result: '' });
 });
 
 describe('formulas the grid cannot work out are left to Excel', () => {
   const calculatesOnLoad = (workbook: Workbook) => /<calcPr[^>]* fullCalcOnLoad="1"/.test(partsOf(workbook)['xl/workbook.xml'] ?? '');
-  const record = (document: XlsxWorkbookDocument, results: Array<[col: number, row: number, value: unknown]>) =>
-    document.recordFormulaResults('Data', { updatedCells: results.map(([col, row, newValue]) => ({ col, row, oldValue: undefined, newValue })) } as never);
 
   test('when the file has no result for them', () => {
     const document = documentOf([['x', { formula: 'CUBEVALUE("x",A1)' }, { formula: 'IFERROR(CUBEVALUE("x",A1),0)' }, { formula: 'B1&"!"' }, { formula: '1+1' }]], undefined, { headerRow: 'none' });
     document.sheet('Data');
-    record(document, [[1, 0, '#NAME?'], [2, 0, 0], [3, 0, '#NAME?'], [4, 0, 2]]);
     const saved = document.toWorkbook();
     expect(saved.getWorksheet('Data')?.getRow(1).values.slice(2)).toEqual([
       { formula: 'CUBEVALUE("x",A1)' }, { formula: 'IFERROR(CUBEVALUE("x",A1),0)' }, { formula: 'B1&"!"' }, { formula: '1+1', result: 2 },
@@ -185,18 +181,11 @@ describe('formulas the grid cannot work out are left to Excel', () => {
     expect(calculatesOnLoad(saved)).toBe(true);
   });
 
-  test('when they read the row that became the column names', () => {
-    const document = documentOf([[2020, 'Total'], [5, { formula: 'A1+A2' }], [6, { formula: 'A2+A3' }]], undefined, { headerRow: 'header' });
-    document.sheet('Data');
-    record(document, [[1, 0, '#REF!'], [1, 1, 11]]);
-    expect(document.toWorkbook().getWorksheet('Data')?.getColumn(2).values.slice(2)).toEqual([{ formula: 'A1+A2' }, { formula: 'A2+A3', result: 11 }]);
-  });
-
   test('when they come to an error Excel does not have', () => {
-    const document = documentOf([[{ formula: 'A1', result: 0 }, { formula: 'B2+1', result: 1 }, 0]], undefined, { headerRow: 'none' });
-    document.setCellValues('Data', [{ rowId: 0, columnId: 'C', value: 1 }]);
-    record(document, [[0, 0, new FormulaError('#CIRC!')], [1, 0, new FormulaError('#ERROR!')]]);
-    expect(document.toWorkbook().getWorksheet('Data')?.getRow(1).values.slice(1, 3)).toEqual([{ formula: 'A1' }, { formula: 'B2+1' }]);
+    const document = documentOf([[{ formula: 'A1', result: 0 }, 0]], undefined, { headerRow: 'none' });
+    document.setCellValues('Data', [{ rowId: 0, columnId: 'B', value: 1 }]);
+    expect(document.getValue('Data', 0, 'A')).toBe('#CIRC!');
+    expect(document.toWorkbook().getWorksheet('Data')?.getCell('A1').value).toEqual({ formula: 'A1' });
   });
 
   test('in an export of grid data too, but not when the app has the function', () => {
@@ -210,28 +199,10 @@ describe('formulas the grid cannot work out are left to Excel', () => {
   });
 });
 
-describe('an array formula entered for several cells that has one value', () => {
-  const arrays = () => documentOf([[1, { formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 6 }], [2, 6], [3, 6]], undefined, { headerRow: 'none' });
-  const total = (document: XlsxWorkbookDocument, value: number) =>
-    document.recordFormulaResults('Data', { updatedCells: [{ col: 1, row: 0, oldValue: 6, newValue: value }], spillRanges: [] } as never);
-  const columnB = (document: XlsxWorkbookDocument) => readXlsx(writeXlsx(document.toWorkbook())).getWorksheet('Data')?.getColumn(2).values.slice(1);
-
-  test('has it in each of them', () => {
-    const document = arrays();
-    document.setCellValues('Data', [{ rowId: 0, columnId: 'A', value: 5 }]);
-    total(document, 10);
-    expect(columnB(document)).toEqual([{ formula: 'SUM(A1:A3)', shareType: 'array', ref: 'B1:B3', result: 10 }, 10, 10]);
-    document.insertRows('Data', 0, 1);
-    total(document, 10);
-    expect(document.toWorkbook().getWorksheet('Data')?.getCell('B2').value).toMatchObject({ ref: 'B2:B4' });
-  });
-
-  test('makes way when somebody fills in one of them', () => {
-    const document = arrays();
-    document.setCellValues('Data', [{ rowId: 1, columnId: 'B', value: 'mine' }]);
-    total(document, 6);
-    expect(columnB(document)?.slice(0, 2)).toEqual([expect.objectContaining({ ref: 'B1', result: 6 }), 'mine']);
-  });
+test('formulas read the row that became the column names', () => {
+  const document = documentOf([[2020, 'Total'], [5, { formula: 'A1+A2' }], [6, { formula: 'A2+A3' }]], undefined, { headerRow: 'header' });
+  document.sheet('Data');
+  expect(document.toWorkbook().getWorksheet('Data')?.getColumn(2).values.slice(2)).toEqual([{ formula: 'A1+A2', result: 2025 }, { formula: 'A2+A3', result: 11 }]);
 });
 
 test('a formula somebody did not finish is saved as text, as Excel cannot open it', () => {
@@ -244,8 +215,7 @@ test('a formula somebody did not finish is saved as text, as Excel cannot open i
 
 test('formulas of a CSV file are formulas in the workbook, also below column names', () => {
   const document = new XlsxWorkbookDocument(readCsv('name,n,total\nx,3,=B2*2\ny,4,=B3*2'), { headerRow: 'header' });
-  expect(document.sheet('Sheet1')?.rows.map((row) => row.C)).toEqual(['=B1*2', '=B2*2']);
-  document.recordFormulaResults('Sheet1', { updatedCells: [{ col: 2, row: 0, oldValue: undefined, newValue: 6 }, { col: 2, row: 1, oldValue: undefined, newValue: 8 }] } as never);
+  expect(document.sheet('Sheet1')?.rows.map((row) => row.C)).toEqual(['=B2*2', '=B3*2']);
   expect(document.toWorkbook().getWorksheet('Sheet1')?.getColumn(3).values.slice(1)).toEqual(['total', { formula: 'B2*2', result: 6 }, { formula: 'B3*2', result: 8 }]);
 });
 
@@ -272,14 +242,15 @@ describe('validation', () => {
       workbook.addWorksheet(name).addRow([`${name}1`, `${name}2`]);
       workbook.definedNames.set('Choices', `${name}!$A$1:$B$1`, name);
     }
-    for (const sheet of workbook.worksheets) expect(validationSourceResolver(sheet, {})('=Choices')).toEqual([`${sheet.name}1`, `${sheet.name}2`]);
+    const document = new XlsxWorkbookDocument(workbook);
+    for (const name of ['A', 'B']) expect(validationSourceResolver(document.formulaEngine(name)!)('=Choices')).toEqual([`${name}1`, `${name}2`]);
   });
 
   test('a rule for some rows is saved in blocks, and the last rule for a cell wins', () => {
     const sheet = new Workbook().addWorksheet('Data');
     const items = Array.from({ length: 9 }, (_, i) => ({ __rowIdx: i, A: i }));
     const whole = (value: number) => ({ type: 'whole' as const, operator: 'equal' as const, value, columnIds: ['A'] });
-    const layout = { rowCount: 9, columnCount: 2, headerPromoted: false };
+    const layout = { rowCount: 9, columnCount: 2, firstRowNumber: 1 };
     writeDataValidations(sheet, [
       { ...whole(1), rows: { start: 6, end: 8 } },
       { ...whole(2), rowFilter: (row: { A?: unknown }) => row.A !== 3 && Number(row.A) < 7 },

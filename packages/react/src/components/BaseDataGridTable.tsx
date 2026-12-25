@@ -6,19 +6,20 @@ import { useColumnMeta } from '../hooks/useColumnMeta';
 import { useRenderCellContent } from '../hooks/useRenderCellContent';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { useGridCellFocus } from '../hooks/useGridCellFocus';
+import { useGridView } from '../hooks/useGridView';
 import { useFrozenRowOffsets } from '../hooks/useFrozenRowOffsets';
 import { useGridAnnouncer, useGridStateAnnouncements } from '../hooks/useGridAnnouncements';
 import { useStructureContextMenu } from '../hooks/useStructureContextMenu';
 import { useHidingContextMenu } from '../hooks/useHidingContextMenu';
 import { useFreezeContextMenu } from '../hooks/useFreezeContextMenu';
 import { useCellNotes } from '../hooks/useCellNotes';
+import { useInstanceId } from '../hooks/useInstanceId';
 import type { useGridDragDrop, UseGridDragDropParams, UseGridDragDropResult } from '../hooks/useGridDragDrop';
 import { CellNotePopover } from './CellNotePopover';
 import { getColumnHeaderMenuProps } from '../hooks/useColumnHeaderMenuState';
 import {
   GRID_ROOT_STYLE,
   GRID_ROOT_VIRTUAL_SCROLL_STYLE,
-  PREVENT_DEFAULT,
   NOOP,
 } from '../constants/domHelpers';
 import { MarchingAntsOverlay } from './MarchingAntsOverlay';
@@ -29,6 +30,7 @@ import { HeaderCornerMenu, buildColumnsMenuItem, buildFullScreenMenuItem } from 
 import { resolveGridMenuItems } from '../types/gridMenuTypes';
 import type { IGridMenuItem } from '../types/gridMenuTypes';
 import { isPlainShortcut, matchesShortcut } from '../utils/keyboardShortcut';
+import { getOverlayContainer } from '../utils/overlayContainer';
 import type { IOGridDataGridProps } from '../types';
 import type { DataGridStyles, DataGridPrimitives } from './BaseDataGridTable.types';
 
@@ -64,7 +66,6 @@ const FIND_PANEL_HOST_STYLE: React.CSSProperties = {
   zIndex: 'var(--ogrid-z-find, 30)' as unknown as number,
   maxWidth: 'calc(100% - 8px)',
 };
-let noteIdCounter = 0;
 
 /**
  * Shared DataGridTable body. Adapters (`react-radix`, `react-fluent`) bind their
@@ -78,7 +79,7 @@ export type BaseDataGridTableProps<T> = IOGridDataGridProps<T> & {
   primitives: DataGridPrimitives;
 };
 
-const LazyDragDataGridTable = React.lazy(() => import('./DragDataGridTable.js'));
+const LazyDragDataGridTable = /* @__PURE__ */ React.lazy(() => import('./DragDataGridTable.js'));
 
 function makeDragFallbackInert(element: HTMLDivElement | null): void {
   // Set the DOM attribute directly: React 17/18 do not support the inert prop.
@@ -227,7 +228,8 @@ export function BaseDataGridTableContent<T>(
   // Drag-and-drop: row reorder, range move and external cell drops.
   const sorted = (gridProps.sortModel?.length ?? 0) > 0 || (gridProps.sortBy ?? '') !== '';
   const dragDrop = useDragDrop<T>({
-    items,
+    items: windowed?.loadedRows ?? items,
+    sheetKey: gridProps.sheetKey,
     getRowId,
     visibleCols,
     colOffset,
@@ -289,6 +291,13 @@ export function BaseDataGridTableContent<T>(
     }
     gridKeyDown(e);
   }, [gridMenus, editingCell, o.interaction.activeCell, visibleCols, colOffset, windowed, items, gridProps.editable, gridProps.onCellValueChanged, gridKeyDown]);
+
+  // The Menu key sends its event to the focused <td>, whose content has the handler.
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const content = (e.target as Element).querySelector(':scope > [data-row-index][data-col-index]');
+    if (content) o.interactionHandlers.handleCellContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: content });
+  };
 
   // Column menu extras: Choose columns and Full screen beside the autosize items, then the app's items.
   const openColumnId = headerMenu.openForColumn;
@@ -384,8 +393,7 @@ export function BaseDataGridTableContent<T>(
     colOffset,
   });
   // Excel-style cell notes: corner marker, hover/focus popover, editor (context menu, Shift+F2).
-  // React 17 compatible stable id (no useId).
-  const [noteIdPrefix] = React.useState(() => `ogrid-note-${++noteIdCounter}`);
+  const noteIdPrefix = useInstanceId('ogrid-note');
   const cellNotes = useCellNotes<T>({
     notes: gridProps.cellNotes,
     onNotesChange: gridProps.onCellNotesChange,
@@ -414,6 +422,12 @@ export function BaseDataGridTableContent<T>(
     checkboxColumn: hasCheckboxCol,
     rowCount: windowed ? windowed.rowCount : items.length,
     colCount: gridProps.cellSelection === false ? 0 : visibleCols.length,
+  });
+  useGridView({
+    viewSlot: gridProps.viewSlot, sheetKey: gridProps.sheetKey, getRowId, onCellSelectionChange: gridProps.onCellSelectionChange,
+    wrapperRef, rows: windowed?.loadedRows ?? items, visibleCols, colOffset,
+    activeCell: interaction.activeCell, setActiveCell: interaction.setActiveCell,
+    selectionRange, setSelectionRange: interaction.setSelectionRange, hasFocus: cellFocus.hasFocus,
   });
   const { mergeLayout, frozenRows } = o.viewModels;
   // Resized rows move the frozen rows below them, so their heights are part of the key.
@@ -459,7 +473,7 @@ export function BaseDataGridTableContent<T>(
         data-container-width={containerWidth}
         data-min-table-width={Math.round(minTableWidth)}
         data-has-selection={rowSelection !== 'none' ? 'true' : undefined}
-        onContextMenu={PREVENT_DEFAULT}
+        onContextMenu={handleContextMenu}
         onKeyDown={handleRootKeyDown}
         data-ogrid-find={findReplace.enabled ? findReplace.scopeId : undefined}
         onPaste={interaction.handleGridPaste}
@@ -479,6 +493,7 @@ export function BaseDataGridTableContent<T>(
           // Virtual math assumes fixed rows, so virtual grids always pin the height it uses.
           ...((virtualScrollEnabled ? virtualRowHeight : rowHeight)
             ? { ['--ogrid-row-height' as string]: `${virtualScrollEnabled ? virtualRowHeight : rowHeight}px` } : {}),
+          ...(o.fixedRowHeight ? { ['--ogrid-row-max-height' as string]: `${virtualRowHeight}px` } : {}),
         } as React.CSSProperties}
       >
         {announcer.enabled && <div ref={announcer.liveRegionRef} aria-live="polite" data-ogrid-announcer="" style={VISUALLY_HIDDEN_STYLE} />}
@@ -495,6 +510,7 @@ export function BaseDataGridTableContent<T>(
                 role="grid"
                 aria-label={ariaLabel}
                 aria-labelledby={ariaLabelledBy}
+                aria-describedby={gridProps['aria-describedby']}
                 aria-rowcount={ariaRowCount}
                 aria-colcount={totalColCount}
                 aria-multiselectable={hasCellSelection || rowSelection === 'multiple' ? true : undefined}
@@ -663,7 +679,7 @@ export function BaseDataGridTableContent<T>(
               onDataValidation={gridProps.allowValidationEditing ? openValidationEditor : undefined}
             />
             </div>,
-            getContextMenuPortalTarget ? getContextMenuPortalTarget(wrapperRef.current) : document.body
+            (getContextMenuPortalTarget ?? getOverlayContainer)(wrapperRef.current)
           )}
 
         <ColumnHeaderMenu
@@ -703,10 +719,11 @@ export function BaseDataGridTableContent<T>(
             className={styles.cellNote} style={contextMenuTheme}>
             Loading…{' '}
             <button type="button" className={styles.cellNoteButton} onClick={closeValidation}>Cancel</button>
-          </dialog>, document.body,
+          </dialog>, getOverlayContainer(wrapperRef.current),
         )}>
           <ValidationDialog
             theme={contextMenuTheme}
+            container={getOverlayContainer(wrapperRef.current)}
             rule={validationEditor?.rule}
             formulaOffset={validationEditor?.formulaOffset}
             alert={o.validation.alert as import('@alaarab/ogrid-core').IDataValidationFailure | null}

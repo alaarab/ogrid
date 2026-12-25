@@ -27,5 +27,5 @@ export default function DataValidationDialog(p: DataValidationDialogProps) {
           <div className={dialogStyles.footer}>{p.alert.style === 'warning' ? <><button type="button" className={`${styles.cellNoteButton} ${styles.cellNoteButtonPrimary}`} onClick={() => p.onRespond(true)}>Accept value</button><button type="button" className={styles.cellNoteButton} onClick={() => p.onRespond(false)}>Cancel</button></> : <button type="button" className={styles.cellNoteButton} onClick={() => p.onRespond(false)}>OK</button>}</div>
         </> : <DataValidationForm {...p} renderTabs={(tab, change) => <div role="tablist" aria-label="Validation settings" className={dialogStyles.tabs}>{tabs.map((t) => <button type="button" key={t.value} role="tab" className={dialogStyles.tab} aria-selected={tab === t.value} onClick={() => change(t.value)}>{t.label}</button>)}</div>}
           renderActions={(clear) => <div className={dialogStyles.footer}><button type="button" className={`${styles.cellNoteButton} ${dialogStyles.clear}`} onClick={clear}>Clear all</button><button type="button" className={styles.cellNoteButton} onClick={p.onClose}>Cancel</button><button type="submit" className={`${styles.cellNoteButton} ${styles.cellNoteButtonPrimary}`}>Apply</button></div>} />}
-      </dialog>, document.body);
+      </dialog>, p.container ?? document.body);
 }

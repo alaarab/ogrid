@@ -1,3 +1,4 @@
+import { toDateTimestamp } from '../workers/sortFilterPrimitives';
 import type { IDataValidationRule, IListDataValidationRule, IColumnDef } from '../types';
 import { getCellValue } from './cellValue';
 export interface IDataValidationChange { col: number; row: number; value: unknown }
@@ -19,7 +20,7 @@ export function validationDateSerial(value: unknown): number {
   if (typeof value === 'number') return value;
   if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
   if (value instanceof Date || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value))) {
-    const time = value instanceof Date ? value.getTime() : Date.parse(value);
+    const time = toDateTimestamp(value);
     if (typeof value === 'string' && Number.isFinite(time) && new Date(Date.parse(value.slice(0, 10) + 'T00:00:00Z')).toISOString().slice(0, 10) !== value.slice(0, 10)) return NaN;
     const days = time / DAY + 25569;
     return days < 61 ? days - 1 : days;

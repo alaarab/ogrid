@@ -23,7 +23,7 @@ const firefoxProjects = allBrowserProjects.map((project) => ({
 }));
 
 const selectedProjects = filteredProjectNames?.length
-  ? [...allBrowserProjects, ...firefoxProjects].filter((project) => filteredProjectNames.includes(project.name))
+  ? [...allBrowserProjects, ...firefoxProjects].filter((project) => filteredProjectNames.includes(project.name ?? ''))
   : allBrowserProjects;
 
 const selectedPorts = new Set(

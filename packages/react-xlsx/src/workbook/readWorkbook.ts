@@ -9,6 +9,8 @@ import { readStrings, type SharedString } from './sharedStrings';
 import { runThrough, type Steps } from './steps';
 import { readColor, StyleTable } from './styles';
 import type { ColorValue, ImageExtension, WorkbookView, WorksheetState } from './types';
+import { readTable } from './tableParts';
+import type { Table } from './tables';
 import { Workbook, type WorkbookSource } from './workbook';
 import type { Worksheet } from './worksheet';
 import { child, descendants, isOn, kids, localName, number, openingTag, parseXml, readAttributes, relIdOf, textOf, type XmlElement } from './xml';
@@ -85,8 +87,12 @@ export class WorkbookFile implements WorkbookSource {
     return source ? readColor(parseXml(source.endsWith('/>') ? source : source.replace(/>$/, '/>'))) : undefined;
   }
 
+  tables(worksheet: Worksheet): Table[] {
+    const parts = worksheet.part === undefined ? [] : this.pkg.targets(worksheet.part, 'table');
+    return parts.flatMap((part) => readTable(worksheet, part, this.pkg.text(part) ?? '') ?? []);
+  }
   /** Id and name of each table on a sheet, without reading more than the start of its part. */
-  tables(part: string): Array<{ part: string; id: number; name: string }> {
+  tableIds(part: string): Array<{ part: string; id: number; name: string }> {
     return this.pkg.targets(part, 'table').map((table) => {
       const source = TABLE.exec(this.pkg.zip.peek(table, (text) => TABLE.test(text)))?.[2] ?? '';
       const { id, displayName, name } = readAttributes(source, 0, source.length);
@@ -94,7 +100,16 @@ export class WorkbookFile implements WorkbookSource {
     });
   }
   tableNames(part: string): string[] {
-    return this.tables(part).map(({ name }) => name);
+    return this.tableIds(part).map(({ name }) => name);
+  }
+  *hasFormulas(part: string): Steps<boolean> {
+    let end = '';
+    for (const piece of this.pkg.zip.pieces(part)) {
+      if (/<(?:[\w.-]+:)?f[\s/>]/.test(end + piece)) return true;
+      end = piece.slice(-40);
+      yield;
+    }
+    return false;
   }
 }
 
@@ -151,7 +166,12 @@ export function workbookFrom(pkg: SourcePackage): Workbook {
 
   const settings = child(root, 'workbookPr')?.attrs;
   if (isOn(settings?.date1904)) workbook.properties.date1904 = true;
-  if (isOn(child(root, 'calcPr')?.attrs.fullCalcOnLoad)) workbook.calcProperties.fullCalcOnLoad = true;
+  const calculation = child(root, 'calcPr')?.attrs ?? {};
+  for (const name of ['fullCalcOnLoad', 'iterate'] as const) if (isOn(calculation[name])) workbook.calcProperties[name] = true;
+  for (const name of ['iterateCount', 'iterateDelta'] as const) {
+    const value = number(calculation[name]);
+    if (value !== undefined) workbook.calcProperties[name] = value;
+  }
   workbook.views = kids(child(root, 'bookViews'), 'workbookView').map(({ attrs }) => readView(attrs));
 
   const ids: number[] = [];
@@ -161,6 +181,8 @@ export function workbookFrom(pkg: SourcePackage): Workbook {
     const taken = Number(attrs.sheetId);
     const id = Number.isInteger(taken) && taken > 0 && !ids.includes(taken) ? taken : Math.max(0, ...ids) + 1;
     ids.push(id);
+    // Macro sheets of Excel 5 have no data of their own here.
+    if (relIdOf({ attrs, ...node }) === '') { workbook.attach(id, attrs.name ?? '', undefined, attrs.state as WorksheetState | undefined, false); continue; }
     if (!rel || !sheetPart) throw new Error(`The file has no data for worksheet ${attrs.name}`);
     workbook.attach(id, attrs.name ?? '', sheetPart, attrs.state as WorksheetState | undefined, rel.type.endsWith('/worksheet'));
   }

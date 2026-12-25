@@ -6,6 +6,7 @@ import {
   getColumnHeaderFilterStateParams,
   renderFilterContent,
   createBaseFilterRenderers,
+  getPopoverContainer,
 } from '@alaarab/ogrid-react';
 import type { FilterContentRenderers } from '@alaarab/ogrid-react';
 import { TextFilterPopover } from './TextFilterPopover';
@@ -20,7 +21,7 @@ function FilterIcon(): React.ReactElement {
   return <span aria-hidden>{'\u25BE'}</span>;
 }
 
-const radixRenderers: FilterContentRenderers = createBaseFilterRenderers(
+const radixRenderers: FilterContentRenderers = /* @__PURE__ */ createBaseFilterRenderers(
   { MultiSelectFilterPopover, TextFilterPopover, PeopleFilterPopover },
   { popoverActions: styles.popoverActions, clearButton: styles.clearButton, applyButton: styles.applyButton },
   {
@@ -32,7 +33,7 @@ const radixRenderers: FilterContentRenderers = createBaseFilterRenderers(
   }
 );
 
-export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ React.memo((props) => {
+export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE__ */ Object.assign<React.FC<IColumnHeaderFilterProps>, { displayName: string }>(/* @__PURE__ */ React.memo((props) => {
   const {
     columnName,
     filterType,
@@ -96,7 +97,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
                 {hasActiveFilter && <span className={styles.filterBadge} />}
               </button>
             </Popover.Trigger>
-            <Popover.Portal>
+            <Popover.Portal container={getPopoverContainer(headerRef.current)}>
               <Popover.Content
                 ref={popoverRef as React.RefObject<HTMLDivElement>}
                 className={styles.popoverContent}
@@ -117,6 +118,4 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
       </div>
     </div>
   );
-});
-
-ColumnHeaderFilter.displayName = 'ColumnHeaderFilter';
+}), { displayName: 'ColumnHeaderFilter' });

@@ -32,7 +32,9 @@ describe('function metadata', () => {
 
   it('has no metadata for functions that are not registered', () => {
     const extra = listFunctions().map((m) => m.name).filter((n) => !registry.has(n));
-    expect(extra).toEqual([]);
+    // LET is part of the language: it binds names instead of taking values.
+    expect(extra).toEqual(['LET']);
+    expect(getFunctionMetadata('let')?.signature).toBe('LET(name1, name_value1, calculation_or_name2, [name_value2], [calculation_or_name3], ...)');
   });
 
   it('looks names up case-insensitively and lists them sorted', () => {
