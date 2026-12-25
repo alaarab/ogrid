@@ -7,6 +7,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import type { IGridMenuItem } from '../types/gridMenuTypes';
+import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 
 export interface GridMenuClassNames {
   content?: string;
@@ -28,7 +29,7 @@ export interface BaseGridMenuProps {
   onClose: () => void;
   ariaLabel: string;
   classNames?: GridMenuClassNames;
-  /** Portal target. Defaults to document.body. */
+  /** Portal target. Defaults to the dialog the grid is in, else document.body. */
   getPortalTarget?: (anchorElement: HTMLElement) => HTMLElement;
   /** Where the menu sits against its anchor. Submenus open to the right. */
   placement?: 'below-start' | 'below-end' | 'right';
@@ -52,6 +53,7 @@ const VIEWPORT_MARGIN = 8;
 
 function focusItem(el: HTMLElement | null | undefined) {
   el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: 'nearest' });
 }
 
 export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | null {
@@ -109,6 +111,9 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
     }
     left = Math.min(Math.max(VIEWPORT_MARGIN, left), Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN));
     top = Math.min(Math.max(VIEWPORT_MARGIN, top), Math.max(VIEWPORT_MARGIN, vh - h - VIEWPORT_MARGIN));
+    const box = getFixedBox(menu.parentElement ?? menu);
+    left -= box.left;
+    top -= box.top;
     setPosition((prev) => (prev && prev.top === top && prev.left === left && prev.maxHeight === maxHeight ? prev : { top, left, maxHeight }));
   }, [anchorElement, placement, shownItems.length]);
 
@@ -241,7 +246,7 @@ export function BaseGridMenu(props: BaseGridMenuProps): React.ReactElement | nul
 
   // Nothing to place against (and no document during SSR): render nothing.
   if (!anchorElement || typeof document === 'undefined') return null;
-  const portalTarget = getPortalTarget ? getPortalTarget(anchorElement) : document.body;
+  const portalTarget = (getPortalTarget ?? getOverlayContainer)(anchorElement);
   const subItem = openSub ? items.find((item) => item.id === openSub.id) : undefined;
 
   return createPortal(

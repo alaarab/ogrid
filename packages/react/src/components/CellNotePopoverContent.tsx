@@ -2,6 +2,7 @@ import * as React from 'react';
 import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { createPortal } from 'react-dom';
 import { usePortalTheme } from '../hooks/usePortalTheme';
+import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 import type { UseCellNotesResult } from '../hooks/useCellNotes';
 import type { CellNotePopoverRenderProps, DataGridPrimitives, DataGridStyles } from './BaseDataGridTable.types';
 import type { ValidationInputMessageProps } from './ValidationInputMessage';
@@ -19,11 +20,13 @@ export interface CellNotePopoverProps {
 /** Fallback popover when the adapter has no `renderCellNotePopover`: a fixed box below the cell. */
 function FallbackNotePopover({ anchorEl, content }: CellNotePopoverRenderProps): React.ReactElement {
   const rect = anchorEl.getBoundingClientRect();
+  const container = getOverlayContainer(anchorEl);
+  const box = getFixedBox(container);
   return createPortal(
-    <div style={{ position: 'fixed', left: rect.right, top: rect.top, zIndex: 'var(--ogrid-z-popover, 10001)' as unknown as number }}>
+    <div style={{ position: 'fixed', left: rect.right - box.left, top: rect.top - box.top, zIndex: 'var(--ogrid-z-popover, 10001)' as unknown as number }}>
       {content}
     </div>,
-    document.body
+    container
   );
 }
 

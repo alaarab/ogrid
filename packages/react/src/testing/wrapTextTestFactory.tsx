@@ -101,6 +101,17 @@ export function createWrapTextTests(OGrid: React.ComponentType<IOGridProps<NoteR
       expect(auto.style.height).toBe('');
       expect(auto.hasAttribute('data-custom-height')).toBe(false);
     });
+
+    it('virtual rows are capped at rowHeight, unless a wrapping column has them measured', () => {
+      const cap = (columnsToShow: IColumnDef<NoteRow>[]) => {
+        const { grid, unmount } = renderGrid({ columns: columnsToShow, virtualScroll: { enabled: true, threshold: 0, rowHeight: 24 } });
+        const value = grid.style.getPropertyValue('--ogrid-row-max-height');
+        unmount();
+        return value;
+      };
+      expect(cap([columns[0] as IColumnDef<NoteRow>])).toBe('24px');
+      expect(cap(columns)).toBe('');
+    });
   });
 
   describe('multi-line editing', () => {

@@ -90,7 +90,12 @@ export function useRenderCellContent<T>(
           </div>
         );
       } else if (descriptor.mode === 'editing-popover' && typeof col.cellEditor === 'function') {
-        const editorProps = buildPopoverEditorProps(item, col, descriptor, pendingEditorValueRef.current, editCallbacks) as ICellEditorProps<T>;
+        const editorProps = buildPopoverEditorProps(item, col, descriptor, pendingEditorValueRef.current, {
+          ...editCallbacks,
+          // The column's parser would write the value the cell already has in its own way (a date without its time).
+          commitCellEdit: (row, columnId, before, after, r, c) =>
+            editCallbacks.commitCellEdit(row, columnId, before, after, r, c, Object.is(before, after) ? { unchanged: true } : undefined),
+        }) as ICellEditorProps<T>;
         const CustomEditor = col.cellEditor as React.ComponentType<ICellEditorProps<T>>;
         const popoverDisplayContent = resolveCellDisplayContent(col, item, descriptor.displayValue) as React.ReactNode;
         const popoverCellStyle = resolveCellStyle(col, item, descriptor.displayValue);
@@ -98,13 +103,14 @@ export function useRenderCellContent<T>(
           open: !!popoverAnchorElRef.current,
           onClose: (reason) => {
             const pending = pendingEditorValueRef.current;
-            if (reason === 'escape' || pending === undefined) cancelPopoverEdit();
+            if (reason === 'escape' || pending === undefined || Object.is(pending, descriptor.value)) cancelPopoverEdit();
             else editCallbacks.commitCellEdit(item, col.columnId, descriptor.value, pending, descriptor.rowIndex, descriptor.globalColIndex, { skipAdvance: true });
           },
           setAnchorEl: setPopoverAnchorEl,
           anchorEl: popoverAnchorElRef.current,
           anchorContent: popoverCellStyle ? <span style={popoverCellStyle}>{popoverDisplayContent}</span> : popoverDisplayContent,
           editor: <CustomEditor {...editorProps} />,
+          ariaLabel: col.name,
         });
       } else {
         let displayNode: React.ReactNode;

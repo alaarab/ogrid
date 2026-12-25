@@ -150,6 +150,7 @@ export function useDataGridTableOrchestration<T>(
     isReorderDragging, dropIndicatorX, handleHeaderMouseDown,
     virtualScrollEnabled, virtualRowHeight, visibleRange, columnRange, onHorizontalScroll,
     getRowSize, measureRowRef,
+    fixedRowHeight: virtualScrollEnabled && (virtualScrollScaled || !measureRows),
     // The scaled model (past the browser height cap) draws every row at one height.
     onRowResizeStart: virtualScrollScaled ? undefined : rowResize.onRowResizeStart,
     getRowHeight: virtualScrollScaled ? undefined : getRowHeight,

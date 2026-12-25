@@ -426,4 +426,42 @@ describe('TagsEditor', () => {
       expect(screen.getByText('Bug')).toBeInTheDocument();
     });
   });
+
+  describe('text that is not a tag yet', () => {
+    it('is reported with the tags, so an outside click keeps it', async () => {
+      const user = userEvent.setup();
+      const { props } = renderEditor({ value: 'Bug' });
+      await user.type(getTagInput(), 'New');
+      expect(props.onValueChange).toHaveBeenLastCalledWith('Bug, New');
+      await user.clear(getTagInput());
+      expect(props.onValueChange).toHaveBeenLastCalledWith('Bug');
+    });
+
+    it('is left out when it is a duplicate, or only filters the choices', async () => {
+      const user = userEvent.setup();
+      const stored = ['Bug'] as unknown as string;
+      const { props, unmount } = renderEditor({ value: stored });
+      await user.type(getTagInput(), 'Bug');
+      expect(props.onValueChange).toHaveBeenLastCalledWith(stored);
+      unmount();
+      const { props: choices } = renderEditor({ value: 'Bug', cellEditorParams: { suggestions: ['Bug', 'Feature'], allowCreate: false } });
+      await user.type(getTagInput(), 'Feature');
+      expect(choices.onValueChange).not.toHaveBeenCalled();
+    });
+  });
+
+  it('scrolls the highlighted suggestion into view', async () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this.textContent ?? ''); };
+    try {
+      const user = userEvent.setup();
+      renderEditor({ value: '', cellEditorParams: { suggestions: ['One', 'Two', 'Three'], allowCreate: false } });
+      await user.click(getTagInput());
+      await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowUp}');
+      expect(scrolled.map((text) => text.replace(/\W/g, ''))).toEqual(['One', 'Two', 'One', 'Three']);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

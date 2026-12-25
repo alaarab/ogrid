@@ -4,7 +4,7 @@
  * write edits back in that same shape, so opening an editor and committing
  * never rewrites a value into a different format. Internal: not public API.
  */
-import { formatTime12, formatTime24, parseTime } from '@alaarab/ogrid-inputs';
+import { formatTime12, formatTime24, parseDate, parseTime } from '@alaarab/ogrid-inputs';
 import type { TimeValue } from '@alaarab/ogrid-inputs';
 import { formatDateTime } from '../DateTimePicker/datetime-utils';
 import type { DateTimeValue } from '../DateTimePicker/datetime-utils';
@@ -41,6 +41,19 @@ export function formatStoredTime(time: TimeValue, format: StoredTimeFormat, init
   const unchanged = initial != null && initial.hours === time.hours && initial.minutes === time.minutes;
   const secs = `:${unchanged ? format.seconds : '00'}`;
   return format.hour12 ? base.replace(/ (AM|PM)$/, `${secs} $1`) : base + secs;
+}
+
+// ── Date ("2026-03-10", "2026-03-10T09:30:00", Date) ──
+
+/** A picked day (YYYY-MM-DD) in the shape of the cell's value: a Date stays a Date, and a time is kept. */
+export function toStoredDay(day: string, original: unknown): unknown {
+  const parsed = parseDate(day);
+  if (original instanceof Date && parsed) {
+    const next = new Date(original);
+    next.setUTCFullYear(parsed.year, parsed.month, parsed.date);
+    return next;
+  }
+  return typeof original === 'string' && parseDate(original) ? day + original.slice(10) : day;
 }
 
 // ── Date-time ──

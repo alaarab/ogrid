@@ -13,6 +13,7 @@ import { isImeKeyEvent } from '@alaarab/ogrid-core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ISheetDef } from '@alaarab/ogrid-core';
 import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
+import { getFixedBox } from '../utils/overlayContainer';
 
 export interface SheetTabsProps {
   sheets: ISheetDef[];
@@ -414,7 +415,8 @@ function SheetTabMenu(props: SheetTabMenuProps): React.ReactElement {
     const margin = 8;
     const top = Math.max(margin, menu.y - rect.height - 4);
     const left = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin));
-    setPosition({ left, top });
+    const box = getFixedBox(el.parentElement ?? el);
+    setPosition({ left: left - box.left, top: top - box.top });
   }, [menu, menuRef]);
 
   React.useEffect(() => {

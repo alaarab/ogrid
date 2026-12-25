@@ -139,4 +139,28 @@ describe('useRichSelectState search highlight (R14)', () => {
     rerender({ list: ['Fig', 'Grape', ...values] });
     expect(result.current.highlightedIndex).toBe(2);
   });
+
+  const onCommit = jest.fn();
+  const open = (initialValue: string) =>
+    renderHook(() => useRichSelectState({ values: ['Apple', 'Banana', 'Cherry'], initialValue, onCommit, onCancel: jest.fn() }));
+
+  it.each([['', 'a blank cell'], ['Fig', 'a value that is no longer a choice']])('Enter and Tab keep %p (%s)', (initialValue) => {
+    for (const key of ['Enter', 'Tab']) {
+      const { result } = open(initialValue);
+      expect(result.current.highlightedIndex).toBe(-1);
+      act(() => { result.current.handleKeyDown({ key, preventDefault: jest.fn(), stopPropagation: jest.fn() } as any); });
+      expect(onCommit).toHaveBeenLastCalledWith(initialValue);
+    }
+  });
+
+  it('a search that is cleared again goes back to the current value', () => {
+    const { result } = open('');
+    act(() => { result.current.setSearchText('an'); });
+    expect(result.current.highlightedIndex).toBe(0);
+    act(() => { result.current.setSearchText(''); });
+    expect(result.current.highlightedIndex).toBe(-1);
+    act(() => { result.current.handleKeyDown({ key: 'ArrowDown', preventDefault: jest.fn(), stopPropagation: jest.fn() } as any); });
+    act(() => { result.current.handleKeyDown({ key: 'Enter', preventDefault: jest.fn(), stopPropagation: jest.fn() } as any); });
+    expect(onCommit).toHaveBeenLastCalledWith('Apple');
+  });
 });

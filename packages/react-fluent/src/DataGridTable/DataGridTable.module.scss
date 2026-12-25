@@ -196,14 +196,21 @@
   z-index: var(--ogrid-z-selection-header-pinned, 12);
 }
 
+// No vertical padding: only the data cells set the height of a row, so low rows
+// stay as low as `rowHeight`.
 .dataTable .selectionCellWrapper {
   width: 48px;
   min-width: 48px;
   max-width: 48px;
-  padding: 4px;
+  padding: 0 4px;
   text-align: center;
   background-color: var(--colorNeutralBackground1, var(--ogrid-bg, #ffffff));
   z-index: var(--ogrid-z-selection-cell, 7);
+
+  // Fluent's 32px checkbox keeps its click area without making the row higher.
+  :global(.fui-Checkbox) {
+    margin-block: -8px;
+  }
 }
 
 .dataTable .rowNumberHeaderCellWrapper {
@@ -218,7 +225,7 @@
 }
 
 .dataTable .rowNumberCellWrapper {
-  padding: 4px 8px;
+  padding: 0 8px;
   text-align: center;
   background: var(--colorNeutralBackground3, #f5f5f5);
   font-weight: 600;
@@ -264,6 +271,12 @@
 
 .cellContent {
   padding: var(--ogrid-cell-padding, 4px 8px);
+}
+
+// Popover around a custom cellEditor component. Fluent limits its height to the screen.
+.popoverEditor {
+  box-sizing: border-box;
+  overflow: auto;
 }
 
 // Fluent-specific active cell override: qualify with .tableWrapper to raise specificity

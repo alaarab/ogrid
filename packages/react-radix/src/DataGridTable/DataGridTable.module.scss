@@ -231,11 +231,20 @@
   z-index: 9;
 }
 
+// Only the data cells set the height of a row, so low rows stay as low as `rowHeight`.
+.dataTable td.selectionCell,
+.dataTable td.rowNumberCell {
+  padding-block: 0;
+}
+
 // ---- Radix-specific: Radix Checkbox styling for row-selection checkboxes ----
 
 .rowCheckbox {
   width: 18px;
   height: 18px;
+  // It is a button: a host rule such as `button { min-width: 80px }` must not stretch it.
+  min-width: 0;
+  min-height: 0;
   border: 1.5px solid var(--ogrid-border-strong, rgba(0, 0, 0, 0.5));
   border-radius: var(--ogrid-radius-sm, 3px);
   background: var(--ogrid-bg, #fff);

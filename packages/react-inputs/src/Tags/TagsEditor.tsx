@@ -136,9 +136,9 @@ const suggestionCheckStyle: React.CSSProperties = {
 };
 
 const suggestionCheckCheckedStyle: React.CSSProperties = {
-  background: 'var(--ogrid-accent, #0078d4)',
-  border: '1.5px solid var(--ogrid-accent, #0078d4)',
-  color: '#fff',
+  background: 'var(--ogrid-primary, #0078d4)',
+  border: '1.5px solid var(--ogrid-primary, #0078d4)',
+  color: 'var(--ogrid-primary-fg, #fff)',
 };
 
 const emptyLabelStyle: React.CSSProperties = {
@@ -169,8 +169,8 @@ const footerBtnStyle: React.CSSProperties = {
 };
 
 const applyBtnStyle: React.CSSProperties = {
-  background: 'var(--ogrid-accent, #0078d4)',
-  color: '#fff',
+  background: 'var(--ogrid-primary, #0078d4)',
+  color: 'var(--ogrid-primary-fg, #fff)',
   border: 'none',
   cursor: 'pointer',
   padding: '5px 12px',
@@ -211,11 +211,9 @@ export function TagsEditor<T>(props: ICellEditorProps<T>): React.ReactElement {
   // Multi-select mode: suggestions provided and allowCreate is false
   const isMultiSelectMode = !!suggestions && !allowCreate;
 
-  // Preserve the stored shape: an array value must not become a joined string
-  // after an edit (which would also corrupt tags containing commas).
-  const emitAsArray = React.useRef(Array.isArray(value));
-
-  const [tags, setTags] = React.useState<string[]>(() => parseTags(value));
+  // Read once at mount: `value` follows the pending edit afterwards.
+  const [stored] = React.useState(() => ({ value, tags: parseTags(value) }));
+  const [tags, setTags] = React.useState<string[]>(stored.tags);
   const [inputText, setInputText] = React.useState('');
   const [highlightedIndex, setHighlightedIndex] = React.useState(-1);
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -240,26 +238,41 @@ export function TagsEditor<T>(props: ICellEditorProps<T>): React.ReactElement {
     ? filteredSuggestions.length > 0
     : filteredSuggestions.length > 0 && inputText.length > 0;
 
+  // Preserve the stored shape: an array value must not become a joined string
+  // (which would also corrupt tags containing commas), nor change without an edit.
+  const emitTags = React.useCallback(
+    (list: string[]) => {
+      onValueChange(list === stored.tags ? stored.value : Array.isArray(stored.value) ? list : formatTags(list));
+    },
+    [onValueChange, stored],
+  );
+
   const updateTags = React.useCallback(
     (newTags: string[]) => {
       setTags(newTags);
-      onValueChange(emitAsArray.current ? newTags : formatTags(newTags));
+      emitTags(newTags);
     },
-    [onValueChange],
+    [emitTags],
+  );
+
+  /** `text` as a tag that can be added, or '' when it can't be. */
+  const newTagFrom = React.useCallback(
+    (text: string): string => {
+      const trimmed = text.trim();
+      return tags.includes(trimmed) || (!allowCreate && suggestions && !suggestions.includes(trimmed)) ? '' : trimmed;
+    },
+    [tags, allowCreate, suggestions],
   );
 
   const addTag = React.useCallback(
     (tag: string) => {
-      const trimmed = tag.trim();
-      if (!trimmed) return;
-      if (tags.includes(trimmed)) return;
-      if (!allowCreate && suggestions && !suggestions.includes(trimmed)) return;
-      const newTags = [...tags, trimmed];
-      updateTags(newTags);
+      const newTag = newTagFrom(tag);
+      if (!newTag) return;
+      updateTags([...tags, newTag]);
       setInputText('');
       setHighlightedIndex(-1);
     },
-    [tags, allowCreate, suggestions, updateTags],
+    [tags, newTagFrom, updateTags],
   );
 
   const removeTag = React.useCallback(
@@ -300,8 +313,19 @@ export function TagsEditor<T>(props: ICellEditorProps<T>): React.ReactElement {
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputText(e.target.value);
+    const text = e.target.value;
+    setInputText(text);
     setHighlightedIndex(-1);
+    // An outside click saves the reported value, so it includes a tag not added yet.
+    if (!isMultiSelectMode) {
+      const newTag = newTagFrom(text);
+      emitTags(newTag ? [...tags, newTag] : tags);
+    }
+  };
+
+  const highlight = (index: number) => {
+    setHighlightedIndex(index);
+    rootRef.current?.querySelector(`[id="${listboxId}-opt-${index}"]`)?.scrollIntoView({ block: 'nearest' });
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -333,14 +357,10 @@ export function TagsEditor<T>(props: ICellEditorProps<T>): React.ReactElement {
       removeTag(tags.length - 1);
     } else if (e.key === 'ArrowDown' && showSuggestions) {
       e.preventDefault();
-      setHighlightedIndex((prev) =>
-        prev < filteredSuggestions.length - 1 ? prev + 1 : 0,
-      );
+      highlight(highlightedIndex < filteredSuggestions.length - 1 ? highlightedIndex + 1 : 0);
     } else if (e.key === 'ArrowUp' && showSuggestions) {
       e.preventDefault();
-      setHighlightedIndex((prev) =>
-        prev > 0 ? prev - 1 : filteredSuggestions.length - 1,
-      );
+      highlight(highlightedIndex > 0 ? highlightedIndex - 1 : filteredSuggestions.length - 1);
     }
   };
 

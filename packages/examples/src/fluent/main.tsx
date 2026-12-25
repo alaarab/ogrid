@@ -10,6 +10,7 @@ import { createProjectExampleScenario, VIRTUAL_GRID_HOST_STYLE } from '../shared
 import { getExampleFeatureFlags } from '../shared/queryFlags';
 import { isHeaderMenuDemo, makeHeaderMenuItems, columnMenuItems } from '../shared/headerMenuDemo';
 import { ValidationExample } from '../shared/ValidationExample';
+import { LayoutExample } from '../shared/LayoutExample';
 import { XlsxExample } from '../shared/xlsxExample';
 import { makePremiumInputColumns, makePremiumInputRows } from '../shared/premiumInputsData';
 import {
@@ -143,6 +144,8 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   if (new URLSearchParams(window.location.search).has('validation')) {
     createRoot(rootEl).render(<FluentProvider theme={getInitialTheme() === 'dark' ? webDarkTheme : webLightTheme}><ValidationExample Grid={OGrid} /></FluentProvider>);
+  } else if (new URLSearchParams(window.location.search).has('layout')) {
+    createRoot(rootEl).render(<FluentProvider dir={new URLSearchParams(window.location.search).has('rtl') ? 'rtl' : 'ltr'} theme={getInitialTheme() === 'dark' ? webDarkTheme : webLightTheme}><LayoutExample Grid={OGrid} /></FluentProvider>);
   } else if (featureFlags.xlsx) {
     createRoot(rootEl).render(<XlsxExample />);
   } else {

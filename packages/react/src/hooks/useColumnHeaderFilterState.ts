@@ -1,6 +1,6 @@
 import type { FilterOption, MultiSelectFilterMode } from '@alaarab/ogrid-core';
 const POPOVER_FOCUSABLE =
-  'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"]):not([data-tabster-dummy])';
 
 /**
  * Headless column header filter state and handlers for Fluent, Material, and Radix.
@@ -212,8 +212,10 @@ export function useColumnHeaderFilterState(
     if (!wasOpenRef.current) return;
     wasOpenRef.current = false;
     const active = document.activeElement;
-    if (!active || active === document.body || popoverRef.current?.contains(active)) {
-      headerRef.current
+    const header = headerRef.current;
+    // Lost focus is on <body>, or on the grid when that has already taken it back.
+    if (!active || active.contains(header) || popoverRef.current?.contains(active)) {
+      header
         ?.querySelector<HTMLElement>('[data-ogrid-filter-trigger]')
         ?.focus({ preventScroll: true });
     }

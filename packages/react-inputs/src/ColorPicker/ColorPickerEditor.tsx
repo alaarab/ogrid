@@ -131,6 +131,8 @@ export function ColorPickerEditor<T>(props: ICellEditorProps<T>): React.ReactEle
     return normalized ?? String(value);
   }, [value]);
 
+  // Read once at mount: `value` follows the pending edit afterwards.
+  const [original] = React.useState(value);
   const [selectedColor, setSelectedColor] = React.useState(initialColor);
   const [inputText, setInputText] = React.useState(
     initialColor.replace(/^#/, ''),
@@ -155,21 +157,21 @@ export function ColorPickerEditor<T>(props: ICellEditorProps<T>): React.ReactEle
     setInputText(raw);
     // Only emit a value once the hex is complete (6 = RRGGBB, 8 = RRGGBBAA).
     // Emitting partial prefixes is what committed stale intermediate values.
-    if (raw.length !== 6 && raw.length !== 8) return;
     const hex = '#' + raw;
-    if (isValidHex(hex)) {
-      const normalized = normalizeHex(hex);
-      if (normalized) {
-        setSelectedColor(normalized);
-        onValueChange(normalized);
-      }
-    }
+    const normalized = (raw.length === 6 || raw.length === 8) && isValidHex(hex) ? normalizeHex(hex) : null;
+    if (normalized || raw === '') setSelectedColor(normalized ?? '');
+    // Half-typed: an outside click keeps what the cell holds.
+    onValueChange(normalized ?? (raw === '' ? '' : original));
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !isImeKeyEvent(e)) {
       e.preventDefault();
       e.stopPropagation();
+      if (inputText === '') {
+        onCommit();
+        return;
+      }
       // Commit only a complete 3-, 6- or 8-digit hex; refuse anything else.
       const complete = inputText.length === 3 || inputText.length === 6 || inputText.length === 8;
       const hex = '#' + inputText;

@@ -148,6 +148,8 @@ export function RatingEditor<T>(props: ICellEditorProps<T>): React.ReactElement 
         e.preventDefault();
         onCancel();
       } else if (e.key === 'Enter') {
+        // Enter on Clear presses that button.
+        if (e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         onCommit();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {

@@ -444,6 +444,30 @@ describe('useVirtualScroll  -  column virtualization', () => {
   });
 });
 
+describe('useVirtualScroll  -  right to left', () => {
+  it('reads the negative scrollLeft of a right-to-left grid as a distance', async () => {
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 300, configurable: true });
+    const { result } = renderHook(() =>
+      useVirtualScroll({
+        totalRows: 50, rowHeight: 36, enabled: true, threshold: 0, containerRef: makeContainerRef(container),
+        columnVirtualization: true, columnWidths: Array.from({ length: 30 }, () => 100), columnOverscan: 0,
+      })
+    );
+    const scrollTo = async (left: number) => {
+      await act(async () => {
+        result.current.onHorizontalScroll?.(left);
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      });
+      return result.current.columnRange;
+    };
+    const range = await scrollTo(1000);
+    expect(range?.startIndex).toBe(10);
+    await scrollTo(0);
+    expect(await scrollTo(-1000)).toEqual(range);
+  });
+});
+
 describe('useVirtualScroll  -  scaled spacer (large datasets)', () => {
   // Build a container element with a fixed viewport height. `totalRows` is just
   // a number to the hook — no rows are materialized, so a million-row dataset

@@ -6,6 +6,7 @@ import {
   getColumnHeaderFilterStateParams,
   renderFilterContent,
   createBaseFilterRenderers,
+  getPopoverContainer,
 } from '@alaarab/ogrid-react';
 import type { FilterContentRenderers } from '@alaarab/ogrid-react';
 import { TextFilterPopover } from './TextFilterPopover';
@@ -96,7 +97,7 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
                 {hasActiveFilter && <span className={styles.filterBadge} />}
               </button>
             </Popover.Trigger>
-            <Popover.Portal>
+            <Popover.Portal container={getPopoverContainer(headerRef.current)}>
               <Popover.Content
                 ref={popoverRef as React.RefObject<HTMLDivElement>}
                 className={styles.popoverContent}

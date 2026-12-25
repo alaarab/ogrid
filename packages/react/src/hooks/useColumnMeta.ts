@@ -9,6 +9,7 @@
 
 import { useMemo } from 'react';
 import { estimateHeaderMinWidth } from '@alaarab/ogrid-core';
+import { pinnedToEnd, pinnedToStart } from '../utils/columnSides';
 import type { IColumnDef } from '../types';
 
 /** Read by `.cellContent` (`justify-content`); `safe` keeps overflowing text clipped at its end. */
@@ -75,6 +76,8 @@ export function useColumnMeta<T>(params: UseColumnMetaParams<T>): ColumnMetaResu
         : Math.max(baseMinWidth, measuredW ?? 0);
 
       const stickyOverride = addStickyPosition && isPinned ? { position: 'sticky' as const } : undefined;
+      const offset = isPinned ? (isPinnedLeft ? leftOffsets : rightOffsets)[col.columnId] : undefined;
+      const pinOffset = offset == null ? undefined : isPinnedLeft ? pinnedToStart(offset) : pinnedToEnd(offset);
       // CSS width string (e.g. '100%') lets a column fill remaining space.
       const cssWidth = col.width;
 
@@ -92,8 +95,7 @@ export function useColumnMeta<T>(params: UseColumnMetaParams<T>): ColumnMetaResu
         // text nor a custom renderer's box; this right-aligns both as one unit.
         ...(col.type === 'numeric' ? NUMERIC_JUSTIFY : undefined),
         ...stickyOverride,
-        ...(isPinnedLeft && leftOffsets[col.columnId] != null ? { left: leftOffsets[col.columnId] } : undefined),
-        ...(isPinnedRight && rightOffsets[col.columnId] != null ? { right: rightOffsets[col.columnId] } : undefined),
+        ...pinOffset,
       };
 
       hdrStyles[col.columnId] = {
@@ -101,8 +103,7 @@ export function useColumnMeta<T>(params: UseColumnMetaParams<T>): ColumnMetaResu
         width: autoWidth,
         maxWidth: autoMaxWidth,
         ...stickyOverride,
-        ...(isPinnedLeft && leftOffsets[col.columnId] != null ? { left: leftOffsets[col.columnId] } : undefined),
-        ...(isPinnedRight && rightOffsets[col.columnId] != null ? { right: rightOffsets[col.columnId] } : undefined),
+        ...pinOffset,
       };
 
       const parts: string[] = [];

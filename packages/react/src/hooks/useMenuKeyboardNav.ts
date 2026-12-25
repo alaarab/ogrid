@@ -81,6 +81,7 @@ export function useMenuKeyboardNav(
       e.preventDefault();
       if (next != null) {
         items[next]?.focus({ preventScroll: true });
+        items[next]?.scrollIntoView({ block: 'nearest' });
       }
     },
     [menuRef, onClose]

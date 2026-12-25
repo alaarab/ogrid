@@ -107,6 +107,8 @@
   // `GRID_ROOT_VIRTUAL_SCROLL_STYLE` in `constants/domHelpers.ts`) so the
   // scroll container still measures a real viewport instead of collapsing.
   &[data-virtual-scroll] {
+    // The grid places the rows itself; anchoring by the browser moves them again.
+    overflow-anchor: none;
     flex: 1;
     min-height: 0;
   }
@@ -354,10 +356,11 @@
     }
   }
 
-  // Increase touch target on touch-capable devices
+  // Wider for touch, and inside its own header: the next header covers what sticks out.
   @media (pointer: coarse) {
     width: 16px;
-    right: -8px;
+    right: 0;
+    &::after { right: 0; }
   }
 }
 
@@ -437,15 +440,17 @@
 }
 
 // A row with a manual height (row resize, `rowHeights`) keeps it, like Excel:
-// taller content is clipped instead of growing the row. BaseGridRow sets the
-// variable on the <tr>; the 1px is the cell's bottom border.
-.dataTable tbody tr[data-custom-height] > td > .cellContent,
-.dataTable tbody tr[data-custom-height] > td > .editingCellContent {
+// taller content is clipped instead of growing the row. So do the rows of a virtual
+// grid that doesn't measure them. BaseGridRow sets the variable on the <tr>,
+// BaseDataGridTable on the grid; without it there is no limit. The 1px is the
+// cell's bottom border.
+.dataTable tbody tr > td > .cellContent,
+.dataTable tbody tr > td > .editingCellContent {
   max-height: calc(var(--ogrid-row-max-height) - 1px);
 }
 
 // A merged cell spans several rows, so one row's height doesn't bound it.
-.dataTable tbody tr[data-custom-height] > td.mergedCell > .cellContent {
+.dataTable tbody tr > td.mergedCell > .cellContent {
   max-height: none;
 }
 
@@ -685,6 +690,7 @@
   @include menu.menu;
   position: fixed;
   z-index: var(--ogrid-z-context-menu, 10000);
+  box-sizing: border-box;
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;

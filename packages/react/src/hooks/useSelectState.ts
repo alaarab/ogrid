@@ -11,6 +11,7 @@ export interface UseSelectStateParams {
 }
 
 export interface UseSelectStateResult {
+  /** -1 while the current value is not one of the choices. */
   highlightedIndex: number;
   handleKeyDown: (e: React.KeyboardEvent) => void;
   selectValue: (value: unknown) => void;
@@ -32,8 +33,8 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
   );
 
   // Start highlighted on current value
-  const initialIndex = values.findIndex((v) => String(v) === String(initialValue));
-  const [highlightedIndex, setHighlightedIndex] = useState(Math.max(initialIndex, 0));
+  const currentIndex = values.findIndex((v) => String(v) === String(initialValue));
+  const [highlightedIndex, setHighlightedIndex] = useState(currentIndex);
 
   // Compare the choices themselves: apps often pass a new array on every render.
   const choices = useMemo(() => values.map(String).join('\n'), [values]);
@@ -41,8 +42,7 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
   // Reset highlighted index when initialValue or the choices change (e.g., opening editor on a different cell)
   // biome-ignore lint/correctness/useExhaustiveDependencies: choices stands for the contents of valuesRef
   useEffect(() => {
-    const idx = valuesRef.current.findIndex((v) => String(v) === String(initialValue));
-    setHighlightedIndex(Math.max(idx, 0));
+    setHighlightedIndex(valuesRef.current.findIndex((v) => String(v) === String(initialValue)));
   }, [initialValue, choices, valuesRef]);
 
   // Scroll highlighted option into view
@@ -62,6 +62,11 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // Enter and Tab without a move keep the value, also one that is not a choice.
+      const commitHighlighted = () => {
+        if (highlightedIndex === currentIndex) selectValue(initialValue);
+        else if (highlightedIndex < values.length) selectValue(values[highlightedIndex]);
+      };
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
@@ -74,15 +79,11 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
         case 'Enter':
           e.preventDefault();
           e.stopPropagation();
-          if (values.length > 0 && highlightedIndex < values.length) {
-            selectValue(values[highlightedIndex]);
-          }
+          commitHighlighted();
           break;
         case 'Tab':
           e.preventDefault();
-          if (values.length > 0 && highlightedIndex < values.length) {
-            selectValue(values[highlightedIndex]);
-          }
+          commitHighlighted();
           break;
         case 'Escape':
           e.preventDefault();
@@ -91,7 +92,7 @@ export function useSelectState(params: UseSelectStateParams): UseSelectStateResu
           break;
       }
     },
-    [values, highlightedIndex, selectValue, onCancel]
+    [values, highlightedIndex, currentIndex, initialValue, selectValue, onCancel]
   );
 
   return {

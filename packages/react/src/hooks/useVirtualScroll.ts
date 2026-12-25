@@ -399,7 +399,8 @@ export function useVirtualScroll(params: UseVirtualScrollParams): UseVirtualScro
       if (scrollLeftRaf.current) cancelAnimationFrame(scrollLeftRaf.current);
       scrollLeftRaf.current = requestAnimationFrame(() => {
         scrollLeftRaf.current = 0;
-        setScrollLeft(sl);
+        // Negative on right-to-left pages.
+        setScrollLeft(Math.abs(sl));
       });
     },
     []

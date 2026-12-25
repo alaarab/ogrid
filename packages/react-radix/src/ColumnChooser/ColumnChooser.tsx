@@ -5,6 +5,7 @@ import type { IColumnChooserProps } from '@alaarab/ogrid-react';
 import {
   useColumnChooserState,
   ColumnChooserContent,
+  getPopoverContainer,
   type IColumnChooserCheckboxItemProps,
   type ColumnChooserContentClassNames,
 } from '@alaarab/ogrid-react';
@@ -80,7 +81,7 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
             {open ? <ChevronUp /> : <ChevronDown />}
           </button>
         </Popover.Trigger>
-        <Popover.Portal>
+        <Popover.Portal container={getPopoverContainer(containerRef.current)}>
           <Popover.Content
             className={styles.dropdown}
             style={portalTheme}

@@ -11,7 +11,7 @@ export type InlineCellEditorType = 'text' | 'select' | 'checkbox' | 'richSelect'
 /** Where the active cell goes after the editor commits: Enter moves down, Shift+Enter up. */
 export interface InlineCellEditorCommitOptions {
   move?: 'down' | 'up';
-  /** Nothing was typed, and the cell got another value since the editor opened. */
+  /** Nothing was typed, and `value` is not what the cell holds: it got another value meanwhile, or a date has a time too. */
   unchanged?: boolean;
 }
 
@@ -89,11 +89,11 @@ export function useInlineCellEditorState(
   const openedRef = useRef({ value, text: initialText === undefined ? localValue : undefined });
   const commitText = useCallback((text: string, options?: InlineCellEditorCommitOptions) => {
     const { value: opened, text: openedText } = openedRef.current;
-    const isUnchanged = localValue === openedText && !Object.is(opened, value);
+    const isUnchanged = localValue === openedText && (!Object.is(opened, value) || (editorType === 'date' && text !== (value ?? '')));
     if (isUnchanged) onCommit(text, { ...options, unchanged: true });
     else if (options) onCommit(text, options);
     else onCommit(text);
-  }, [localValue, value, onCommit]);
+  }, [localValue, value, editorType, onCommit]);
 
   // Set once Escape/Enter has cancelled or committed, so a blur that follows
   // (focus moving as the editor closes) doesn't commit a second time or

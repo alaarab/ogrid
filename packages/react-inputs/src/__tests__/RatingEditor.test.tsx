@@ -219,4 +219,12 @@ describe('RatingEditor', () => {
       expect(props.onValueChange).toHaveBeenCalledWith(4);
     });
   });
+
+  it('Enter on the Clear button clears the rating', async () => {
+    const { props } = renderEditor({ value: 3 });
+    screen.getByText('Clear').focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
+  });
 });

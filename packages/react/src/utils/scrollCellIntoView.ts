@@ -1,8 +1,10 @@
+import { isPinnedCell } from './columnSides';
+
 /** Scrolls a virtual grid to a row (see useVirtualScroll's `scrollToIndex`). */
 export type ScrollToRowIndex = (index: number, align?: 'auto' | 'start' | 'center' | 'end') => void;
 
 /**
- * Scrolls a body cell into view below the sticky header.
+ * Scrolls a body cell into view below the sticky header, clear of pinned columns.
  *
  * With a virtual scroller (`scrollToIndex`), the row is scrolled by index: the
  * target row may not be rendered yet, and in scaled mode DOM pixel deltas don't
@@ -42,8 +44,15 @@ export function scrollCellIntoView(
   }
 
   // Horizontal scroll: only when the wrapper actually scrolls horizontally
-  if (wrapper.scrollWidth > wrapper.clientWidth) {
-    if (cellRect.left < wrapperRect.left) wrapper.scrollLeft -= wrapperRect.left - cellRect.left;
-    else if (cellRect.right > wrapperRect.right) wrapper.scrollLeft += cellRect.right - wrapperRect.right;
-  }
+  const td = cell.closest('td');
+  if (wrapper.scrollWidth <= wrapper.clientWidth || !td || isPinnedCell(td)) return;
+  let left = wrapperRect.left + wrapper.clientLeft;
+  let right = left + wrapper.clientWidth;
+  const covers = Array.from(td.parentElement?.children ?? []).filter(isPinnedCell)
+    .map((el) => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  // Pinned cells cover the row from its edges inwards; one that isn't stuck now covers nothing.
+  for (const c of covers) if (c.left <= left + 1) left = Math.max(left, c.right);
+  for (const c of covers.reverse()) if (c.right >= right - 1) right = Math.min(right, c.left);
+  if (cellRect.left < left) wrapper.scrollLeft -= left - cellRect.left;
+  else if (cellRect.right > right) wrapper.scrollLeft += cellRect.right - right;
 }

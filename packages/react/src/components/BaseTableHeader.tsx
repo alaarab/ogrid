@@ -4,6 +4,7 @@
 import * as React from 'react';
 import { CHECKBOX_COLUMN_WIDTH, ROW_NUMBER_COLUMN_ID, ROW_NUMBER_COLUMN_MIN_WIDTH, ROW_NUMBER_COLUMN_WIDTH } from '@alaarab/ogrid-core';
 import { getHeaderFilterConfig, indexToColumnLetter } from '../utils';
+import { pinnedToStart } from '../utils/columnSides';
 import { useHeaderFilterConfigs } from '../hooks/useHeaderFilterConfigs';
 import { COLUMN_HEADER_INDEX_ATTR } from '../hooks/useSheetSelection';
 import type { useColumnMeta } from '../hooks/useColumnMeta';
@@ -93,8 +94,8 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
   // They also stick to the left like the columns below them; otherwise they scroll away and
   // the letters/group labels of horizontally scrolled columns show over the leading columns.
   const leadingSpacerSticky: React.CSSProperties = { position: 'sticky', zIndex: 'var(--ogrid-z-selection-header-pinned, 12)' };
-  const checkboxSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, left: 0, boxSizing: 'border-box', width: CHECKBOX_COLUMN_WIDTH, minWidth: CHECKBOX_COLUMN_WIDTH, maxWidth: CHECKBOX_COLUMN_WIDTH };
-  const rowNumberSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, left: hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0, boxSizing: 'border-box', width: leadingRowNumWidth, minWidth: leadingRowNumWidth, maxWidth: leadingRowNumWidth };
+  const checkboxSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, ...pinnedToStart(0), boxSizing: 'border-box', width: CHECKBOX_COLUMN_WIDTH, minWidth: CHECKBOX_COLUMN_WIDTH, maxWidth: CHECKBOX_COLUMN_WIDTH };
+  const rowNumberSpacerStyle: React.CSSProperties = { ...leadingSpacerSticky, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), boxSizing: 'border-box', width: leadingRowNumWidth, minWidth: leadingRowNumWidth, maxWidth: leadingRowNumWidth };
   // Group-row placeholders have no cell class, so give them the header background to stay opaque.
   const placeholderBg: React.CSSProperties = { background: 'var(--ogrid-header-bg, #f5f5f5)' };
   // The row-number column is grid chrome with no IColumnDef; this stand-in gives the
@@ -155,7 +156,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
         <primitives.Tr key={rowIdx} aria-rowindex={rowIdx + 1 + (showColumnLetters ? 1 : 0)}>
           {/* Checkbox header: show in last row (leaf row) */}
           {rowIdx === headerRows.length - 1 && hasCheckboxCol && (
-            <primitives.Th className={styles.selectionHeaderCell} scope="col" rowSpan={1} key="__selection__" style={stickyPos ? { ...stickyPos, left: 0 } : undefined}>
+            <primitives.Th className={styles.selectionHeaderCell} scope="col" rowSpan={1} key="__selection__" style={{ ...stickyPos, ...pinnedToStart(0) }}>
               <div className={styles.selectionHeaderCellInner}>
                 {renderHeaderSelectAll({ allSelected, someSelected, onChange: handleSelectAll })}
               </div>
@@ -169,7 +170,7 @@ export function BaseTableHeader<T>(props: BaseTableHeaderProps<T>): React.ReactE
           {rowIdx === headerRows.length - 1 && hasRowNumbersCol && (() => {
             const rowNumWidth = columnSizingOverrides?.[ROW_NUMBER_COLUMN_ID]?.widthPx ?? ROW_NUMBER_COLUMN_WIDTH;
             return (
-              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" style={{ ...stickyPos, left: hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0, width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
+              <primitives.Th className={styles.rowNumberHeaderCell} scope="col" rowSpan={1} key="__row_number__" style={{ ...stickyPos, ...pinnedToStart(hasCheckboxCol ? CHECKBOX_COLUMN_WIDTH : 0), width: rowNumWidth, minWidth: rowNumWidth, maxWidth: rowNumWidth }}>
                 <div className={styles.rowNumberHeaderCellInner}>
                   #
                 </div>

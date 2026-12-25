@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TimePickerEditor } from '../TimePicker/TimePickerEditor';
 import type { ICellEditorProps } from '@alaarab/ogrid-core';
@@ -40,8 +40,8 @@ describe('TimePickerEditor', () => {
       const user = userEvent.setup();
       const { props } = renderEditor({ value: '2:30 PM' });
 
-      await user.click(screen.getByRole('button', { name: '3' }));
-      await user.click(screen.getByRole('button', { name: '05' }));
+      await user.click(screen.getByRole('option', { name: '3' }));
+      await user.click(screen.getByRole('option', { name: '05' }));
       await user.click(screen.getByRole('button', { name: 'Apply' }));
 
       expect(props.onValueChange).toHaveBeenLastCalledWith('3:05 PM');
@@ -57,7 +57,7 @@ describe('TimePickerEditor', () => {
   describe('I01 - invalid minuteStep does not hang', () => {
     it('renders minute options when minuteStep is 0', () => {
       renderEditor({ value: '2:30 PM', cellEditorParams: { minuteStep: 0 } });
-      expect(screen.getByRole('button', { name: '00' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: '00' })).toBeInTheDocument();
     });
   });
 
@@ -119,6 +119,58 @@ describe('TimePickerEditor', () => {
       await user.type(getInput(), '15:00:00');
       await user.keyboard('{Enter}');
       expect(props.onValueChange).toHaveBeenLastCalledWith('15:00:00');
+    });
+  });
+
+  it('Apply saves the time shown for a blank cell', async () => {
+    const { props } = renderEditor({ value: null });
+    const shown = getInput().value;
+    expect(shown).not.toBe('');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Apply' }));
+    expect(props.onValueChange).toHaveBeenLastCalledWith(shown);
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('Apply refuses unparseable text and clears the cell for an empty box', async () => {
+    const user = userEvent.setup();
+    const { props } = renderEditor({ value: '2:30 PM' });
+    fireEvent.change(getInput(), { target: { value: '25:99' } });
+    expect(props.onValueChange).toHaveBeenLastCalledWith('2:30 PM');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(props.onCommit).not.toHaveBeenCalled();
+    await user.clear(getInput());
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(props.onValueChange).toHaveBeenLastCalledWith('');
+    expect(props.onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  describe('hour, minute and AM/PM lists', () => {
+    it('are named listboxes that expose the selected option and take one tab stop each', () => {
+      renderEditor({ value: '2:30 PM' });
+      for (const [name, selected] of [['Hour', '2'], ['Minute', '30'], ['AM or PM', 'PM']] as const) {
+        const list = within(screen.getByRole('listbox', { name }));
+        expect(list.getByRole('option', { selected: true })).toHaveTextContent(selected);
+        expect(list.getAllByRole('option').filter((o) => o.tabIndex === 0)).toEqual([list.getByRole('option', { selected: true })]);
+      }
+    });
+
+    it('arrow keys, Home and End choose an option without reaching the grid', () => {
+      const onKeyDown = jest.fn();
+      const props = createMockProps({ value: '2:30 PM' });
+      // The wrapper stands in for the grid around the editor.
+      render(<div onKeyDown={onKeyDown}><TimePickerEditor {...props} /></div>);
+      const press = (key: string) => fireEvent.keyDown(document.activeElement as Element, { key });
+      screen.getByRole('option', { name: '2' }).focus();
+      press('ArrowDown');
+      expect(props.onValueChange).toHaveBeenLastCalledWith('3:30 PM');
+      expect(screen.getByRole('option', { name: '3' })).toHaveFocus();
+      press('ArrowUp');
+      expect(props.onValueChange).toHaveBeenLastCalledWith('2:30 PM');
+      press('End');
+      expect(props.onValueChange).toHaveBeenLastCalledWith('11:30 PM');
+      press('Home');
+      expect(props.onValueChange).toHaveBeenLastCalledWith('12:30 PM');
+      expect(onKeyDown).not.toHaveBeenCalled();
     });
   });
 });

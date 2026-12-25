@@ -50,7 +50,7 @@ export interface BaseColumnHeaderMenuProps {
   classNames?: ColumnHeaderMenuClassNames;
   /** Column name, used for the menu's accessible name. */
   columnName?: string;
-  /** Resolve the portal target element. Defaults to document.body. */
+  /** Resolve the portal target element. Defaults to the dialog the grid is in, else document.body. */
   getPortalTarget?: (anchorElement: HTMLElement) => HTMLElement;
   /** Grid-level items (Choose columns, Full screen), placed after the autosize items. */
   extraItems?: IGridMenuItem[];

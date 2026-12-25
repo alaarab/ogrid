@@ -9,6 +9,7 @@ import { createProjectExampleScenario, VIRTUAL_GRID_HOST_STYLE } from '../shared
 import { getExampleFeatureFlags } from '../shared/queryFlags';
 import { isHeaderMenuDemo, makeHeaderMenuItems, columnMenuItems } from '../shared/headerMenuDemo';
 import { ValidationExample } from '../shared/ValidationExample';
+import { LayoutExample } from '../shared/LayoutExample';
 import { XlsxExample } from '../shared/xlsxExample';
 import { makePremiumInputColumns, makePremiumInputRows } from '../shared/premiumInputsData';
 import {
@@ -131,6 +132,8 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   if (new URLSearchParams(window.location.search).has('validation')) {
     createRoot(rootEl).render(<ValidationExample Grid={OGrid} />);
+  } else if (new URLSearchParams(window.location.search).has('layout')) {
+    createRoot(rootEl).render(<LayoutExample Grid={OGrid} />);
   } else if (featureFlags.xlsx) {
     createRoot(rootEl).render(<XlsxExample />);
   } else {

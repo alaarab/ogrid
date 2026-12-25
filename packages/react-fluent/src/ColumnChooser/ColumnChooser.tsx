@@ -7,6 +7,7 @@ import {
   useColumnChooserState,
   usePortalTheme,
   ColumnChooserContent,
+  getPopoverContainer,
   type IColumnChooserCheckboxItemProps,
   type IColumnChooserActionsProps,
   type ColumnChooserContentClassNames,
@@ -90,7 +91,8 @@ export const ColumnChooser: React.FC<IColumnChooserProps> = (props) => {
         <Popover
           open
           onOpenChange={handleOpenChange}
-          positioning={{ target: buttonRef.current ?? undefined, position: 'below', align: 'end', offset: 4, overflowBoundaryPadding: 12 }}
+          mountNode={getPopoverContainer(containerRef.current)}
+          positioning={{ target: buttonRef.current ?? undefined, position: 'below', align: 'end', offset: 4, overflowBoundaryPadding: 12, autoSize: 'height' }}
           surfaceMotion={null}
           // Moves focus into the dialog and keeps Tab inside it.
           trapFocus

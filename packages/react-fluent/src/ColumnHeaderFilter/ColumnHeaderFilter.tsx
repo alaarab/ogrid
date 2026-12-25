@@ -7,6 +7,7 @@ import {
   getColumnHeaderFilterStateParams,
   DateFilterContent,
   ConditionFilterContent,
+  getPopoverContainer,
   renderFilterContent,
 } from '@alaarab/ogrid-react';
 import type { FilterContentRenderers } from '@alaarab/ogrid-react';
@@ -182,11 +183,12 @@ export const ColumnHeaderFilter: React.FC<IColumnHeaderFilterProps> = /* @__PURE
             </button>
             <Popover
               open={isFilterOpen}
+              mountNode={getPopoverContainer(headerRef.current)}
               onOpenChange={(_: OpenPopoverEvents, data: OnOpenChangeData) => { if (!data.open) setFilterOpen(false); }}
               positioning={{ target: filterBtnRef.current ?? undefined, position: 'below', align: 'start', offset: 4, overflowBoundaryPadding: 12, autoSize: 'height' }}
               // Keep collision-positioned bounds stable while opening.
               surfaceMotion={null}
-              trapFocus={false}
+              trapFocus
             >
               <PopoverSurface
                 ref={popoverRef as React.RefObject<HTMLDivElement>}

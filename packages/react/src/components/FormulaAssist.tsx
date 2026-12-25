@@ -1,7 +1,7 @@
 /**
  * Formula editing help (function autocomplete + argument hints): the context
  * that turns it on, the props a UI kit's popup receives, and the host that
- * positions that popup under the editor and portals it to <body>.
+ * positions that popup under the editor and portals it out of the grid.
  */
 
 import * as React from 'react';
@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import type { IFormulaCompletion, IFormulaFunction, IFormulaSignaturePart } from '@alaarab/ogrid-core';
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import { usePortalTheme } from '../hooks/usePortalTheme';
+import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 
 /** The argument hint for the function call the caret is in. */
 export interface IFormulaArgumentHint {
@@ -66,7 +67,7 @@ export interface FormulaAssistHostProps extends Omit<FormulaAssistPopupProps, 's
   measureKey: string;
 }
 
-/** Positions the kit popup under (or above) the editor and portals it to <body>. */
+/** Positions the kit popup under (or above) the editor and portals it out of the grid. */
 export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }: FormulaAssistHostProps): React.ReactElement | null {
   const anchorRef = React.useRef<HTMLElement | null>(null);
   anchorRef.current = getInput();
@@ -81,11 +82,12 @@ export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }
       const rect = el.getBoundingClientRect();
       const below = window.innerHeight - rect.bottom;
       const flipUp = below < FLIP_THRESHOLD && rect.top > below;
+      const box = getFixedBox(getOverlayContainer(el));
       const next: React.CSSProperties = {
         position: 'fixed',
-        left: rect.left,
+        left: rect.left - box.left,
         zIndex: 'var(--ogrid-z-popover, 10001)' as unknown as number,
-        ...(flipUp ? { bottom: window.innerHeight - rect.top + GAP } : { top: rect.bottom + GAP }),
+        ...(flipUp ? { bottom: box.bottom - rect.top + GAP } : { top: rect.bottom - box.top + GAP }),
       };
       setPosition((prev) =>
         prev && prev.left === next.left && prev.top === next.top && prev.bottom === next.bottom ? prev : next,
@@ -109,5 +111,5 @@ export function FormulaAssistHost({ Popup, getInput, measureKey, ...popupProps }
   }, [activeIndex, getOptionId, items]);
 
   if (!position || typeof document === 'undefined') return null;
-  return createPortal(<Popup {...popupProps} style={{ ...theme, ...position }} rootProps={ROOT_PROPS} />, document.body);
+  return createPortal(<Popup {...popupProps} style={{ ...theme, ...position }} rootProps={ROOT_PROPS} />, getOverlayContainer(anchorRef.current));
 }

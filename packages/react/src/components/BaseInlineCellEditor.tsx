@@ -6,6 +6,7 @@ import { useInlineCellEditorState, useRichSelectState, useSelectState } from '..
 import type { InlineCellEditorCommitOptions } from '../hooks/useInlineCellEditorState';
 import { CELL_EDITOR_ATTR } from '../constants/domHelpers';
 import { usePortalTheme } from '../hooks/usePortalTheme';
+import { getFixedBox, getOverlayContainer } from '../utils/overlayContainer';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 
 /** Marks dropdowns portaled out of the cell as editor DOM for the grid keydown handler. */
@@ -287,14 +288,15 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
     const maxH = 200;
     const spaceBelow = window.innerHeight - rect.bottom;
     const flipUp = spaceBelow < maxH && rect.top > spaceBelow;
+    const box = getFixedBox(getOverlayContainer(wrapper));
     const computedStyle = getComputedStyle(wrapper);
     // Read density-aware font size from the CSS variable (set by .density-* on .tableWrapper).
     // The portal renders outside the tableWrapper so we must resolve it here and pass it inline.
     const cellFontSize = computedStyle.getPropertyValue('--ogrid-cell-font-size').trim() || '13px';
     setFixedDropdownStyle({
       position: 'fixed',
-      ...(flipUp ? { bottom: window.innerHeight - rect.top } : { top: rect.bottom }),
-      left: rect.left,
+      ...(flipUp ? { bottom: box.bottom - rect.top } : { top: rect.bottom - box.top }),
+      left: rect.left - box.left,
       width: rect.width,
       maxHeight: maxH,
       overflowY: 'auto',
@@ -325,7 +327,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
     };
   }, [editorType]);
 
-  // The dropdown is portaled to <body>; carry the grid's scoped theme tokens along.
+  // The dropdown is portaled out of the grid; carry the grid's scoped theme tokens along.
   const portalTheme = usePortalTheme(wrapperRef, editorType === 'select' || editorType === 'richSelect');
   const computedDropdownStyle = { ...portalTheme, ...(fixedDropdownStyle ?? richSelectDropdownStyle) };
 
@@ -364,9 +366,16 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
   const listboxId = `${idRef.current}-listbox`;
   const optionId = (i: number) => `${idRef.current}-option-${i}`;
 
-  // Helper: portal dropdown to document.body when using fixed positioning
-  // to escape ancestor `contain: content` which clips even fixed elements
-  const usePortal = fixedDropdownStyle != null;
+  // Keep the highlighted option in sight, also when the list opens on one further down.
+  const highlightedOption = optionId(editorType === 'richSelect' ? richSelect.highlightedIndex : selectState.highlightedIndex);
+  React.useEffect(() => {
+    if (fixedDropdownStyle) document.getElementById(highlightedOption)?.scrollIntoView({ block: 'nearest' });
+  }, [fixedDropdownStyle, highlightedOption]);
+
+  // Portal the dropdown once it is positioned, to escape ancestor
+  // `contain: content`, which clips even fixed elements.
+  const placeDropdown = (dropdown: React.ReactElement) =>
+    fixedDropdownStyle ? createPortal(dropdown, getOverlayContainer(wrapperRef.current)) : dropdown;
 
   // Rich select (shared across all frameworks)
   if (editorType === 'richSelect') {
@@ -383,8 +392,10 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
     };
     const dropdownContent = (
       <div
-        style={computedDropdownStyle}
+        // The search box sticks to the top of the list.
+        style={{ ...computedDropdownStyle, scrollPaddingTop: 36 }}
         role="listbox"
+        aria-label={column.name}
         id={listboxId}
         {...EDITOR_MARKER_PROPS}
         onMouseDown={PREVENT_DEFAULT_UNLESS_INPUT}
@@ -395,8 +406,8 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
           aria-expanded={true}
           aria-controls={listboxId}
           aria-autocomplete="list"
-          aria-label="Search options"
-          aria-activedescendant={richSelect.filteredValues.length > 0 ? optionId(richSelect.highlightedIndex) : undefined}
+          aria-label={column.name}
+          aria-activedescendant={richSelect.highlightedIndex >= 0 && richSelect.filteredValues.length > 0 ? optionId(richSelect.highlightedIndex) : undefined}
           value={richSelect.searchText}
           onChange={(e) => richSelect.setSearchText(e.target.value)}
           onKeyDown={richSelect.handleKeyDown}
@@ -431,7 +442,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
           <span>{richSelect.getDisplayText(value)}</span>
           <span style={selectChevronStyle}>&#9662;</span>
         </div>
-        {usePortal ? createPortal(dropdownContent, document.body) : dropdownContent}
+        {placeDropdown(dropdownContent)}
       </div>
     );
   }
@@ -449,7 +460,7 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
   // Select (custom dropdown, shared across all frameworks)
   if (editorType === 'select') {
     const dropdownContent = (
-      <div style={computedDropdownStyle} ref={selectState.dropdownRef} role="listbox" id={listboxId} {...EDITOR_MARKER_PROPS}>
+      <div style={computedDropdownStyle} ref={selectState.dropdownRef} role="listbox" aria-label={column.name} id={listboxId} {...EDITOR_MARKER_PROPS}>
         {editorValues.map((v, i) => (
           // biome-ignore lint/a11y/useFocusableInteractive: options use an active-descendant highlight pattern; keyboard selection is handled by the editor wrapper's onKeyDown
           // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled by the editor wrapper's onKeyDown (Enter/arrow keys)
@@ -473,16 +484,17 @@ export function BaseInlineCellEditor<T>(props: BaseInlineCellEditorProps<T>): Re
         onKeyDown={selectState.handleKeyDown}
         tabIndex={0}
         role="combobox"
+        aria-label={column.name}
         aria-expanded={true}
         aria-haspopup="listbox"
         aria-controls={listboxId}
-        aria-activedescendant={editorValues.length > 0 ? optionId(selectState.highlightedIndex) : undefined}
+        aria-activedescendant={selectState.highlightedIndex >= 0 ? optionId(selectState.highlightedIndex) : undefined}
       >
         <div style={selectDisplayStyle}>
           <span>{selectState.getDisplayText(value)}</span>
           <span style={selectChevronStyle}>&#9662;</span>
         </div>
-        {usePortal ? createPortal(dropdownContent, document.body) : dropdownContent}
+        {placeDropdown(dropdownContent)}
       </div>
     );
   }

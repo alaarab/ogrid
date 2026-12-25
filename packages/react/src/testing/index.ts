@@ -29,3 +29,4 @@ export { createDragDropTests, createCellDragSourceTests } from './dragDropTestFa
 export { createAccessibleNameTests } from './accessibleNamesTestFactory';
 export { createDataValidationTests } from './dataValidationTestFactory';
 export { createSheetEditingTests } from './sheetEditingTestFactory';
+export { createOverlayTests } from './overlaysTestFactory';
