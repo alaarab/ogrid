@@ -11,7 +11,7 @@ import { FormulaError, type FormulaEngine, type IFormulaFunction, type IGridData
 import { arrayBlock, Calculator, isCalculated, type Place, type ShiftSince } from './calculator';
 import { applyBorderSides, applyStyleEdit, borderSidesForCell, styleHas, type BorderOptions, type StyleEdit, type XlsxCellStyle } from './cellStyles';
 import { writeSheetNotes } from './cellNotes';
-import { cellInput, isBlank, isKeptText, withoutMark } from './cellValues';
+import { cellInput, isBlank, isKeptText } from './cellValues';
 import { FileFormulas } from './fileFormulas';
 import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
@@ -928,7 +928,8 @@ export class XlsxWorkbookDocument {
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      cell.value = formula === undefined ? cellInput(withoutMark(value)) : formulas.write(formula, cell.row, cell.col);
+      if (formula !== undefined) cell.value = formulas.write(formula, cell.row, cell.col);
+      else cell.value = isKeptText(value) ? value.slice(1) : cellInput(value);
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.

@@ -1,6 +1,7 @@
 // Values on their way between a workbook and the grid.
 
 import { ERROR_CODES, type CellErrorValue, type CellInput, type FormulaResult } from './workbook';
+import { needsTextMark } from './workbook/typedText';
 import { DateValue, FormulaValue, type Stored } from './workbook/cells';
 
 /** What the grid holds for a cell: text for rich text, the code of an error, '' for nothing, undefined for a formula without a result. */
@@ -28,7 +29,8 @@ const NO_RESULT = new Set(['#NAME?', '#CIRC!', '#ERROR!']);
 
 /** The same for what a formula came to, which can be empty text. Undefined when it isn't known; then Excel works it out. */
 export function formulaResult(value: unknown): FormulaResult | undefined {
-  if (value === '') return '';
+  // Formula errors are objects. A formula such as ="#N/A" returns text.
+  if (typeof value === 'string') return value;
   const input = NO_RESULT.has(String(value)) ? null : cellInput(value);
   return input === null ? undefined : input as FormulaResult;
 }
@@ -38,7 +40,7 @@ export const isBlank = (value: unknown): value is '' | null | undefined => value
 /** Text the grid takes for a formula, which can turn out not to be one. */
 export const isFormulaText = (value: unknown): value is string => typeof value === 'string' && value.length > 1 && value.startsWith('=');
 
-/** Text that would be a formula without the apostrophe in front of it. The cells of the grid have it as somebody types it. */
-export const isKeptText = (value: unknown): value is string => typeof value === 'string' && value.startsWith("'") && /^'+=/.test(value);
+/** Text that would be a formula or error without the apostrophe in front of it. */
+export const isKeptText = (value: unknown): value is string => typeof value === 'string' && value.startsWith("'") && needsTextMark(value);
 /** The same as the workbook has it, and as people see it. */
 export const withoutMark = (value: unknown): unknown => isKeptText(value) ? value.slice(1) : value;

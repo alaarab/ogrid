@@ -2,6 +2,13 @@
 // has: `15%` is a number and brings its number format along, `'007` is text.
 
 import { serialToDate, textToDate, textToNumber } from '@alaarab/ogrid-core/number-format';
+import { ERROR_CODES } from './types';
+
+/** Keep the leading mark when removing it would turn text into a formula or error. */
+export function needsTextMark(text: string): boolean {
+  const unquoted = text.replace(/^'+/, '');
+  return unquoted.startsWith('=') || ERROR_CODES.has(unquoted);
+}
 
 /** How to read 3/4/2024: as the 4th of March or the 3rd of April. */
 export type DateOrder = 'mdy' | 'dmy';
@@ -74,8 +81,8 @@ function typedDate(text: string, order: DateOrder | undefined): TypedValue | und
  */
 export function readTypedText(text: string, order?: DateOrder): TypedValue {
   const trimmed = text.trim();
-  // An apostrophe keeps anything after it as text. Text that looks like a formula has to keep the apostrophe too.
-  if (trimmed.startsWith("'")) return { value: /^'+=/.test(trimmed) ? trimmed : trimmed.slice(1) };
+  // An apostrophe keeps anything after it as text.
+  if (trimmed.startsWith("'")) return { value: needsTextMark(trimmed) ? trimmed : trimmed.slice(1) };
   // Nothing longer is a number or a date.
   if (!trimmed || trimmed.length > 60) return { value: text };
   if (/^(?:true|false)$/i.test(trimmed)) return { value: trimmed.length === 4 };

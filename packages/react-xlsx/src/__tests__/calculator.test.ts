@@ -2,6 +2,7 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { type CellFormulaValue, readXlsx, Workbook, writeXlsx } from '../workbook';
 import { partsOf, patch } from '../workbook/__tests__/helpers';
+import { typeInto } from '../typedCells';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 
 type Rows = unknown[][];
@@ -312,6 +313,20 @@ test('SUBTOTAL knows rows that a filter hides from those that somebody hid', () 
   expect(both(file)).toEqual([7, 5]);
   const filtered = patch(writeXlsx(file), { 'xl/worksheets/sheet1.xml': (xml) => xml.replace(/<autoFilter ref="A1:A4"\/>/, '<autoFilter ref="A1:A4"><filterColumn colId="0"><filters><filter val="1"/><filter val="4"/></filters></filterColumn></autoFilter>') });
   expect(both(readXlsx(filtered))).toEqual([5, 5]);
+});
+
+test('literal error codes stay text when opened, calculated, typed and saved', async () => {
+  const doc = new XlsxWorkbookDocument(fileOf({ S: [
+    ['#N/A', f('ISTEXT(A1)'), f('A1')],
+    [{ error: '#N/A' }, f('ISERROR(A2)')],
+    ['old', f('ISTEXT(A3)')],
+  ] }), NO_HEADER);
+  doc.sheet('S');
+  set(doc, 'S', 'A', 2, typeInto("'#N/A", undefined, 'mdy').value);
+  expect([0, 1, 2].map(row => doc.getValue('S', row, 'B'))).toEqual([true, true, true]);
+  const sheet = (await saved(doc)).getWorksheet('S')!;
+  expect(['A1', 'A2', 'A3'].map(address => sheet.getCell(address).value)).toEqual(['#N/A', { error: '#N/A' }, '#N/A']);
+  expect(sheet.getCell('C1').result).toBe('#N/A');
 });
 
 describe('text that looks like a formula', () => {
