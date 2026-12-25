@@ -928,18 +928,22 @@ export class FormulaEngine {
       evaluated.add(key);
       this.applyResult(key, value, accessor);
     };
+    /** Cells that wait for the next one in the line. */
+    const waiting = new Set<CellKey>();
     /** A cell that formulas lead to can lead to the next, and so on for a whole column. Those far down that line go first. */
     const calculateInTurn = (key: CellKey): void => {
       const line = [key];
       while (line.length) {
         const next = line[line.length - 1] as CellKey;
         const ast = this.parsedFormulas.get(next);
+        waiting.delete(next);
         if (!ast || evaluated.has(next)) { line.pop(); continue; }
         try {
           calculate(next, ast);
         } catch (error) {
           if (!(error instanceof CalculateFirst)) throw error;
-          if (line.includes(error.key)) {
+          waiting.add(next);
+          if (waiting.has(error.key)) {
             // It waits for itself.
             evaluated.add(error.key);
             this.applyResult(error.key, new FormulaError('#CIRC!', 'Dynamic circular reference'), accessor);
@@ -958,7 +962,7 @@ export class FormulaEngine {
             return new FormulaError('#CIRC!', 'Dynamic circular reference');
           }
           if (active.size) {
-            if (this.evaluator.level > MAX_FORMULA_DEPTH / 2) throw new CalculateFirst(key);
+            if (waiting.has(key) || this.evaluator.level > MAX_FORMULA_DEPTH / 2) throw new CalculateFirst(key);
             calculate(key, ast);
           } else calculateInTurn(key);
         }
