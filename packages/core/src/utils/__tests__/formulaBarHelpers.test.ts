@@ -167,6 +167,16 @@ describe('insertReferenceAtCursor', () => {
     expect(result && `${result.text.slice(0, result.cursorPos)}|${result.text.slice(result.cursorPos)}`).toBe(expected);
   });
 
+  it('takes whole columns and rows, and replaces them', () => {
+    const after = (text: string, reference: string) => insertReferenceAtCursor(text, text.length, reference)?.text;
+    expect(after('=SUM(', 'C:C')).toBe('=SUM(C:C');
+    expect(after('=SUM(C:C', 'D:F')).toBe('=SUM(D:F');
+    expect(after('=SUM($A:$B', 'C5')).toBe('=SUM(C5');
+    expect(after('=C2+', '4:4')).toBe('=C2+4:4');
+    expect(after('=SUM(Data!4:4', '10:12')).toBe('=SUM(10:12');
+    expect(after('=SUM(A1:B2', 'C5')).toBe('=SUM(A1:C5');
+  });
+
   it('inserts at beginning of empty formula', () => {
     const result = insertReferenceAtCursor('=', 1, 'D4');
     expect(result?.text).toBe('=D4');

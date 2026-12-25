@@ -54,6 +54,7 @@ import { useOGridFilters } from './useOGridFilters';
 import { useOGridPagination } from './useOGridPagination';
 import { useOGridDataFetching } from './useOGridDataFetching';
 import { useLatestRef } from './useLatestRef';
+import { keepKnownIds } from './ogridDerivations';
 
 export type RowId = string | number;
 
@@ -343,8 +344,13 @@ export function useHeadlessGrid<T>(
   );
 
   // ── Selection (minimal Set-based) ──────────────────────────────────────
-  const [selectedRowIds, setSelectedRowIds] = useState<Set<RowId>>(
+  const [selectedIds, setSelectedRowIds] = useState<Set<RowId>>(
     () => new Set(),
+  );
+  // Rows that were deleted from `data` aren't selected any more.
+  const selectedRowIds = useMemo(
+    () => (isServerSide ? selectedIds : keepKnownIds(selectedIds, data, getRowId)),
+    [selectedIds, data, getRowId, isServerSide],
   );
 
   const isRowSelected = useCallback(

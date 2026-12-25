@@ -667,6 +667,20 @@ test.describe('Range selection', () => {
     await cell10.click({ modifiers: ['Shift'] });
     await expect.poll(async () => page.locator('[data-in-range="true"]').count()).toBe(2);
   });
+
+  test('the active cell of a range shows the fill of a conditional format', async ({ page }) => {
+    const active = getCellContent(page, 0, 0);
+    await active.click();
+    await getCellContent(page, 2, 0).click({ modifiers: ['Shift'] });
+    const background = () => active.evaluate((el) => {
+      const painted = [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).backgroundColor);
+      return painted.every((color) => color === 'rgba(0, 0, 0, 0)');
+    });
+    // Without a format it is opaque, so that it stands out in the range.
+    await expect.poll(background).toBe(false);
+    await active.evaluate((el) => el.closest('td')?.setAttribute('data-cf', ''));
+    await expect.poll(background).toBe(true);
+  });
 });
 
 test.describe('Selection seam regressions', () => {

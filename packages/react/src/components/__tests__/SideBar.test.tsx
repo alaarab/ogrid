@@ -16,6 +16,8 @@ function baseProps(overrides: Partial<SideBarProps> = {}): SideBarProps {
     filterableColumns: [
       { columnId: 'name', name: 'Name', filterField: 'name', filterType: 'text' },
       { columnId: 'owner', name: 'Owner', filterField: 'owner', filterType: 'people' },
+      { columnId: 'qty', name: 'Qty', filterField: 'qty', filterType: 'number' },
+      { columnId: 'due', name: 'Due', filterField: 'due', filterType: 'condition' },
     ],
     filters: {},
     onFilterChange: jest.fn(),
@@ -25,10 +27,10 @@ function baseProps(overrides: Partial<SideBarProps> = {}): SideBarProps {
 }
 
 describe('SideBar filters panel', () => {
-  it('omits people columns that have no control in the panel', () => {
+  it('omits columns whose filter has no control in the panel', () => {
     render(<SideBar {...baseProps()} />);
     expect(screen.getByText('Name')).toBeInTheDocument();
-    expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+    for (const name of ['Owner', 'Qty', 'Due']) expect(screen.queryByText(name)).not.toBeInTheDocument();
   });
 
   it('debounces text filter changes and commits a trimmed value', async () => {

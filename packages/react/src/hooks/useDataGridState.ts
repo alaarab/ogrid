@@ -964,10 +964,10 @@ export function useDataGridState<T>(
     [statusBar, rowItems.length, selectedRowIds.size, aggregation]
   );
 
-  // A windowed (lazy) data source keeps `items` empty by design — rows are read
-  // by index — so an empty `items` array there does not mean "no results".
+  // A windowed (lazy) data source keeps `items` empty by design: its rows are
+  // read by index, and its row count says whether there are any.
   const showEmptyInGrid =
-    items.length === 0 && !props.windowed && !!emptyState && !props.isLoading;
+    (props.windowed ? props.windowed.rowCount : items.length) === 0 && !!emptyState && !props.isLoading;
 
   // --- Memoize remaining sub-objects ---
 

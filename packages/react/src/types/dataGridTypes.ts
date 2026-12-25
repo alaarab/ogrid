@@ -732,7 +732,7 @@ export type IOGridProps<T> = IOGridClientProps<T> | IOGridServerProps<T>;
  * windowed mode `items` is empty — the grid never holds the whole dataset.
  */
 export interface WindowedDataState<T> {
-  /** Total row count for the current sort/filter state (0 until first known). */
+  /** Total row count for the current sort/filter state (0 until first known; set `isLoading` until then, or the grid shows its empty state). */
   rowCount: number;
   /** Read the row slot at an absolute index: a loaded row, or a loading/error placeholder. */
   getRow: (index: number) => WindowedRow<T>;

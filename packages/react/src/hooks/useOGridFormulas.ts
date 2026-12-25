@@ -40,6 +40,8 @@ export function useOGridFormulaBar<T>(
   /** Name box navigation; without it the formula bar's name box is read-only. */
   onNameBoxNavigate?: (text: string) => boolean,
   sheetName?: string,
+  /** Row identity and the sheet on screen: what is typed stays with its record. */
+  { getRowId, activeSheet }: Partial<Pick<IOGridProps<T>, 'getRowId' | 'activeSheet'>> = {},
 ): UseOGridFormulaBarState {
   const engineEnabled = engine.enabled;
   const engineGetFormula = engine.getFormula;
@@ -71,6 +73,23 @@ export function useOGridFormulaBar<T>(
     formulaCellWriterRef.current?.write(col, row, value == null ? '' : String(value));
   }, []);
 
+  const sheetRef = useLatestRef({ sheetItems, columns, activeSheet, getRowId });
+  const trackCell = useCallback((col: number, row: number) => {
+    const { sheetItems, columns, activeSheet, getRowId } = sheetRef.current;
+    const [item, columnId] = [sheetItems[row], columns[col]?.columnId];
+    const id = item === undefined ? undefined : getRowId?.(item);
+    return () => {
+      const now = sheetRef.current;
+      if (now.activeSheet !== activeSheet) return null;
+      const isRow = (other: T | undefined) => other !== undefined && getRowId?.(other) === id;
+      const place = {
+        col: now.columns[col]?.columnId === columnId ? col : now.columns.findIndex((column) => column.columnId === columnId),
+        row: id === undefined || isRow(now.sheetItems[row]) ? row : now.sheetItems.findIndex(isRow),
+      };
+      return place.col < 0 || place.row < 0 ? null : place;
+    };
+  }, [sheetRef]);
+
   const formulaBarState = useFormulaBar({
     activeCol: activeCellCoords?.col ?? null,
     activeRow: activeCellCoords?.row ?? null,
@@ -80,6 +99,8 @@ export function useOGridFormulaBar<T>(
     setFormula: engineEnabled ? writeFromBar : undefined,
     sheet: sheetName,
     onCellValueChanged: writeValueFromBar,
+    trackCell,
+    activeSheet,
   });
   // The bar only enters edit mode on a cell the grid lets the user edit.
   const activeCellCoordsRef = useLatestRef(activeCellCoords);
@@ -190,7 +211,7 @@ export function useOGridFormulas<T>(
   const sheetName = props.sheetName ?? props.sheetDefs?.find(({ id }) => id === props.activeSheet)?.name;
   const activeCell = useOGridActiveCell();
   const { formulaBarState, formulaCellWriterRef, formulaBarEl } = useOGridFormulaBar(
-    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName,
+    formulas, formulaEngine, formulaVersion, sheetItems, columns, activeCell, nameBox?.navigate, sheetName, props,
   );
 
   const dgFormulaProps = useMemo(() => ({

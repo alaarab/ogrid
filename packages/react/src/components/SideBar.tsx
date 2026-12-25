@@ -14,7 +14,8 @@ export interface SideBarFilterColumn {
   columnId: string;
   name: string;
   filterField: string;
-  filterType: 'text' | 'multiSelect' | 'people' | 'date';
+  /** The panel has controls for text, multiSelect and date filters, and leaves the others out. */
+  filterType: 'text' | 'multiSelect' | 'people' | 'date' | 'number' | 'condition';
 }
 
 export interface SideBarProps {
@@ -291,9 +292,9 @@ function FiltersPanel(props: {
 }): React.ReactElement {
   const { filterableColumns, filters, onFilterChange, filterOptions } = props;
 
-  // People filters need an async user search control; the panel has no such
-  // control, so don't render a label with nothing under it.
-  const supportedColumns = filterableColumns.filter((col) => col.filterType !== 'people');
+  // The panel has no control for people, number and condition filters, so
+  // don't render a label with nothing under it.
+  const supportedColumns = filterableColumns.filter(({ filterType }) => filterType === 'text' || filterType === 'multiSelect' || filterType === 'date');
 
   if (supportedColumns.length === 0) {
     return <div style={noFilterStyle}>No filterable columns</div>;

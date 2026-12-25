@@ -108,7 +108,8 @@ const clipboard = useCellClipboard({
   intact. When paste overlaps the cut source, the pasted value wins.
 - **A cut survives re-sorting but not an intervening copy.** The cut source is
   remembered by `getRowId` (or object identity), so sorting between cut and
-  paste still clears the right rows. If the clipboard text no longer matches
+  paste still clears the right rows. A cell whose row is on another page by
+  then is reported with `rowIndex: -1`; use its `item`. If the clipboard text no longer matches
   what the cut wrote (the user copied something else), the paste applies
   normally and no cells are cleared.
 - **Paste the keyboard shortcut through `onPaste`, not `pasteRange`.**

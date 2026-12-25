@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useLatestRef } from './useLatestRef';
+import { keepKnownIds } from './ogridDerivations';
 import type { RowId, IRowSelectionChangeEvent } from '../types';
 
 export interface UseOGridRowSelectionParams<T> {
@@ -15,10 +16,17 @@ export interface UseOGridRowSelectionParams<T> {
    * a filter, not just the visible page.
    */
   knownItems?: readonly T[];
+  /**
+   * `knownItems` are all the rows there are (client-side data), so a selected
+   * id without a row is of a deleted one and doesn't count.
+   */
+  hasAllItems?: boolean;
 }
 
 export interface UseOGridRowSelectionState<T> {
   effectiveSelectedRows: Set<RowId>;
+  /** The same with the ids of rows that aren't in the data now: what a sheet had selected, once the rows of the next one are in. */
+  heldSelectedRows: Set<RowId>;
   handleSelectionChange: (event: IRowSelectionChangeEvent<T>) => void;
   /**
    * Set the selection (uncontrolled: internal state) and fire
@@ -37,22 +45,25 @@ export interface UseOGridRowSelectionState<T> {
 export function useOGridRowSelection<T>(
   params: UseOGridRowSelectionParams<T>
 ): UseOGridRowSelectionState<T> {
-  const { controlledSelectedRows, onSelectionChange, getRowId, knownItems } = params;
+  const { controlledSelectedRows, onSelectionChange, getRowId, knownItems, hasAllItems = false } = params;
 
   const [internalSelectedRows, setInternalSelectedRows] = useState<Set<RowId>>(new Set());
-  // Defensive: a controlled value passed as an array (e.g. from JSON state).
-  const effectiveSelectedRows = useMemo(
-    () =>
-      controlledSelectedRows == null
-        ? internalSelectedRows
-        : controlledSelectedRows instanceof Set
-          ? controlledSelectedRows
-          : new Set(controlledSelectedRows as Iterable<RowId>),
-    [controlledSelectedRows, internalSelectedRows]
-  );
-
   const knownItemsRef = useLatestRef(knownItems);
   const getRowIdRef = useLatestRef(getRowId);
+  const hasAllItemsRef = useLatestRef(hasAllItems);
+  // The state keeps the ids of rows that are gone, so rows that come back
+  // (undo, data that is loaded again) are still selected.
+  const allItems = hasAllItems && controlledSelectedRows == null ? knownItems : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: getRowIdRef.current is a latest-value ref read on purpose; an inline getRowId must not make a new set on every render
+  const effectiveSelectedRows = useMemo(
+    () => {
+      // Defensive: a controlled value passed as an array (e.g. from JSON state).
+      if (controlledSelectedRows != null) return controlledSelectedRows instanceof Set ? controlledSelectedRows : new Set(controlledSelectedRows as Iterable<RowId>);
+      return allItems && getRowIdRef.current ? keepKnownIds(internalSelectedRows, allItems, getRowIdRef.current) : internalSelectedRows;
+    },
+    [controlledSelectedRows, internalSelectedRows, allItems]
+  );
+
   // Items of the last emitted selection, so a server-side row selected on a
   // page that is no longer loaded still appears in later events.
   const lastSelectedItemsRef = useRef<Map<RowId, T>>(new Map());
@@ -70,7 +81,7 @@ export function useOGridRowSelection<T>(
       // forEach skips the holes of a windowed source's sparse loaded rows.
       knownItemsRef.current?.forEach(take);
       extraItems?.forEach(take);
-      for (const id of ids) {
+      if (!hasAllItemsRef.current) for (const id of ids) {
         if (!found.has(id)) {
           const prev = lastSelectedItemsRef.current.get(id);
           if (prev !== undefined) found.set(id, prev);
@@ -79,7 +90,7 @@ export function useOGridRowSelection<T>(
       lastSelectedItemsRef.current = found;
       return Array.from(found.values());
     },
-    [getRowIdRef, knownItemsRef]
+    [getRowIdRef, knownItemsRef, hasAllItemsRef]
   );
 
   const isControlled = controlledSelectedRows !== undefined;
@@ -103,5 +114,5 @@ export function useOGridRowSelection<T>(
     [commitSelection]
   );
 
-  return { effectiveSelectedRows, handleSelectionChange, commitSelection, setInternalSelectedRows };
+  return { effectiveSelectedRows, heldSelectedRows: controlledSelectedRows == null ? internalSelectedRows : effectiveSelectedRows, handleSelectionChange, commitSelection, setInternalSelectedRows };
 }

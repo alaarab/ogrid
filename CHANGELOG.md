@@ -32,6 +32,9 @@ All notable changes to OGrid will be documented in this file.
 - Virtual rows that aren't measured are exactly `rowHeight` high, and taller content is cut off.
 - `validationSheet` is now `sheetName`, with the name only. `firstRowNumber` says how many rows are above the data.
 - The filled parts of the date, time and tags editors use `--ogrid-primary` and `--ogrid-primary-fg` instead of `--ogrid-accent`. Their hours and minutes are lists of options (role `option`) instead of buttons.
+- Multi-select filters on date columns have days as values (`2024-03-04`, in UTC) and one option for each day. Saved filters with other date text still work.
+- `deriveFilterOptionsFromData` (`@alaarab/ogrid-core`) returns `{ value, label }` options where a cell shows something other than its value.
+- The status bar of a grid shows the number of rows, as documented. Pass `suppressRowCount: true` in `statusBar` to hide it.
 - Removed the column settings `optionsSource`, `yearsCount` and `cellEditorPopup`, which did nothing, and the exports `Z_INDEX`, `ZIndexKey` and `CellDropEvent` (use `ICellDropEvent`).
 
 **Formulas** (`@alaarab/ogrid-core/formula`)
@@ -77,7 +80,7 @@ All notable changes to OGrid will be documented in this file.
 - **An edit recalculates only the formulas that read the changed cells**, not the whole sheet, and lookups in long lists use an index.
 - **Touch**: a finger that scrolls the grid no longer selects the cell, row or column that it started on; a tap does. A drag from the cell that you tapped selects a range, a header can be dragged sideways with `columnReorder`, and names of narrow columns can be read next to their buttons.
 - **The grid works while the find panel is open**: cells can be edited, and Escape in the grid closes the panel. All keys used to go to the panel.
-- **A click on a cell while a formula is typed in the formula bar** adds its reference only where one fits, and replaces the one at the cursor. A finished formula is entered instead. The click used to add the reference to the end of it, as in `=A1*1.5B3`.
+- **A click on a cell while a formula is typed in the formula bar** adds its reference only where one fits, and replaces the one at the cursor. Column letters and row numbers add `C:C` and `4:6`. A finished formula is entered instead. The click used to add the reference to the end of it, as in `=A1*1.5B3`.
 - Escape cancels filling, resizing and moving a column while the mouse button is down.
 - Fluent: the color of the selection has enough contrast in dark themes.
 - **Each sheet has its own undo history** in grids with `sheetDefs`, and keeps the formulas typed on it. A cut that is pasted on another sheet is a copy.
@@ -138,6 +141,17 @@ All notable changes to OGrid will be documented in this file.
 - Renaming or removing a sheet updates formulas that use the sheet's own names (`=Data!Rate`), and `row.splice` takes notes and links along (`@alaarab/ogrid-react-xlsx/workbook`).
 - Text that starts with `=` can be typed as `'=1+1` (`@alaarab/ogrid-react-xlsx`), and such text in a file no longer becomes a formula when it is edited or copied.
 - `LET` shows up in the suggestions of the formula bar, with its arguments.
+- What is typed in the formula bar stays with its record when rows are added, removed or sorted meanwhile, and is dropped when its row or sheet is gone. It could end up in another record.
+- Dates copied from a column with a `dateFormat` such as `DD/MM/YYYY` keep their day and month when they are pasted in another tab or grid.
+- The lists of multi-select filters show the text of the cells: formatted dates, amounts and other values.
+- Rows that the app deletes leave the row selection. They stayed in `selectedRowIds` and in the number of selected rows.
+- Data sources get no `sort` when nothing is sorted. They got `{ field: '' }`.
+- A grid with `getRowCount` and `getRows` shows that it is loading at first, and its empty state when nothing matches.
+- `workerSort` with `columns` made in the render no longer renders without end.
+- `exportToCsv` puts no apostrophe before negative amounts and percentages such as `-$1,234.50`.
+- `useCellClipboard`: a cut empties its cells also when they are on another page by the time of the paste.
+- The Filters panel of the side bar leaves out columns with a `number` or `condition` filter. It showed their names without a control.
+- The active cell of a selected range keeps the color of a conditional format.
 - **Sticky headers with several rows** (column groups, column letters) no longer cover each other when the grid is scrolled.
 - **Menus, dropdowns, filters, notes and editors work in modal dialogs**, and scroll when they are taller than the screen.
 - Dates in text without a time zone, such as `3/10/2026` or `2026-03-10T23:30:00`, show, sort and filter as the same day everywhere. They were a day off for people in some time zones.

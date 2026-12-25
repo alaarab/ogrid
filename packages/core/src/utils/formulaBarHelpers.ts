@@ -87,8 +87,8 @@ export function canInsertReference(text: string, cursorPos: number): boolean {
   return /[-+*/^&=<>(,:@]\s*$/.test(text.slice(0, cursorPos)) && !getFormulaCaretContext(text, cursorPos).inString;
 }
 
-/** A reference at the end of a text, with the sheet it names. */
-const REFERENCE_BEFORE = /(?:(?:'(?:[^']|'')*'|[\p{L}_][\p{L}\d_.]*)!)?\$?[a-z]{1,3}\$?\d+$/iu;
+/** A reference (`A1`, `C:C`, `4:4`) at the end of a text, with the sheet it names. */
+const REFERENCE_BEFORE = /(?:(?:'(?:[^']|'')*'|[\p{L}_][\p{L}\d_.]*)!)?(?:\$?[a-z]{1,3}\$?\d+|\$?[a-z]{1,3}:\$?[a-z]{1,3}|\$?\d+:\$?\d+)$/iu;
 
 /**
  * Insert a cell reference into formula text at the given cursor position. The

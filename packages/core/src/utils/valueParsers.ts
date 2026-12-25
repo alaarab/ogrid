@@ -1,4 +1,5 @@
 import { textToDate } from '../formula/textNumbers';
+import { detectFormatOrder } from './dateFormatter';
 import type { IColumnDef, IValueParserParams } from '../types/columnTypes';
 
 /**
@@ -129,7 +130,13 @@ const INSTANT = /^[+-]?\d{4,6}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$|^[A-Z][a-z]
 /** `Thu Mar 12 2020`, as `toDateString()` has it. */
 const DATE_STRING = /^[A-Z][a-z]{2} ([A-Z][a-z]{2} \d{1,2} \d{4})(?: .*)?$/;
 
-function typedDate(input: string): Date | undefined {
+/** `4/3/2024`, `04.03.2024` or `2024.03.04`, and maybe a time. */
+const DATE_NUMBERS = /^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?=$|[ T])/;
+
+function typedDate(typed: string, dateFormat?: string): Date | undefined {
+  // The numbers of a date are in the order in which the column shows them.
+  const input = dateFormat && !/^\d{4}-/.test(typed) ? typed.replace(DATE_NUMBERS, (_, a, b, c) =>
+    a.length > 2 ? `${b}/${c}/${a}` : detectFormatOrder(dateFormat) === 'DMY' ? `${b}/${a}/${c}` : `${a}/${b}/${c}`) : typed;
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
   if (day || INSTANT.test(input)) {
     const date = new Date(input);
@@ -143,7 +150,8 @@ function typedDate(input: string): Date | undefined {
 
 /**
  * Parses a date: `2024-03-15`, `3/15/2024`, `15-Mar-2024`, `Mar 15, 2024`,
- * each with or without a time, or an ISO timestamp. A cell keeps the kind of
+ * each with or without a time, or an ISO timestamp. In a column with a
+ * `dateFormat` that has the day first, `15/3/2024`. A cell keeps the kind of
  * value it has: a `Date` stays a `Date`, a timestamp a number, and text is
  * `YYYY-MM-DD` (a full ISO timestamp where the cell had one). A blank cell
  * gets `YYYY-MM-DD`. Returns `undefined` (reject) for anything else.
@@ -151,7 +159,7 @@ function typedDate(input: string): Date | undefined {
 export function dateParser<T>(params: IValueParserParams<T>): unknown {
   const { newValue, oldValue } = params;
   if (newValue === '' || newValue == null) return null;
-  const date = newValue instanceof Date ? newValue : typeof newValue === 'number' ? new Date(newValue) : typedDate(String(newValue).trim());
+  const date = newValue instanceof Date ? newValue : typeof newValue === 'number' ? new Date(newValue) : typedDate(String(newValue).trim(), params.column?.dateFormat);
   if (!date || Number.isNaN(date.getTime())) return undefined;
   if (oldValue instanceof Date || (newValue instanceof Date && oldValue == null)) return date;
   if (typeof oldValue === 'number') return date.getTime();

@@ -9,7 +9,7 @@ export default [
   {
     name: 'core',
     path: 'packages/core/dist/esm/index.js',
-    limit: '35.9 kB',
+    limit: '36.3 kB',
   },
   {
     name: 'core formula assist (lazy)',
@@ -24,25 +24,25 @@ export default [
   {
     name: 'react',
     path: 'packages/react/dist/esm/index.js',
-    limit: '179.4 kB',
+    limit: '180.4 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist'],
   },
   {
     name: 'react-radix',
     path: 'packages/react-radix/dist/esm/index.js',
-    limit: '213.3 kB',
+    limit: '214.5 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
     name: 'react-radix (PaginationControls only)',
     path: 'packages/react-radix/dist/esm/index.js',
     import: '{ PaginationControls }',
-    limit: '23.1 kB',
+    limit: '23.2 kB',
   },
   {
     name: 'react-fluent',
     path: 'packages/react-fluent/dist/esm/index.js',
-    limit: '253.6 kB',
+    limit: '254.5 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
@@ -54,7 +54,7 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '356.9 kB',
+    limit: '357.7 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', '@alaarab/ogrid-core/formula/excel-functions', './DataValidationDialog-*.js'],
   },
   {
@@ -65,7 +65,7 @@ export default [
   {
     name: 'react-xlsx-browser',
     path: 'packages/react-xlsx-browser/dist/ogrid-xlsx.js',
-    limit: '354.3 kB',
+    limit: '355.2 kB',
     ignore: ['./DataValidationDialog-*.js', './excel-functions-*.js'],
   },
   {

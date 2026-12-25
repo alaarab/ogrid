@@ -46,7 +46,7 @@ interface SideBarFilterColumn {
   columnId: string;
   name: string;
   filterField: string;
-  filterType: 'text' | 'multiSelect' | 'people' | 'date';
+  filterType: 'text' | 'multiSelect' | 'people' | 'date' | 'number' | 'condition';
 }
 ```
 
@@ -55,7 +55,7 @@ interface SideBarFilterColumn {
 | `columnId` | `string` | Unique column identifier. |
 | `name` | `string` | Display name shown in the filters panel. |
 | `filterField` | `string` | Field name used in the `IFilters` object. |
-| `filterType` | `'text' \| 'multiSelect' \| 'people' \| 'date'` | Filter input type. The panel leaves out `'people'` columns, because it has no user search. |
+| `filterType` | `'text' \| 'multiSelect' \| 'people' \| 'date' \| 'number' \| 'condition'` | Filter input type. The panel shows `'text'`, `'multiSelect'` and `'date'` columns; the others are filtered from their column header. |
 
 ## Panels
 

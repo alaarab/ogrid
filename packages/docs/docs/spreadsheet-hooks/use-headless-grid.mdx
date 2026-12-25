@@ -127,7 +127,7 @@ const grid = useHeadlessGrid({
   `@alaarab/ogrid-react` and both kits (since 2.17.4; older releases need
   `UseHeadlessGridResult<T>['sort']`).
 - **Row selection is a plain `Set` that persists across pages and data
-  changes.** It is intentionally minimal; cell-range selection lives in
+  changes.** Rows that are no longer in `data` leave it. It is intentionally minimal; cell-range selection lives in
   [`useRangeSelection`](/docs/spreadsheet-hooks/use-range-selection).
 - **`workerSort: 'auto'` falls back to synchronous sorting** when a column has a
   custom `compare`, when `people` filters are active, or when the Worker API is

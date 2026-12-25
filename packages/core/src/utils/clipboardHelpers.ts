@@ -167,7 +167,8 @@ const typedText = (value: unknown): string => value == null ? '' : value instanc
  * Have the parser of a column read a value from another cell. It gets the text
  * one would type for it. Where that makes another value or none, as with
  * percents stored as 0.15 and typed as 15, it gets the text `shown` by the
- * cell when that is better.
+ * cell when that is better: valid, and of two numbers the nearer one, as the
+ * cell may show a rounded value.
  */
 export function parseValueOfCell<T>(value: unknown, shown: unknown, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
   if (value == null) return parseValue('', oldValue, item, column, null);
@@ -177,7 +178,8 @@ export function parseValueOfCell<T>(value: unknown, shown: unknown, oldValue: un
   const isSame = (parsed: unknown) => typedText(parsed) === typedText(value);
   if (text === shown || (result.valid && isSame(result.value))) return result;
   const fromShown = parseValue(shown, oldValue, item, column, value);
-  return fromShown.valid && (!result.valid || isSame(fromShown.value)) ? fromShown : result;
+  const distance = (parsed: unknown) => typeof value === 'number' && typeof parsed === 'number' ? Math.abs(parsed - value) : NaN;
+  return fromShown.valid && (!result.valid || isSame(fromShown.value) || distance(fromShown.value) < distance(result.value)) ? fromShown : result;
 }
 
 /** Parse what is put in a cell: the text on the clipboard, or the copied cell itself where the column can hold it. */

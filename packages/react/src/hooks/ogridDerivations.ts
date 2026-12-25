@@ -12,6 +12,7 @@ import type {
   PageSize,
   RowId,
 } from '../types';
+import type { SideBarFilterColumn } from '../components/SideBar';
 import type { ColumnChooserPlacement } from './useOGrid.types';
 
 /** `columnChooser` prop to placement; anything not explicit lands in the toolbar. */
@@ -75,6 +76,19 @@ export function resolveSelectionKnownItems<T>(
   return isServerSide ? (loadedRows ?? displayItems) : displayData;
 }
 
+/** The selected ids that are ids of `items`; the same set when all of them are. */
+export function keepKnownIds<T>(ids: Set<RowId>, items: readonly T[], getRowId: (item: T) => RowId): Set<RowId> {
+  if (ids.size === 0) return ids;
+  const known = new Set<RowId>();
+  for (const item of items) {
+    const id = getRowId(item);
+    if (ids.has(id)) known.add(id);
+    if (known.size === ids.size) return ids;
+  }
+  // In the order in which they were selected.
+  return new Set([...ids].filter((id) => known.has(id)));
+}
+
 /**
  * `statusBar: true` gets counts from the grid (the client dataset's length, or
  * the server total; filtered rows only while filtered); an object is the
@@ -94,7 +108,6 @@ export function buildStatusBarConfig(
     totalCount: isServerSide ? totalCount : dataLength,
     filteredCount: hasActiveFilters ? totalCount : undefined,
     selectedCount,
-    suppressRowCount: true,
   };
 }
 
@@ -185,6 +198,6 @@ export function toFilterableColumns<T>(columns: readonly IColumnDef<T>[]) {
       columnId: c.columnId,
       name: c.name,
       filterField: c.filterable?.filterField ?? c.columnId,
-      filterType: c.filterable?.type as 'text' | 'multiSelect' | 'people' | 'date',
+      filterType: c.filterable?.type as SideBarFilterColumn['filterType'],
     }));
 }

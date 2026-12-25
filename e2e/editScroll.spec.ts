@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { waitForGrid } from './helpers';
 
-/** Scrolls and waits until the grid has rendered the new window. */
+/** Scrolls and waits for the new position. The grid draws its rows for it in the next frame. */
 async function scrollGrid(region: Locator, axis: 'scrollTop' | 'scrollLeft', to: number): Promise<void> {
   await region.evaluate((el, [prop, value]) => { el[prop as 'scrollTop'] = value as number; }, [axis, to] as const);
   await expect.poll(() => region.evaluate((el, prop) => Math.round(el[prop as 'scrollTop']), axis)).toBe(to);
@@ -21,12 +21,12 @@ test('a draft survives scrolling its row out of view and back', async ({ page })
 
   await scrollGrid(region, 'scrollTop', 6000);
   // Other rows are on screen, and the page is as long as before.
-  const top = await region.evaluate((el) => {
+  const rowInTheMiddle = () => region.evaluate((el) => {
     const box = el.getBoundingClientRect();
     return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('tr')?.getAttribute('data-row-id');
   });
-  expect(top).toBeTruthy();
-  expect(top).not.toBe(rowId);
+  await expect.poll(rowInTheMiddle).toBeTruthy();
+  expect(await rowInTheMiddle()).not.toBe(rowId);
   expect(Math.abs((await region.evaluate((el) => el.scrollHeight)) - height)).toBeLessThanOrEqual(2);
 
   await scrollGrid(region, 'scrollTop', 0);

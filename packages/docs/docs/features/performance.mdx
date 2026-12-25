@@ -106,6 +106,8 @@ Same props across all React packages — just change the import:
 
 This is the right default if you're not sure how large your data will get.
 
+With `workerSort`, keep `data` the same array between renders (state, or `useMemo`). An array with new row objects in every render is sorted again every time.
+
 ### How it works under the hood
 
 1. Before sort/filter, the grid extracts a flat value matrix from your row data.

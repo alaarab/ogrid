@@ -24,6 +24,28 @@ describe('useOGridRowSelection', () => {
     expect(Array.from(result.current.effectiveSelectedRows)).toEqual([1, 3]);
   });
 
+  it('leaves deleted rows out when it knows every row, until they are back', () => {
+    const onSelectionChange = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ known }) => useOGridRowSelection<Row>({ onSelectionChange, getRowId, knownItems: known, hasAllItems: true }),
+      { initialProps: { known: [...page1, ...page2] } },
+    );
+    act(() => { result.current.commitSelection([1, 2]); });
+    rerender({ known: page2 });
+    expect(result.current.effectiveSelectedRows.size).toBe(0);
+    // What a sheet had selected is kept for when it is shown again.
+    expect([...result.current.heldSelectedRows]).toEqual([1, 2]);
+    rerender({ known: [...page1, ...page2] });
+    expect([...result.current.effectiveSelectedRows]).toEqual([1, 2]);
+
+    rerender({ known: page2 });
+    act(() => { result.current.commitSelection([...result.current.effectiveSelectedRows, 3]); });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ selectedRowIds: [3], selectedItems: page2 });
+    // An app that still has the deleted ids doesn't get rows for them.
+    act(() => { result.current.commitSelection([1, 3]); });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ selectedRowIds: [1, 3], selectedItems: page2 });
+  });
+
   it('normalizes a controlled selection passed as an array', () => {
     const { result } = renderHook(() =>
       useOGridRowSelection<Row>({ controlledSelectedRows: [2] as unknown as Set<RowId>, getRowId, knownItems: page1 }),

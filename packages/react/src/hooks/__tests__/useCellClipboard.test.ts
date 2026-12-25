@@ -47,6 +47,31 @@ function setup(initialClipboard = '') {
 }
 
 describe('useCellClipboard', () => {
+  it('empties the cells of a cut that have left the page, as they are now', async () => {
+    const [one, two, three] = makeRows() as [Row, Row, Row];
+    const events: ICellValueChangedEvent<Row>[] = [];
+    let text = '';
+    const clipboard = { readText: async () => text, writeText: async (value: string) => { text = value; } };
+    const { result, rerender } = renderHook(({ rows, cols }) => {
+      const range = useRangeSelection({ rowCount: rows.length, colCount: cols.length });
+      return { range, clip: useCellClipboard<Row>({ rangeSelection: range, rows, columns: cols, getRowId: (row) => row.id, onCellEdit: (e) => events.push(...e), clipboard }) };
+    }, { initialProps: { rows: [one, two], cols: columns } });
+    act(() => result.current.range.setRange({ startRow: 0, startCol: 0, endRow: 1, endCol: 0 }));
+    await act(() => result.current.clip.cutRange());
+    // The first row changes, then both are on another page and their column is hidden.
+    const changed = { ...one, readonly: 'new' };
+    rerender({ rows: [changed, two], cols: columns });
+    rerender({ rows: [three, { ...three, id: '4' }], cols: columns.slice(1).map((c) => ({ ...c, type: 'text' as const, editable: true })) });
+    act(() => result.current.range.setRange({ startRow: 0, startCol: 1, endRow: 0, endCol: 1 }));
+    await act(() => result.current.clip.pasteRange());
+    expect(events.map((e) => [e.item.id, e.columnId, e.oldValue, e.newValue, e.rowIndex])).toEqual([
+      ['3', 'readonly', 'r3', 'one', 0], ['4', 'readonly', 'r3', 'two', 1],
+      ['1', 'a', 'one', events[2]?.newValue, -1], ['2', 'a', 'two', events[3]?.newValue, -1],
+    ]);
+    expect([events[2]?.newValue, events[3]?.newValue].every((value) => !value)).toBe(true);
+    expect(events[2]?.item).toBe(changed);
+  });
+
   it('starts with no active ranges', () => {
     const { clipResult } = setup();
     expect(clipResult.current.activeCutRange).toBeNull();

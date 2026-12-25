@@ -359,6 +359,27 @@ describe('WindowedRowCache', () => {
     expect(signals[1]?.aborted).toBe(true);
   });
 
+  it('tells whether the row count is on its way, and reports when it fails', async () => {
+    let answer: { resolve: (count: number) => void; reject: (error: Error) => void } | undefined;
+    const source: IWindowedDataSource<Row> = {
+      getRowCount: () => new Promise<number>((resolve, reject) => { answer = { resolve, reject }; }),
+      getRows: async () => ({ items: [] }),
+    };
+    const seen: [boolean, number | undefined][] = [];
+    const errors: unknown[] = [];
+    const cache: WindowedRowCache<Row> = new WindowedRowCache({
+      dataSource: source, onChange: () => seen.push([cache.isRowCountPending(), cache.getRowCount()]), onError: (error) => errors.push(error),
+    });
+    cache.setContext({ filters: {} });
+    answer?.resolve(0);
+    await flush();
+    cache.invalidate();
+    answer?.reject(new Error('offline'));
+    await flush();
+    expect(seen).toEqual([[true, undefined], [false, 0], [true, undefined], [false, undefined]]);
+    expect(errors).toHaveLength(1);
+  });
+
   it('keeps the requested window cached when maxCachedRows is smaller than a block', async () => {
     const { source, calls } = makeSource(1000);
     const cache = new WindowedRowCache({ dataSource: source, blockSize: 200, maxCachedRows: 100 });

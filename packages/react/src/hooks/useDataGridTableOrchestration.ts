@@ -86,7 +86,7 @@ export function useDataGridTableOrchestration<T>(
     wrapperRef, visibleCols, colOffset, rowCount: props.windowed?.loadedRows?.length ?? items.length,
     activeCell: interaction.activeCell, setActiveCell: interaction.setActiveCell, setSelectionRange: interaction.setSelectionRange,
     formulaCol: cellDescriptorInput.formulaCol, formulaRowMap: props.formulaRowMap, rowNumberOffset,
-    cellNavigatorRef: props.cellNavigatorRef,
+    insertReference: props.onFormulaInsertReference, cellNavigatorRef: props.cellNavigatorRef,
   });
   const { resize, reorder } = useDataGridColumnControls(props, layout, wrapperRef);
   // Per-row heights: dragged from the row-number gutter (rowResize) or given

@@ -117,9 +117,10 @@ export function FormulaBar({
         onBlur={(e) => {
           if (!isEditing || !e.currentTarget.ownerDocument.hasFocus()) return;
           // Leaving the bar enters what was typed, like leaving an editor in a cell.
-          // A click on a cell adds its reference to a formula instead, and typing goes on here.
+          // A click on a cell adds its reference to a formula instead, and typing goes on here,
+          // unless the formula was finished: that click has entered it.
           const target = e.relatedTarget as Element | null;
-          if (formulaText.startsWith('=') && target?.closest?.('[data-ogrid-scroll-container]') && !target.closest('button, input, thead')) setTimeout(() => inputRef.current?.focus(), 0);
+          if (formulaText.startsWith('=') && target?.closest?.('[data-ogrid-scroll-container]') && !target.closest('button, input, thead')) setTimeout(() => { if (inputRef.current?.readOnly === false) inputRef.current.focus(); }, 0);
           else onCommit();
         }}
         onClick={() => { if (!isEditing) startEditing(); }}

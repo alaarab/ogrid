@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import {
   buildSheetRowIndex,
   buildStatusBarConfig,
+  keepKnownIds,
   isFullyVirtualized,
   resolveColumnChooserPlacement,
   resolveDefaultSortField,
@@ -83,6 +84,19 @@ describe('resolveSelectionKnownItems', () => {
   });
 });
 
+describe('keepKnownIds', () => {
+  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const getRowId = (row: { id: number }) => row.id;
+  it('leaves out the ids without a row, in the order they were selected', () => {
+    expect([...keepKnownIds(new Set([3, 9, 1]), rows, getRowId)]).toEqual([3, 1]);
+  });
+  it('gives back the same set when there is nothing to leave out', () => {
+    const [all, none] = [new Set([2, 1]), new Set<number>()];
+    expect(keepKnownIds(all, rows, getRowId)).toBe(all);
+    expect(keepKnownIds(none, rows, getRowId)).toBe(none);
+  });
+});
+
 describe('buildStatusBarConfig', () => {
   it('is off without statusBar', () => {
     expect(buildStatusBarConfig(undefined, false, 10, 4, true, 2)).toBeUndefined();
@@ -93,7 +107,7 @@ describe('buildStatusBarConfig', () => {
     expect(buildStatusBarConfig(cfg, false, 10, 4, true, 2)).toBe(cfg);
   });
   it('counts the client dataset and reports filtered rows only while filtered', () => {
-    expect(buildStatusBarConfig(true, false, 10, 4, true, 2)).toEqual({ totalCount: 10, filteredCount: 4, selectedCount: 2, suppressRowCount: true });
+    expect(buildStatusBarConfig(true, false, 10, 4, true, 2)).toEqual({ totalCount: 10, filteredCount: 4, selectedCount: 2 });
     expect(buildStatusBarConfig(true, false, 10, 4, false, 2)?.filteredCount).toBeUndefined();
   });
   it('uses the server total server-side', () => {

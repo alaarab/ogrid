@@ -104,6 +104,11 @@ export class WindowedRowCache<T> {
     return this.rowCount;
   }
 
+  /** True while the row count of the current context is on its way; false once it is known or has failed. */
+  isRowCountPending(): boolean {
+    return this.countController !== null;
+  }
+
   /** Visit every loaded row with its absolute index (unordered). */
   forEachLoadedRow(callback: (row: T, index: number) => void): void {
     for (const [index, row] of this.rows) callback(row, index);
@@ -287,6 +292,7 @@ export class WindowedRowCache<T> {
       if (generation !== this.generation) return;
       this.countController = null;
       this.reportError('windowed row count fetch failed', error);
+      this.notify();
     }
   }
 

@@ -213,6 +213,7 @@ export function useOGrid<T>(
     onSelectionChange: props.onSelectionChange,
     getRowId,
     knownItems: resolveSelectionKnownItems(isServerSide, windowed?.loadedRows, displayItems, displayData),
+    hasAllItems: !isServerSide,
   });
   const { effectiveSelectedRows, handleSelectionChange } = selection;
   const columnLayout = useOGridColumnLayout({
@@ -234,7 +235,7 @@ export function useOGrid<T>(
   // --- Per-sheet UI state (captured on leave, restored on return) ---
   useOGridSheetState(props, {
     visibleColumns, sort: sortingState.sort, sortModel: sortingState.sortModel, filters: filtersState.filters, page,
-    selectedRows: effectiveSelectedRows, columnOrder: effectiveColumnOrder,
+    selectedRows: selection.heldSelectedRows, columnOrder: effectiveColumnOrder,
     columnWidths: columnWidthOverrides, pinned: pinnedOverrides, hiddenRowIds: hiddenRows.hiddenRowIds,
     frozenRows: freeze.frozenRows, frozenColumns: freeze.frozenColumns, columnVisibility: visibilityModel?.state,
   }, defaultSortField, defaultSortDirection, {

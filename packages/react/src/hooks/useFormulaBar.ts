@@ -24,6 +24,14 @@ export interface UseFormulaBarParams {
   sheet?: string;
   /** Commit a non-formula value change. */
   onCellValueChanged?: (col: number, row: number, value: unknown) => void;
+  /**
+   * Called as editing starts. Gives back a function that says where that cell
+   * is now, or null when it is gone, so what is typed stays with its record
+   * when rows move. Without it the cell stays at its coordinates.
+   */
+  trackCell?: (col: number, row: number) => () => { col: number; row: number } | null;
+  /** The sheet on screen: another one ends editing. */
+  activeSheet?: string;
 }
 
 export interface UseFormulaBarResult {
@@ -57,12 +65,13 @@ export interface UseFormulaBarResult {
 }
 
 export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult {
-  const { activeCol, activeRow, activeCellRef, getFormula, getRawValue, setFormula, onCellValueChanged, sheet } = params;
+  const { activeCol, activeRow, activeCellRef, getFormula, getRawValue, setFormula, onCellValueChanged, sheet, trackCell, activeSheet } = params;
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState('');
   const isFormulaBarEditing = useRef(false);
   const openedText = useRef('');
+  const findEditedCell = useRef<(() => { col: number; row: number } | null) | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Derive display text from active cell
@@ -73,19 +82,24 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
 
   // Going to another cell enters what was typed for the last one: this still is its `onCommit`.
   const commitRef = useRef<() => void>(() => {});
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeCol/activeRow are deliberate triggers — the effect must re-run whenever the active cell changes even though it does not read them
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeSheet is a deliberate trigger — the same coordinates on another sheet are another cell
   useEffect(() => {
+    // The rows moved and the active cell went along: typing goes on.
+    const cell = isFormulaBarEditing.current ? findEditedCell.current?.() : null;
+    if (cell && cell.col === activeCol && cell.row === activeRow) return;
     commitRef.current();
     setIsEditing(false);
     isFormulaBarEditing.current = false;
-  }, [activeCol, activeRow]);
+  }, [activeCol, activeRow, activeSheet]);
 
   const startEditing = useCallback(() => {
     setEditText(displayText);
     openedText.current = displayText;
+    findEditedCell.current = activeCol == null || activeRow == null ? null
+      : trackCell?.(activeCol, activeRow) ?? (() => ({ col: activeCol, row: activeRow }));
     setIsEditing(true);
     isFormulaBarEditing.current = true;
-  }, [displayText]);
+  }, [displayText, activeCol, activeRow, trackCell]);
 
   const onInputChange = useCallback((text: string) => {
     setEditText(text);
@@ -95,12 +109,13 @@ export function useFormulaBar(params: UseFormulaBarParams): UseFormulaBarResult 
     // Enter in the read-only bar (focused but not editing) must not commit:
     // `editText` is stale or empty there, and committing it would erase the cell.
     // Neither must the blur that follows Enter or Escape.
-    if (!isEditing || !isFormulaBarEditing.current || activeCol == null || activeRow == null || !setFormula) return;
+    if (!isEditing || !isFormulaBarEditing.current || !findEditedCell.current || !setFormula) return;
+    const cell = findEditedCell.current();
     // Clicking in the bar and leaving it again changes nothing.
-    if (editText !== openedText.current) processFormulaBarCommit(editText, activeCol, activeRow, setFormula, onCellValueChanged);
+    if (cell && editText !== openedText.current) processFormulaBarCommit(editText, cell.col, cell.row, setFormula, onCellValueChanged);
     setIsEditing(false);
     isFormulaBarEditing.current = false;
-  }, [isEditing, activeCol, activeRow, editText, setFormula, onCellValueChanged]);
+  }, [isEditing, editText, setFormula, onCellValueChanged]);
 
   useEffect(() => { commitRef.current = onCommit; }, [onCommit]);
 

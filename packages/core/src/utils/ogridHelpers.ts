@@ -1,6 +1,7 @@
 import type { IColumnDef, IColumnFilterDef, IFilters, FilterValue, FilterOption } from '../types';
 import { getCellValue } from './cellValue';
 import { normalizeConditionFilter } from './conditionFilter';
+import { formatCellValue } from './cellFormatting';
 import { getMultiSelectCellValues } from './multiSelectFilter';
 
 export function getFilterOptionValue(option: FilterOption): string {
@@ -42,54 +43,55 @@ export function mergeFilter(
   return { ...prev, [key]: value };
 }
 
-/** Derive filter options for multiSelect columns from client-side data. */
+/**
+ * Derive filter options for multiSelect columns from client-side data. The
+ * label of an option is the text that its cells show; an option whose label
+ * equals its value is a plain string.
+ */
 export function deriveFilterOptionsFromData<T>(
   items: T[],
   columns: IColumnDef<T>[]
-): Record<string, string[]> {
-  // Collect multiSelect columns upfront
-  const filterCols: { col: IColumnDef<T>; field: string }[] = [];
-  for (let i = 0; i < columns.length; i++) {
-    const col = columns[i];
-    if (col === undefined) continue;
+): Record<string, FilterOption[]> {
+  // Every column with its values, and the text shown for each of them.
+  const lists: { col: IColumnDef<T>; field: string; labels: Map<string, string>; numeric: boolean }[] = [];
+  for (const col of columns) {
     const f = isFilterConfig(col.filterable) ? col.filterable : null;
-    if (f?.type === 'multiSelect') {
-      filterCols.push({ col, field: getFilterField(col) });
-    }
+    if (f?.type === 'multiSelect') lists.push({ col, field: getFilterField(col), labels: new Map(), numeric: true });
   }
-  if (filterCols.length === 0) return {};
 
-  // Single pass through items, collecting values for all filter columns simultaneously
-  const valueSets = new Map<string, Set<string>>();
-  for (let i = 0; i < filterCols.length; i++) {
-    const fc = filterCols[i];
-    if (fc === undefined) continue;
-    valueSets.set(fc.field, new Set<string>());
-  }
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
+  for (const item of items) {
+    // Loaded rows of a windowed source can have holes.
     if (item === undefined) continue;
-    for (let j = 0; j < filterCols.length; j++) {
-      const fc = filterCols[j];
-      if (fc === undefined) continue;
-      const v = getCellValue(item, fc.col);
-      const set = valueSets.get(fc.field);
-      if (!set) continue;
+    for (const list of lists) {
+      const { col, labels } = list;
+      const v = getCellValue(item, col);
+      if (typeof v !== 'number' && v != null) list.numeric = false;
       // Array values (multiValue columns) contribute each item as an option.
-      if (Array.isArray(v)) for (const option of getMultiSelectCellValues(v)) set.add(option);
-      else set.add(String(v ?? ''));
+      if (Array.isArray(v)) {
+        for (const option of getMultiSelectCellValues(v, col.type)) if (!labels.has(option)) labels.set(option, option);
+        continue;
+      }
+      const [option = ''] = getMultiSelectCellValues(v, col.type);
+      // The blank option has a name of its own.
+      if (!labels.has(option)) labels.set(option, option && (formatCellValue(v, item, col) || option));
     }
   }
 
-  const out: Record<string, string[]> = {};
-  for (let i = 0; i < filterCols.length; i++) {
-    const fc = filterCols[i];
-    if (fc === undefined) continue;
-    const set = valueSets.get(fc.field);
-    out[fc.field] = set ? Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })) : [];
+  const out: Record<string, FilterOption[]> = {};
+  for (const { col, field, labels, numeric } of lists) {
+    // Values that look the same (a rounded price, a month) also say what they are.
+    const seen = new Map<string, number>();
+    for (const label of labels.values()) seen.set(label, (seen.get(label) ?? 0) + 1);
+    // Dates and numbers are listed by value, everything else by the text on screen.
+    const byValue = numeric || col.type === 'date' || col.type === 'numeric';
+    out[field] = Array.from(labels, ([value, label]) => ({ value, label: label !== value && (seen.get(label) ?? 0) > 1 ? `${label} (${value})` : label }))
+      .sort((a, b) => compareOptions(byValue ? a.value : a.label, byValue ? b.value : b.label))
+      .map((option) => (option.label === option.value ? option.value : option));
   }
   return out;
 }
+
+const compareOptions = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
 /** Get list of filter fields that use multiSelect (for useFilterOptions). */
 export function getMultiSelectFilterFields<T>(columns: IColumnDef<T>[]): string[] {

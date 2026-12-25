@@ -66,6 +66,31 @@ describe('copy and paste in the grid', () => {
     expect(filled.map((event) => event.newValue)).toEqual([value]);
   });
 
+  it.each<[string, Partial<IColumnDef<Row>>, unknown, unknown]>([
+    ['percent', { type: 'numeric', valueFormatter: (v) => `${(Number(v) * 100).toFixed(0)}%`, valueParser: (p) => parseFloat(text(p)) / 100 }, 0.1534, 0.15],
+    ['millions', { type: 'numeric', valueFormatter: (v) => `$${(Number(v) / 1e6).toFixed(1)}M`, valueParser: (p) => parseFloat(text(p).replace('$', '')) * 1e6 }, 1234567, 1200000],
+    ['a parser that rounds', { type: 'numeric', valueFormatter: (v) => `${Number(v).toFixed(0)} pcs`, valueParser: (p) => Math.round(parseFloat(text(p)) * 10) / 10 }, 7.26, 7.3],
+    ['capitals', { valueFormatter: (v) => `${v}!`, valueParser: (p) => text(p).toUpperCase() }, 'abc', 'ABC'],
+  ])('a rounded cell gives what it shows or better, also in a fill: %s', (_, options, value, expected) => {
+    const columns = [column('a', options)];
+    expect(copyRow({ a: value }, columns, { a: null })).toEqual({ a: expected });
+    const filled = applyFillValues({ startRow: 0, startCol: 0, endRow: 1, endCol: 0 }, 0, 0, [{ a: value }, { a: null }], columns, undefined, { startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+    expect(filled.map((event) => event.newValue)).toEqual([expected]);
+  });
+
+  it('dates come back from the clipboard of another page, whatever their format', () => {
+    const items: Row[] = [{ at: '2024-03-04' }, { at: '2024-12-31' }, { at: null }, { at: null }];
+    const range = { startRow: 0, endRow: 1, startCol: 0, endCol: 0 };
+    for (const dateFormat of [undefined, 'DD/MM/YYYY', 'DD.MM.YYYY', 'DD-MM-YYYY', 'MM/DD/YYYY', 'MM-DD-YYYY', 'YYYY/MM/DD', 'YYYY.MM.DD']) {
+      const columns = [column('at', { type: 'date', dateFormat })];
+      const pasted = applyPastedValues(parseTsvClipboard(formatSelectionAsTsv(items, columns, range)), 2, 0, items, columns);
+      expect([dateFormat, ...pasted.map((event) => event.newValue)]).toEqual([dateFormat, '2024-03-04', '2024-12-31']);
+    }
+    const typed = (newValue: string) => dateParser({ ...params(newValue), column: column('at', { dateFormat: 'DD/MM/YYYY' }) });
+    expect(['4/3/2024', '4.3.24', '2024-03-04', '4-Mar-2024', '2024/3/4'].map(typed)).toEqual(Array(5).fill('2024-03-04'));
+    expect(['31/12/2024 14:30', '12/31/2024', '30/2/2024'].map(typed)).toEqual(['2024-12-31', undefined, undefined]);
+  });
+
   it('copies a date as the grid shows it', () => {
     const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
     expect(formatSelectionAsTsv([{ at: '2024-03-04' }], [column('at', { type: 'date' })], range)).not.toContain('T00:00');

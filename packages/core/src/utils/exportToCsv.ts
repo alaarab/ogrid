@@ -7,14 +7,19 @@ export interface CsvEscapeOptions {
   /**
    * Prefix text that a spreadsheet would run as a formula (leading `=`, `+`,
    * `-`, `@`, tab or CR) with `'` so opening the CSV can't execute it
-   * (CSV/formula injection). Plain numbers like `-5` are left alone.
+   * (CSV/formula injection). Numbers are left alone, also with a currency, a
+   * percent sign or grouping: `-5`, `-$1,234.50`, `-12.5%`.
    * Default: true.
    */
   preventFormulaInjection?: boolean;
 }
 
 const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
-const NUMERIC_RE = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+/**
+ * One sign, digits with their separators, and a currency or percent sign
+ * around them: nothing to calculate. `-R$5` is a cell reference, `-R$ 5` isn't.
+ */
+const NUMERIC_RE = /^[+-]?[ \xa0]?(?:\p{Sc}[ \xa0]?|[A-Z]{1,3}\$?[ \xa0])?(?:\d[\d.,'’ \xa0\u202f]*|\.\d+)(?:[eE][+-]?\d+)?(?:[ \xa0]?[%\p{Sc}]|[ \xa0]\p{L}{1,3}\.?)?$/u;
 
 export function escapeCsvValue(value: unknown, options?: CsvEscapeOptions): string {
   if (value === null || value === undefined) {

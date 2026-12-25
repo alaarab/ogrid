@@ -187,7 +187,7 @@ export function getDateInputPlaceholder(format: string): string {
 type FormatOrder = 'MDY' | 'DMY' | 'YMD';
 
 /** Determine the field order from a format string by comparing token positions. */
-function detectFormatOrder(format: string): FormatOrder {
+export function detectFormatOrder(format: string): FormatOrder {
   const yIdx = format.indexOf('Y');
   const mIdx = format.indexOf('M');
   const dIdx = format.indexOf('D');
