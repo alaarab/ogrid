@@ -72,7 +72,7 @@ export {
   type BorderScope,
   type BorderLineStyle,
 } from './cellStyles';
-export { readSelection, type IMergedCell, type XlsxSelection } from './gridAdapter';
+export { SelectionStore, type IMergedCell, type XlsxSelection } from './gridAdapter';
 
 export interface MountOptions {
   streaming?: XlsxWorkbookGridProps['streaming'];

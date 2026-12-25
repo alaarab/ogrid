@@ -71,9 +71,11 @@ function Workbook() {
 }
 ```
 
+Each sheet has its own undo history and keeps the formulas that were typed on it. Cells cut on one sheet and pasted on another are copied.
+
 ## Cross-sheet formulas
 
-When [formulas](./formulas) are enabled, the `sheets` prop registers other sheets' data as accessors so a formula can reference another sheet (e.g. `=Q2!A1`):
+When [formulas](./formulas) are enabled, the `sheets` prop registers other sheets' data as accessors so a formula can reference another sheet (e.g. `=Q2!A1`). To calculate all sheets together, so that a change on one updates the others, run [one engine for all of them](./formulas#one-engine-for-several-sheets):
 
 ```tsx
 <OGrid

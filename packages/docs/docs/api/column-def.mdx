@@ -59,6 +59,7 @@ interface IColumnDef<T> extends IColumnMeta {
   valueGetter?: (item: T) => unknown;
   valueFormatter?: (value: unknown, item: T) => string;
   clipboardFormatter?: (value: unknown, item: T) => string;
+  editFormatter?: (value: unknown, item: T) => string;
   valueParser?: (params: IValueParserParams<T>) => unknown;
   cellStyle?: CSSProperties | ((item: T) => CSSProperties);
   editable?: boolean | ((item: T) => boolean);
@@ -82,7 +83,8 @@ interface IColumnDef<T> extends IColumnMeta {
 | `valueGetter` | `(item: T) => unknown` | `undefined` | Extracts the raw value from a row for sorting, filtering, editing, and display. When not provided, the grid reads `item[columnId]`. |
 | `valueFormatter` | `(value: unknown, item: T) => string` | `undefined` | Formats the raw value for display. Receives the value from `valueGetter` and the row data. Also used for clipboard copy when `clipboardFormatter` is not set. |
 | `clipboardFormatter` | `(value: unknown, item: T) => string` | `undefined` | Formats the raw value specifically for clipboard copy. When set, overrides `valueFormatter` for copy/paste operations. |
-| `valueParser` | `(params: IValueParserParams<T>) => unknown` | `undefined` | Parses a user-entered string back into the data type expected by your model. Used during cell editing and paste operations. |
+| `editFormatter` | `(value: unknown, item: T) => string` | `undefined` | Text that the text editor and the formula bar start with, for example `15%` for 0.15. Leaving it as it is keeps the value. Not used for formulas. |
+| `valueParser` | `(params: IValueParserParams<T>) => unknown` | `undefined` | Parses a user-entered string back into the data type expected by your model. Runs on edit, paste, fill and delete; return `undefined` to reject. `params` has `newValue`, `oldValue`, `data` (the row), `column`, and `sourceValue`: the value itself when it comes from a cell of the grid. |
 | `compare` | `(a: T, b: T) => number` | `undefined` | Custom sort comparator. Returns a negative number if `a` comes before `b`, positive if after, or `0` if equal. When not provided, the grid uses a default comparison on the `valueGetter` result. |
 
 ### Editing

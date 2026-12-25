@@ -21,6 +21,8 @@ npm install @alaarab/ogrid-react-inputs
 
 Works with any OGrid React UI package (Radix, Fluent).
 
+Clicking outside an editor keeps what you picked, and Escape discards it. Text that was only half typed leaves the value as it was.
+
 All premium input packages depend only on `@alaarab/ogrid-core` and their framework peer dependency. They share calendar utilities via `@alaarab/ogrid-inputs` (headless, zero deps).
 
 ## DatePickerEditor
@@ -215,7 +217,8 @@ All premium editors use OGrid CSS variables for consistent theming across light 
 
 | CSS Variable | Purpose | Used by | Default |
 |---|---|---|---|
-| `--ogrid-accent` | Selected/active highlight, action buttons | All editors | `#0078d4` |
+| `--ogrid-primary`, `--ogrid-primary-fg` | Filled parts and the text on them: the selected day and time, checked box, Apply in Tags | DatePicker, TimePicker, DateTimePicker, Tags | `#0078d4`, `#fff` |
+| `--ogrid-accent` | Text buttons, today, focus outline, slider | All editors | `#0078d4` |
 | `--ogrid-bg` | Popover background | All editors | `#fff` |
 | `--ogrid-fg` | Text color | All editors | `#242424` |
 | `--ogrid-border` | Popover border and dividers | All editors | `rgba(0,0,0,0.12)` |

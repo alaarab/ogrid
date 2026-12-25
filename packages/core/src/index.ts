@@ -55,6 +55,8 @@ export type {
   IVirtualScrollConfig,
   IColumnReorderConfig,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IRowsChangeEvent,
 } from './types';
 export {

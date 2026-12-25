@@ -126,7 +126,7 @@ The `rowHeight` property sets the fixed pixel height for every row. Choose a val
 />
 ```
 
-`rowHeight` is the default height. Rows can differ from it: manual heights (`rowHeights`, `rowResize`) are part of the scroll geometry, and when a visible column has `wrapText` or a custom `renderCell`, the rendered rows are measured (rows not rendered yet count as `rowHeight`). Turn measuring off with `measureRows: false` when every row is exactly `rowHeight` tall. Past the browser height cap (the scaled model) and with windowed data sources, every row is exactly `rowHeight` tall. See [Wrap Text](./wrap-text#virtual-scrolling).
+`rowHeight` is the default height. Rows can differ from it: manual heights (`rowHeights`, `rowResize`) are part of the scroll geometry, and when a visible column has `wrapText` or a custom `renderCell`, the rendered rows are measured (rows not rendered yet count as `rowHeight`). Turn measuring off with `measureRows: false` when every row is exactly `rowHeight` tall. Rows that aren't measured always are: taller content is cut off. Past the browser height cap (the scaled model) and with windowed data sources, every row is exactly `rowHeight` tall. See [Wrap Text](./wrap-text#virtual-scrolling).
 
 ### Overscan
 

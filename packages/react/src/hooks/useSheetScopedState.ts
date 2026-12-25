@@ -12,8 +12,8 @@ const DEFAULT_MAX_REMEMBERED_SHEETS = 20;
 export interface UseSheetScopedStateParams<S> {
   /** The `activeSheet` prop. `undefined` means the grid has no sheets at all. */
   activeSheet: string | undefined;
-  /** State of the sheet being left, captured when the active sheet changes. */
-  current: S;
+  /** Reads the state of the sheet being left, when the active sheet changes. */
+  current: () => S;
   /** State to apply to a sheet being entered for the first time. */
   defaults: () => S;
   /** Writes a captured (or default) state back into the grid's state hooks. */
@@ -62,7 +62,7 @@ export function useSheetScopedState<S>(params: UseSheetScopedStateParams<S>): vo
   // order, so the eviction below drops the least recently visited sheet.
   if (tracked.sheet !== undefined) {
     saved.delete(tracked.sheet);
-    saved.set(tracked.sheet, current);
+    saved.set(tracked.sheet, current());
   }
 
   // Take the incoming sheet's entry out of the cache before trimming: it is the

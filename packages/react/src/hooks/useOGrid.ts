@@ -42,7 +42,7 @@ import {
   resolveSelectionKnownItems,
   resolveSpreadsheetChrome,
 } from './ogridDerivations';
-import type { IOGridProps, IOGridDataGridProps, IOGridApi, IGridEditBridge, IGridHidingActions, IGridMenusConfig } from '../types';
+import type { IOGridProps, IOGridDataGridProps, IGridViewSlot, IOGridApi, IGridEditBridge, IGridHidingActions, IGridMenusConfig } from '../types';
 import type { UseOGridColumnChooser, UseOGridFilters, UseOGridPagination, UseOGridResult } from './useOGrid.types';
 
 export type {
@@ -75,7 +75,7 @@ export function useOGrid<T>(
     visibleColumns: controlledVisibleColumns, isLoading: controlledLoading, selectedRows, columnOrder,
     defaultPageSize = DEFAULT_PAGE_SIZE, defaultSortBy, defaultSortDirection = 'asc', defaultSortModel,
     emptyState, entityLabelPlural = 'items', layoutMode = 'fill', suppressHorizontalScroll,
-    editable, cellSelection, canUndo, canRedo, rowSelection = 'none', statusBar, pageSizeOptions,
+    editable, cellSelection, onCellSelectionChange, canUndo, canRedo, rowSelection = 'none', statusBar, pageSizeOptions,
     stickyHeader, columnReorder, responsiveColumns, virtualScroll, rowHeight, density = 'normal',
     mergedCells, frozenRows, findReplace,
     defaultFrozenRows, onFrozenRowsChange, frozenColumns, defaultFrozenColumns, onFrozenColumnsChange, allowFreeze,
@@ -344,6 +344,7 @@ export function useOGrid<T>(
 
   // --- Imperative handle (stabilized via refs to avoid invalidation on every state change) ---
   const scrollToRowRef = useRef<IOGridApi<T>['scrollToRow'] | null>(null);
+  const [viewSlot] = useState<IGridViewSlot>(() => ({ handle: null, view: null }));
   useOGridImperativeHandle({
     ref, isServerSide, columnOrder, onColumnOrderChange, commitSelection: selection.commitSelection,
     sortingState, filtersState, dataFetchingState, setVisibleColumns, visibilityModel,
@@ -351,7 +352,7 @@ export function useOGrid<T>(
     setColumnWidthOverrides: columnLayout.setColumnWidthOverrides,
     setPinnedOverrides: columnLayout.setPinnedOverrides,
     setInternalData, setInternalLoading, visibleColumns, effectiveColumnOrder, columnWidthOverrides,
-    pinnedOverrides, effectiveSelectedRows, columns, getRowId, scrollToRowRef,
+    pinnedOverrides, effectiveSelectedRows, columns, getRowId, scrollToRowRef, viewSlot,
     editApi: {
       getCellValue: cellApi.getCellValue, setCellValue: cellApi.setCellValue,
       insertRows: structure.insertRows, deleteRows: structure.deleteRows,
@@ -430,13 +431,13 @@ export function useOGrid<T>(
   ]);
 
   const dataGridProps = useMemo<IOGridDataGridProps<T>>(() => ({
-    scrollToRowRef, items: displayItems, windowed, columns: columnsProp, getRowId,
+    scrollToRowRef, viewSlot, items: displayItems, windowed, columns: columnsProp, getRowId,
     sortBy: sortingState.sort.field, sortDirection: sortingState.sort.direction, sortModel: sortingState.sortModel,
     onColumnSort: sortingState.handleSort,
     visibleColumns, columnOrder: effectiveColumnOrder, onColumnOrderChange: handleColumnOrderChange,
     onColumnResized: handleColumnResized, onColumnPinned: handleColumnPinned,
     pinnedColumns: pinnedOverrides, initialColumnWidths: columnWidthOverrides,
-    editable, cellSelection, onCellValueChanged, onUndo, onRedo, canUndo, canRedo, onClipboardError,
+    editable, cellSelection, onCellSelectionChange, onCellValueChanged, onUndo, onRedo, canUndo, canRedo, onClipboardError,
     rowSelection, selectedRows: effectiveSelectedRows, onSelectionChange: handleSelectionChange,
     showRowNumbers: showRowNumbersResolved, showColumnLetters: showColumnLettersResolved, showNameBox,
     onActiveCellChange: showActiveCellChange ? onActiveCellChange : undefined,
@@ -465,7 +466,7 @@ export function useOGrid<T>(
     sortingState.sort.field, sortingState.sort.direction, sortingState.sortModel, sortingState.handleSort,
     visibleColumns, effectiveColumnOrder, handleColumnOrderChange, handleColumnResized,
     handleColumnPinned, columnWidthOverrides,
-    editable, cellSelection, onCellValueChanged, onUndo, onRedo, canUndo, canRedo, onClipboardError,
+    editable, cellSelection, onCellSelectionChange, onCellValueChanged, onUndo, onRedo, canUndo, canRedo, onClipboardError,
     rowSelection, effectiveSelectedRows, handleSelectionChange,
     showRowNumbersResolved, showColumnLettersResolved, showNameBox, showActiveCellChange, onActiveCellChange,
     isWindowed, page, pageSize, displayTotalCount, statusBarConfig,
@@ -477,7 +478,7 @@ export function useOGrid<T>(
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
     validationRules.rules, validationRules.change, props.allowValidationEditing, props.circleInvalidData, props.onValidationFail, validationContext,
     findReplace, findRows, setPage,
-    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, rowsVersion,
+    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, rowsVersion, viewSlot,
   ]);
 
   const pagination = useMemo<UseOGridPagination>(() => ({

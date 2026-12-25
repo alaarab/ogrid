@@ -165,6 +165,7 @@ See [Structure Editing](../features/structure-editing).
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `cellSelection` | `boolean` | `true` | Whether cell selection (active cell, range selection, drag selection) is enabled. When `false`, clicking cells does not highlight them. |
+| `onCellSelectionChange` | `(selection: ICellSelection \| null) => void` | `undefined` | Called when other cells are selected, also when sorting puts other rows in their place. The selection has `rowIds`, `columnIds` and `activeCell`; it is `null` when no cell is selected. |
 
 ## Merged Cells
 
@@ -280,12 +281,14 @@ See [Drag and Drop](../features/drag-and-drop).
 
 See [Formulas](../features/formulas) for the full guide.
 
-These two props are for hosts that calculate formulas themselves, for example for a whole workbook:
+These props are for hosts that keep more than values for a cell, or calculate formulas themselves, for example for a whole workbook:
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `formulaEngine` | `IHostFormulaEngine` | `undefined` | A formula engine that you run yourself. The grid only reads it. Needs `formulas` and `onUndo`. Formulas arrive in `onCellValueChanged` as text. |
 | `onCellsMoved` | `(event: ICellsMovedEvent) => void` | `undefined` | Called when cells were cut and pasted, or dragged elsewhere. Update the references to them in your formulas. Without it the grid does so itself. |
+| `onCellsCopied` | `(event: ICellsCopiedEvent) => void` | `undefined` | Called when cells were copied and pasted, filled, or dragged with Ctrl. Copy along what else they have, such as formatting. Not called for "Paste values only" or for text from elsewhere. |
+| `onPasteOverflow` | `(event: IPasteOverflowEvent) => void \| Promise<void>` | `undefined` | Called before a paste that needs more `rows` or `columns` than there are, so that you can add them. The paste waits for the promise. Without it, the cells past the end are left out. |
 
 ## Multi-Sheet
 

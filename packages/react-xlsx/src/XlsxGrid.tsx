@@ -4,7 +4,7 @@
 // styles, merges, undo) lives in an XlsxWorkbookDocument so it survives
 // sheet switches and can be exported.
 
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { OGrid, type IOGridProps, type ICellsCopiedEvent, type ICellsMovedEvent, type ICellValueChangedEvent, type IColumnsChangeEvent, type IPasteOverflowEvent, type IColumnDef as ReactColumnDef } from '@alaarab/ogrid-react-radix';
 import { dateToEditText, type ICellNote, type IColumnDef, type IOGridApi, type IRowsChangeEvent, type IValueParserParams } from '@alaarab/ogrid-core';
 import { isBlank, isFormulaText } from './cellValues';
@@ -13,7 +13,7 @@ import { validationSourceResolver } from './dataValidation';
 import type { IDataValidationRule } from '@alaarab/ogrid-core';
 import { conditionalFormatsOf } from './conditionalFormats';
 import { FormatToolbar } from './FormatToolbar';
-import { gridLayoutProps, readSelection } from './gridAdapter';
+import { gridLayoutProps, SelectionStore, viewsOf } from './gridAdapter';
 import { formatWithNumFmt } from '@alaarab/ogrid-core/number-format';
 import type { WorkbookLoadOptions } from './loadWorkbook';
 import { cellKey, type SheetRow, type SheetToGridDataOptions } from './sheetMapper';
@@ -323,13 +323,14 @@ export function XlsxGrid({
     else doc.deleteColumns(sheetName, event.changes?.map((change) => change.index) ?? event.index);
   }, [doc, sheetName]);
   const onColumnResized = useCallback((columnId: string, width: number) => doc.setColumnWidth(sheetName, columnId, width), [doc, sheetName]);
-  const getSelection = useCallback(
-    () => readSelection(wrapperRef.current, (attr) => {
-      const n = Number(attr);
-      return Number.isInteger(n) ? n : undefined;
-    }),
-    [],
-  );
+  const [selection] = useState(() => new SelectionStore());
+  const gridKey = state && gridKeyFor(state.layout);
+  // A grid that takes the place of another one goes on where that was.
+  useLayoutEffect(() => {
+    const view = gridKey === undefined ? undefined : viewsOf(doc).get(sheetName);
+    if (view) apiRef.current?.setView(view);
+    else selection.set(null);
+  }, [doc, sheetName, gridKey, selection]);
 
   if (error !== undefined) {
     return <div role="alert" style={{ margin: 'auto', padding: 40, textAlign: 'center', color: 'var(--red, #dc2626)' }}>Could not read this sheet: {error}</div>;
@@ -375,6 +376,7 @@ export function XlsxGrid({
     circleInvalidData,
     ...(editable ? { onDataValidationsChange } : {}),
     editable,
+    onCellSelectionChange: selection.set,
     allowStructureEdits: editable,
     rangeMove: editable,
     cellDrop: editable,
@@ -419,7 +421,7 @@ export function XlsxGrid({
         <FormatToolbar
           document={doc}
           sheetName={sheetName}
-          getSelection={getSelection}
+          selection={selection}
           exportFileName={exportFileName}
         />
       )}
@@ -430,10 +432,19 @@ export function XlsxGrid({
         </div>
       )}
       {/* A grid keeps the widths columns were dragged to, which belong to other columns once some came or went. */}
-      <OGrid<SheetRow> key={gridKeyFor(state.layout)} {...gridProps} ref={apiRef} />
+      <ViewKeeper key={`view ${gridKey}`} views={viewsOf(doc)} sheetName={sheetName} apiRef={apiRef} />
+      <OGrid<SheetRow> key={gridKey} {...gridProps} ref={apiRef} />
       {hasMedia && <Suspense fallback={null}><MediaLayer worksheet={worksheet} rootRef={wrapperRef} apiRef={apiRef} headerPromoted={source.firstRowNumber === 2} rowHeight={rowHeight} rowHeights={rowHeights} /></Suspense>}
     </div>
   );
+}
+
+/** Notes the view of the grid after it just before that goes away. */
+function ViewKeeper({ views, sheetName, apiRef }: { views: ReturnType<typeof viewsOf>; sheetName: string; apiRef: React.RefObject<IOGridApi<SheetRow> | null> }): null {
+  useLayoutEffect(() => () => {
+    if (apiRef.current) views.set(sheetName, apiRef.current.getView());
+  }, [views, sheetName, apiRef]);
+  return null;
 }
 
 const gridKeys = new WeakMap<object, number>();

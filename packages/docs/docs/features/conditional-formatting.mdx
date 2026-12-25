@@ -61,6 +61,7 @@ Every rule has `columnIds`. Statistics (min, max, average, rank, duplicate count
 
 - `rows: { start, end }` - sheet row indexes (positions in the full data, end inclusive). Serializable.
 - `rowFilter(row, sheetRow)` - any predicate.
+- `moreRanges: [{ columnIds, rows }]` - more cells that the rule covers, such as a second table. All of them together count for averages, ranks and duplicates.
 
 Statistics cover the full client-side data, not just the current page, and are computed once per data or rule change, not per cell. Server-side grids compute them over the current page.
 
@@ -97,4 +98,4 @@ The built-in styles (`CONDITIONAL_FORMAT_STYLES`) and the default data bar color
 
 ## Excel files
 
-`XlsxGrid` and `XlsxWorkbookGrid` (`@alaarab/ogrid-react-xlsx`) display a sheet's conditional formats: cell value (`cellIs`), text (`containsText`, `beginsWith`, `endsWith`), blanks/errors, dates (`timePeriod`), `top10`, `aboveAverage`, duplicate/unique values, `expression` formulas, color scales, data bars and 3-icon sets. Rules it cannot model are not shown. Export writes the workbook's original conditional formats back unchanged. `conditionalFormatsOf(worksheet, layout)` exposes the mapping.
+`XlsxGrid` and `XlsxWorkbookGrid` (`@alaarab/ogrid-react-xlsx`) display a sheet's conditional formats: cell value (`cellIs`), text (`containsText`, `beginsWith`, `endsWith`), blanks/errors, dates (`timePeriod`), `top10`, `aboveAverage` (also equal to the average, and by standard deviations), duplicate/unique values, `expression` formulas, color scales, data bars and 3-icon sets. Rules it cannot model are not shown. Export writes the workbook's original conditional formats back unchanged. `conditionalFormatsOf(worksheet, layout)` exposes the mapping.

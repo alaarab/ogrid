@@ -113,7 +113,18 @@ export async function copyLargeOrders(file: Blob, target: WritableStream<Uint8Ar
 
 ## CSV
 
-`readCsv(textOrBytes)` finds out the delimiter and encoding, and turns numbers, dates, `TRUE`/`FALSE`, errors and formulas into values, as Excel does. What only looks like one stays text, for example `007` or `=> see below`. `writeCsv(sheet)` writes a sheet. `parseCsv(text)` only splits text into fields.
+`readCsv(textOrBytes)` finds out the delimiter and encoding, and turns fields into values with the number format that fits: numbers, amounts (`$1,200.50`), percentages, `(5)` for -5, dates, times, `TRUE`/`FALSE`, errors and formulas. What only looks like a value stays text, for example `007`, `MAR-10` or `=> see below`.
+
+Dates such as `3/4/2024` stay text too, unless you say how to read them:
+
+```ts
+import { readCsv, writeCsv } from '@alaarab/ogrid-react-xlsx/workbook';
+
+const workbook = readCsv('Day,Net\n3/4/2024,"$1,200.50"\n', { dateOrder: 'dmy' }); // the 3rd of April
+const text = writeCsv(workbook, { formatted: true }); // as cells show them, without it plain numbers and ISO dates
+```
+
+To decide about each field yourself, pass `map: (text, column, row) => value`. `parseCsv(text)` only splits text into fields.
 
 ## Coming from ExcelJS
 

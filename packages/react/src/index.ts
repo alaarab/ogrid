@@ -44,6 +44,8 @@ export type {
   IGridColumnState,
   IColumnVisibilityState,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IOGridProps,
   IOGridDataGridProps,
   WindowedDataState,

@@ -54,7 +54,7 @@ The active cell holds real keyboard focus (a roving tabindex): it is the grid's 
 | Home | Move to the first column in the current row |
 | End | Move to the last column in the current row |
 | Ctrl+Home | Move to the first cell in the grid (top-left) |
-| Ctrl+End | Move to the last cell in the grid (bottom-right) |
+| Ctrl+End | Move to the last cell in the grid (bottom-right). With `cellReferences`, to the last row and column that have something in them |
 | Page Down | Move down by one page of rows |
 | Page Up | Move up by one page of rows |
 
@@ -76,7 +76,7 @@ The active cell holds real keyboard focus (a roving tabindex): it is the grid's 
 | Space on the checkbox cell | Toggle that row |
 | Shift+Space on the checkbox cell | Select the rows from the last toggled row to this one |
 | Space on an editable boolean cell | Toggle the checkbox |
-| Ctrl+A | Select all **cells** in the grid (for copy/paste/fill operations, not row selection) |
+| Ctrl+A | Select all **cells** in the grid (for copy/paste/fill operations, not row selection). With `cellReferences`, the filled part first, and all cells when you press it again |
 
 The selection range is highlighted with a green border. The active cell remains visually distinct within the range.
 

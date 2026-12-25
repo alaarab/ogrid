@@ -62,6 +62,10 @@ interface IOGridApi<T> {
   resetGridState: (options?: { keepSelection?: boolean }) => void;
   getSelectedRows: () => RowId[];
   setSelectedRows: (rowIds: RowId[]) => void;
+  getCellSelection: () => ICellSelection | null;
+  setCellSelection: (selection: ICellSelection | null, options?: { scroll?: boolean; focus?: boolean }) => boolean;
+  getView: () => IGridView;
+  setView: (view: IGridView) => void;
   selectAll: () => void;
   deselectAll: () => void;
   getDisplayedRows: () => T[];
@@ -131,6 +135,17 @@ Insert and delete rows and columns. Each call is one undo step, and with `formul
 | `setSelectedRows` | `(rowIds: RowId[]) => void` | Sets the selected rows to the given IDs. Any previously selected rows not in the array are deselected. |
 | `selectAll` | `() => void` | Selects all filtered client-side rows across pages, or loaded server-side records. Windowed data sources select loaded records only. |
 | `deselectAll` | `() => void` | Deselects all rows. |
+
+### Cell Selection and View Methods
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `getCellSelection` | `() => ICellSelection \| null` | Returns the selected cells: `rowIds` from top to bottom, `columnIds` in display order, and `activeCell` (`{ rowId, columnId }`). `null` when no cell is selected. |
+| `setCellSelection` | `(selection: ICellSelection \| null, options?: { scroll?: boolean; focus?: boolean }) => boolean` | Selects the cells between the first and the last of the given rows and columns, and scrolls to the active cell unless `scroll` is `false`. `activeCell` defaults to the first cell. `focus: true` moves the keyboard to the grid. Pass `null` to select nothing. Returns `false` when none of the cells is displayed. |
+| `getView` | `() => IGridView` | Returns the selected cells, the scroll position and whether focus is in the grid. |
+| `setView` | `(view: IGridView) => void` | Goes back to a view from `getView`. Focus only moves to the grid when nothing else on the page has it. |
+
+`onCellSelectionChange` reports the same selection when it changes. See [Spreadsheet Selection](../features/spreadsheet-selection#reading-and-setting-the-selection).
 
 ### Virtual Scrolling Methods
 

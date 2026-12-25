@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { saveXlsx, Workbook } from '../workbook';
 import { XlsxWorkbookGrid } from '../XlsxWorkbookGrid';
@@ -102,4 +102,58 @@ test('limits notify the host and show a notice, while read-only XLSX menus omit 
   await screen.findByText('Copy');
   expect(screen.queryByText('Insert row above')).not.toBeInTheDocument();
   expect(screen.queryByText('Delete column')).not.toBeInTheDocument();
+});
+
+describe('the view of a sheet', () => {
+  const ready = (container: HTMLElement) => waitFor(() => expect(container.querySelector('[inert][aria-busy="true"]') === null).toBe(true));
+  const region = (container: HTMLElement) => container.querySelector('[role="region"]') as HTMLElement;
+  const active = (container: HTMLElement) => container.querySelector('[data-active-cell="true"]')?.textContent;
+  function twoSheets(): Workbook {
+    const wb = new Workbook();
+    for (const name of ['One', 'Two']) wb.addWorksheet(name).addRows([['Name', 'Count'], ...Array.from({ length: 20 }, (_, i) => [`${name} ${i}`, i])]);
+    return wb;
+  }
+
+  test('stays where it was when a row is inserted, so that Ctrl+Z undoes it', async () => {
+    let doc: XlsxWorkbookDocument | undefined;
+    const { container } = render(<XlsxWorkbookGrid workbook={twoSheets()} height={400} editable onDocument={(d) => { doc = d; }} />);
+    await screen.findByText('One 3');
+    await ready(container);
+    const cell = screen.getByText('One 3').closest('[data-row-index]') as HTMLElement;
+    fireEvent.pointerDown(cell);
+    fireEvent.pointerUp(window);
+    act(() => (cell.closest('td') as HTMLElement).focus());
+    region(container).scrollTop = 30;
+    fireEvent.contextMenu(cell);
+    fireEvent.click(await screen.findByText('Insert row above'));
+    await waitFor(() => expect(doc?.getValue('One', 3, 'A') ?? null).toBeNull());
+    await ready(container);
+    expect(region(container).scrollTop).toBe(30);
+    // The new row is where the selected one was.
+    await waitFor(() => expect(document.activeElement?.closest('tr')?.getAttribute('data-row-id')).toBe('3'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(doc?.getValue('One', 3, 'A')).toBe('One 3'));
+    await ready(container);
+    await waitFor(() => expect(active(container)).toBe('One 3'));
+  });
+
+  test('comes back with the sheet', async () => {
+    const { container } = render(<XlsxWorkbookGrid workbook={twoSheets()} height={400} editable />);
+    await screen.findByText('One 3');
+    await ready(container);
+    fireEvent.pointerDown(screen.getByText('One 5'));
+    fireEvent.pointerUp(window);
+    expect(active(container)).toBe('One 5');
+    region(container).scrollTop = 45;
+    fireEvent.click(screen.getByRole('tab', { name: 'Two' }));
+    await screen.findByText('Two 3');
+    await ready(container);
+    expect(active(container)).toBeUndefined();
+    expect(region(container).scrollTop).toBe(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'One' }));
+    await screen.findByText('One 3');
+    await ready(container);
+    await waitFor(() => expect(active(container)).toBe('One 5'));
+    expect(region(container).scrollTop).toBe(45);
+  });
 });

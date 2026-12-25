@@ -177,6 +177,26 @@ function DateEditor({ value, onValueChange, onCommit, onCancel }: ICellEditorPro
 `valueParser` is your single source of truth for validation — it runs on inline edits, clipboard paste, fill handle, and delete. You don't need separate logic for each.
 :::
 
+Without a `valueParser`, the column's `type` decides. Numeric columns read `1,234.5`, `$5`, `(5)` for -5 and `15%` for 0.15; date columns read `2024-03-15`, `3/15/2024`, `15-Mar-2024` and `Mar 15, 2024`. Anything else is rejected there.
+
+`newValue` is text when somebody typed it or it came from outside the grid. When it stands for a cell of the grid (paste, fill, move), `sourceValue` has the value of that cell, and `null` for a blank one.
+
+### What the editor starts with
+
+The text editor starts with the stored value: `0.15`, also when the cell shows `15%`. Give the column an `editFormatter` to start with other text, which your `valueParser` or the column's type can read again:
+
+```tsx
+{
+  columnId: 'discount',
+  type: 'numeric',
+  editable: true,
+  valueFormatter: (v) => `${Math.round(Number(v) * 100)}%`,
+  editFormatter: (v) => (v == null ? '' : `${Math.round(Number(v) * 100)}%`),
+}
+```
+
+The formula bar shows the same text. Leaving the editor without changing it keeps the value as it is.
+
 ## Clipboard
 
 <ClipboardDemo />
@@ -191,15 +211,29 @@ Standard shortcuts work on any selection — no configuration needed:
 | Ctrl+X / Cmd+X | Cut (copy then clear) | Yes |
 | Delete / Backspace | Clear selected cells | Yes |
 
-Copy respects `valueFormatter` — what you see is what you get in the clipboard. Paste calls `valueParser` on each value, so bad data is rejected before it lands in your rows.
+Other apps get the text that cells show (`valueFormatter`). Cells pasted into a grid on the same page keep the value they have: a salary shown as `$79,000` arrives as 79000, a date keeps its time, and a blank cell clears the one it lands on. Text from elsewhere, or from a column of another type, is read by `valueParser` or the column's `type`, so bad data is rejected before it lands in your rows. Set `clipboardFormatter` to copy something else than the cells show; that text is then what gets pasted.
 
 Paste follows Excel's rules:
 
 - **Repeat over a selection.** When the selection is larger than the pasted block and an exact multiple of it in both directions, the block repeats to fill it, so a single copied value fills every selected cell. Otherwise the block pastes once at the selection's top-left cell. A cut pastes once.
-- **Formulas move with the paste.** With `formulas` on, a formula copied inside the grid shifts its relative references by the distance from where it was copied to where it lands (`=A1` copied from B1 and pasted into C3 becomes `=B3`; `$A$1` stays). Text pasted from outside the grid is not shifted, and a cut moves formulas unchanged.
+- **Formulas move with the paste.** With `formulas` on, a formula copied inside the grid shifts its relative references by the distance from where it was copied to where it lands (`=A1` copied from B1 and pasted into C3 becomes `=B3`; `$A$1` stays). Text pasted from outside the grid is not shifted. A cut moves formulas unchanged, and formulas that refer to the moved cells follow them.
 - **Paste values only.** The context menu item and Ctrl+Shift+V paste the computed values of copied formulas, and text that starts with `=` is stored as text.
 - **Line breaks in a cell.** Copy quotes a cell that contains line breaks or tabs, and pasting a quoted cell keeps its line breaks in that one cell.
-- **Tables in and out.** Copy writes an HTML `<table>` (of the displayed values) next to the tab-separated text, so pasting into Excel, Google Sheets, Word or Google Docs keeps the table. When a paste carries only HTML (some apps), the first `<table>` in it is read.
+- **Tables in and out.** Copy writes an HTML `<table>` (of the displayed values) next to the tab-separated text, so pasting into Excel, Google Sheets, Word or Google Docs keeps the table. When a paste carries only HTML (some apps), the first `<table>` in it is read, with room for its merged cells.
+- **Past the end.** Cells that don't fit below the last row or after the last column are left out. Handle `onPasteOverflow` to add rows or columns first; the paste waits for the promise you return.
+
+To take along what else your cells have, such as formatting, handle `onCellsCopied` and `onCellsMoved`. They say which cell came from where:
+
+```tsx
+<OGrid
+  // ...
+  onPasteOverflow={({ rows }) => addBlankRows(rows)}
+  onCellsCopied={({ cells }) => cells.forEach(({ from, to }) => copyFormat(from, to))}
+  onCellsMoved={({ cells }) => moveFormats(cells)}
+/>
+```
+
+`col` is a position in your columns and `row` one in your data, from zero. With `onCellsMoved`, updating formulas that refer to moved cells is up to you.
 
 The keyboard shortcuts go through the browser's native clipboard events: Ctrl+C and Ctrl+X put the TSV on the `copy` / `cut` event's `clipboardData`, and Ctrl+V and Shift+Insert paste from the `paste` event. That works on plain http, where `navigator.clipboard` does not exist, and in Firefox and Safari, where `navigator.clipboard.readText` is denied by default. Only the context menu's Copy, Cut and Paste use the clipboard programmatically (`writeText` / `readText`); a rejected read there calls `onClipboardError` and pastes nothing.
 
@@ -207,7 +241,7 @@ The keyboard shortcuts go through the browser's native clipboard events: Ctrl+C 
 
 <FillHandleDemo />
 
-The small square in the bottom-right corner of a selection — drag it down (or up, or sideways) to fill cells. Works exactly like Excel: the fill extends the selection along one axis at a time, whichever the pointer is farther outside the selection on, so a diagonal drag fills down or across but never both. Dragging back inside the selection fills nothing. Each filled cell goes through `valueParser`, so validation still applies.
+The small square in the bottom-right corner of a selection — drag it down (or up, or sideways) to fill cells. Works exactly like Excel: the fill extends the selection along one axis at a time, whichever the pointer is farther outside the selection on, so a diagonal drag fills down or across but never both. Dragging back inside the selection fills nothing. Each filled cell goes through `valueParser`, so validation still applies. Columns of another type are left out, unless they have a `valueParser`.
 
 Like Excel, the fill continues a series when it finds one, and copies otherwise. Each column of the selection (or each row, when filling sideways) is its own series; filling up or left counts backward.
 
@@ -220,7 +254,7 @@ Like Excel, the fill continues a series when it finds one, and copies otherwise.
 | `Mon` / `Monday` | `Tue`, `Wed`, ... (case kept, wraps around) |
 | `Jan` / `January` | `Feb`, `Mar`, ... |
 | `Q1` | `Q2`, `Q3`, `Q4`, `Q1` |
-| `Item 1` | `Item 2`, `Item 3` (zero padding like `A009` is kept) |
+| `Item 1`, `007` | `Item 2`, `Item 3` and `008`, `009` (zero padding is kept) |
 | a formula | the formula, with its relative references shifted |
 | anything else | the source block, repeated |
 
@@ -282,7 +316,10 @@ With `formulas` on, a host-owned history (`onUndo` / `onRedo`) receives formula 
 | `cellEditorParams` | `CellEditorParams` | Editor parameters (e.g., `{ values: [...] }`) |
 | `valueParser` | `(params) => unknown` | Validate/transform on edit, paste, fill, delete. Return `undefined` to reject. |
 | `valueFormatter` | `(value, item) => string` | Format value for display and clipboard copy |
+| `editFormatter` | `(value, item) => string` | Text that the text editor and the formula bar start with |
 | `onCellValueChanged` | `(event) => void` | Fires after any cell value change |
+| `onPasteOverflow` | `({ rows, columns }) => void \| Promise<void>` | Called before a paste that goes past the end, to add what is missing |
+| `onCellsCopied` / `onCellsMoved` | `({ cells }) => void` | Which cells were copied or moved, and where to |
 | `onUndo` / `onRedo` | `() => void` | Undo/redo callbacks. When set, they replace the grid's internal history (with `formulas`, see [host-controlled history](./formulas#undo-with-host-controlled-history)). |
 | `canUndo` / `canRedo` | `boolean` | Whether your own history has a step to undo or redo, for the context menu |
 

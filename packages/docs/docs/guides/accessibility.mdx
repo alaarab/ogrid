@@ -48,7 +48,7 @@ OGrid uses Excel-style keyboard shortcuts, so if your users know spreadsheets, t
 | `Home` | First column in row |
 | `End` | Last column in row |
 | `Ctrl+Home` | Top-left cell |
-| `Ctrl+End` | Bottom-right cell |
+| `Ctrl+End` | Bottom-right cell; with `cellReferences`, the end of the filled part |
 
 ### Selecting cells
 
@@ -57,7 +57,7 @@ OGrid uses Excel-style keyboard shortcuts, so if your users know spreadsheets, t
 | `Shift+↑↓←→` | Extend selection |
 | `Shift+Home` / `Shift+End` | Extend selection to row edge |
 | `Shift+Ctrl+Home` / `Shift+Ctrl+End` | Extend to grid corner |
-| `Ctrl+A` | Select all cells |
+| `Ctrl+A` | Select all cells; with `cellReferences`, the filled part first |
 | `←` from the first column | Move to the row's checkbox cell (when `rowSelection="multiple"`) |
 | `Space` (on the checkbox cell) | Toggle that row's selection |
 | `Shift+Space` (on the checkbox cell) | Select the rows from the last toggled row to this one, like Shift+click on a checkbox |
@@ -149,7 +149,7 @@ The grid writes these texts to a polite live region, which screen readers read o
 - **Edit:** "Editing Salary, row 3"
 - **Value change:** "Salary changed from $68,000 to $72,000"
 - **Paste or fill:** "12 cells changed"
-- **Filter:** "12 rows match the filters"
+- **Filter:** "12 rows match the filters", or "Filters removed, 250 rows"
 - **Pagination:** "Showing 21 to 40 of 250 rows, page 2 of 13"
 - **Row selection:** "5 rows selected"
 

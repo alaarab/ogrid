@@ -48,6 +48,24 @@ describe('XlsxWorkbookGrid formatting', () => {
     expect(screen.getByRole('tab', { name: 'Other' }).style.boxShadow).toContain('#00B050');
   });
 
+  test('the toolbar formats all selected rows, not only those on screen', async () => {
+    const wb = new Workbook();
+    wb.addWorksheet('Long').addRows([['Name'], ...Array.from({ length: 300 }, (_, i) => [`row ${i}`])]);
+    let doc: XlsxWorkbookDocument | undefined;
+    const { container } = render(<XlsxWorkbookGrid workbook={wb} height={400} editable onDocument={(d) => { doc = d; }} />);
+    await screen.findByText('row 1');
+    await waitFor(() => expect(container.querySelector('[inert][aria-busy="true"]') === null).toBe(true));
+    fireEvent.pointerDown(container.querySelector('thead [data-col-header-index="0"]') as HTMLElement, { button: 0 });
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bold' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    const isBold = (row: number) => doc?.sheet('Long')?.styleAt(row, 'A')?.font?.bold;
+    expect([0, 150, 299].map(isBold)).toEqual([true, true, true]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect([0, 150, 299].map(isBold)).toEqual([undefined, undefined, undefined]);
+  });
+
   test('toolbar formats the selected range and the change is undoable and exported', async () => {
     let doc: XlsxWorkbookDocument | undefined;
     render(<XlsxWorkbookGrid workbook={await styledWorkbook()} height={400} editable onDocument={(d) => { doc = d; }} />);

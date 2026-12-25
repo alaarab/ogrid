@@ -6,7 +6,7 @@ Optional MIT cell editors: date, time and date-time pickers, star rating, color 
 npm install @alaarab/ogrid-react-inputs react react-dom
 ```
 
-Set an editor on an editable column and open it in a popup:
+Set an editor on an editable column. It opens in a popup next to the cell:
 
 ```tsx
 import type { IColumnDef } from '@alaarab/ogrid-react-radix';
@@ -15,9 +15,9 @@ import { DatePickerEditor, RatingEditor } from '@alaarab/ogrid-react-inputs';
 interface Task { id: string; dueDate: string; score: number }
 export const columns: IColumnDef<Task>[] = [
   { columnId: 'dueDate', name: 'Due', editable: true,
-    cellEditor: DatePickerEditor, cellEditorPopup: true },
+    cellEditor: DatePickerEditor },
   { columnId: 'score', name: 'Score', editable: true,
-    cellEditor: RatingEditor, cellEditorPopup: true },
+    cellEditor: RatingEditor },
 ];
 ```
 

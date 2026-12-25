@@ -56,7 +56,8 @@ export class UndoRedoStack<T> {
   push(events: T[]): void {
     if (events.length === 0) return;
     if (this.batch !== null) {
-      this.batch.push(...events);
+      // Not spread: a batch can have more events than a call takes arguments.
+      for (const event of events) this.batch.push(event);
     } else {
       this.history.push(events);
       if (this.history.length > this.maxDepth) {

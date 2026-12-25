@@ -77,6 +77,10 @@ The `OGrid` component has the same props across all React UI packages. To switch
 - **Fluent UI** (Microsoft 365 / SPFx): `from '@alaarab/ogrid-react-fluent'`  -  wrap in `<FluentProvider>`
 :::
 
+## Numeric Columns
+
+Typed and pasted text is read as a number: `1,234.5`, `$5`, `(5)` for -5 and `15%` for 0.15. Other text is rejected, and clearing a cell gives `null`. Use `valueParser` for other rules.
+
 ## Date Columns
 
 Setting `type: 'date'` provides:
@@ -84,6 +88,7 @@ Setting `type: 'date'` provides:
 - **Display**: Dates show as `YYYY-MM-DD`. Set `dateFormat` for another order, such as `'DD/MM/YYYY'`, or use `valueFormatter` or `renderCell`.
 - **Sorting**: Dates are compared chronologically via `Date.getTime()`, not alphabetically.
 - **Cell editor**: A text input that takes a date in the column's format. Set `cellEditorParams: { editorType: 'native' }` for the browser's own date picker.
+- **Values**: An edited cell keeps the kind of value it has: a `Date` stays a `Date`, a timestamp a number, and ISO text stays ISO text. A blank cell gets `YYYY-MM-DD`.
 - **Filter**: When `filterable: { type: 'date' }` is set, the column header filter shows **From** and **To** date inputs. Both are optional  -  you can filter by "after", "before", or a range.
 
 ### Date Filter Values

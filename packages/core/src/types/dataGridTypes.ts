@@ -413,6 +413,26 @@ export interface IRowsChangeEvent<T> {
   data: T[];
 }
 
+/** The selected cells: a block of rows and columns that are next to each other on screen. */
+export interface ICellSelection {
+  /** Selected rows, top to bottom. */
+  rowIds: RowId[];
+  /** Selected columns, in display order. */
+  columnIds: string[];
+  /** The cell that has the focus ring and takes what is typed. When setting a selection it defaults to the first cell. */
+  activeCell?: { rowId: RowId; columnId: string };
+}
+
+/** Which cells are selected and which part of the rows is in view. */
+export interface IGridView {
+  selection: ICellSelection | null;
+  /** Scroll position in pixels. */
+  scrollTop: number;
+  scrollLeft: number;
+  /** Whether focus was in the grid. `setView` then moves it to the grid, unless something else on the page has it. */
+  hasFocus: boolean;
+}
+
 /** Imperative grid API exposed via ref. */
 export interface IOGridApi<T> {
   /** Set row data (client-side only; no-op when using dataSource). */
@@ -429,6 +449,18 @@ export interface IOGridApi<T> {
   getSelectedRows: () => RowId[];
   /** Set selected row IDs programmatically. */
   setSelectedRows: (rowIds: RowId[]) => void;
+  /** The selected cells among the displayed rows, or null. For whole rows see `getSelectedRows`. */
+  getCellSelection: () => ICellSelection | null;
+  /**
+   * Select the cells between the first and the last of these rows and columns,
+   * or none with `null`, and scroll to the active cell unless `scroll` is false.
+   * `focus` moves the keyboard to the grid. Returns false when none of the cells is displayed.
+   */
+  setCellSelection: (selection: ICellSelection | null, options?: { scroll?: boolean; focus?: boolean }) => boolean;
+  /** The selection and scroll position, to give to a grid that takes the place of this one. */
+  getView: () => IGridView;
+  /** Go back to a view from `getView`. */
+  setView: (view: IGridView) => void;
   /** Select every row that passes the current filters, across pages (server-side: the loaded page). */
   selectAll: () => void;
   /** Deselect all rows. */

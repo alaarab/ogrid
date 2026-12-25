@@ -6,6 +6,7 @@ import { useColumnMeta } from '../hooks/useColumnMeta';
 import { useRenderCellContent } from '../hooks/useRenderCellContent';
 import { usePortalTheme } from '../hooks/usePortalTheme';
 import { useGridCellFocus } from '../hooks/useGridCellFocus';
+import { useGridView } from '../hooks/useGridView';
 import { useFrozenRowOffsets } from '../hooks/useFrozenRowOffsets';
 import { useGridAnnouncer, useGridStateAnnouncements } from '../hooks/useGridAnnouncements';
 import { useStructureContextMenu } from '../hooks/useStructureContextMenu';
@@ -421,6 +422,12 @@ export function BaseDataGridTableContent<T>(
     checkboxColumn: hasCheckboxCol,
     rowCount: windowed ? windowed.rowCount : items.length,
     colCount: gridProps.cellSelection === false ? 0 : visibleCols.length,
+  });
+  useGridView({
+    viewSlot: gridProps.viewSlot, sheetKey: gridProps.sheetKey, getRowId, onCellSelectionChange: gridProps.onCellSelectionChange,
+    wrapperRef, rows: windowed?.loadedRows ?? items, visibleCols, colOffset,
+    activeCell: interaction.activeCell, setActiveCell: interaction.setActiveCell,
+    selectionRange, setSelectionRange: interaction.setSelectionRange, hasFocus: cellFocus.hasFocus,
   });
   const { mergeLayout, frozenRows } = o.viewModels;
   // Resized rows move the frozen rows below them, so their heights are part of the key.

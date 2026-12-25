@@ -48,6 +48,8 @@ export type {
   IGridColumnState,
   IColumnVisibilityState,
   IOGridApi,
+  ICellSelection,
+  IGridView,
   IRowsChangeEvent,
   IColumnsChangeEvent,
   IGridHidingActions,

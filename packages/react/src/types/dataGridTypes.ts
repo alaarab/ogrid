@@ -39,6 +39,8 @@ export type {
   ISheetDef,
   IVirtualScrollConfig,
   IColumnReorderConfig,
+  ICellSelection,
+  IGridView,
   IOGridApi,
   IRowsChangeEvent,
   IRowOrderChange,
@@ -64,6 +66,9 @@ import type {
   ICellNote,
   IRowsChangeEvent,
   IColumnVisibilityState,
+  ICellSelection,
+  IGridView,
+  IOGridApi,
 } from '@alaarab/ogrid-core';
 
 // --- Structure edits ---
@@ -267,6 +272,8 @@ interface IOGridBaseProps<T> extends IDataValidationProps<T> {
   editable?: boolean;
   /** Enable spreadsheet-like cell selection (active cell, range, fill handle, clipboard, context menu). Default: true. */
   cellSelection?: boolean;
+  /** Called when other cells are selected, also when sorting puts other rows in their place. */
+  onCellSelectionChange?: (selection: ICellSelection | null) => void;
   onCellValueChanged?: (event: ICellValueChangedEvent<T>) => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -747,6 +754,9 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   validationContext?: IDataValidationContext<T>;
   /** @internal Connects the table's scroll implementation to the grid API. */
   scrollToRowRef?: React.RefObject<((index: number, options?: { align?: 'start' | 'center' | 'end' }) => void) | null>;
+  /** @internal Filled by the table with the selection and scroll part of the grid API. */
+  viewSlot?: IGridViewSlot;
+  onCellSelectionChange?: (selection: ICellSelection | null) => void;
   items: T[];
   /** @internal Full client dataset for managed row reorder callbacks across pages/filters. */
   rowOrderRows?: T[];
@@ -993,6 +1003,16 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
    * name box jumps through it.
    */
   cellNavigatorRef?: React.MutableRefObject<IGridCellNavigator | null>;
+}
+
+/** What the grid's API has of the table: the selected cells and the scroll position. */
+export type IGridViewHandle = Pick<IOGridApi<unknown>, 'getCellSelection' | 'setCellSelection' | 'getView' | 'setView'>;
+
+/** Connects the grid's API to the table that is shown now. */
+export interface IGridViewSlot {
+  handle: IGridViewHandle | null;
+  /** The view for the next table, when one takes the place of another (the drag code loads later). */
+  view: IGridView | null;
 }
 
 /** Selects a range given in sheet coordinates (the name box's jump). */

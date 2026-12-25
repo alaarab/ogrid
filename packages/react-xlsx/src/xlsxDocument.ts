@@ -17,7 +17,7 @@ import { writeDataValidations } from './dataValidation';
 import type { IMergedCell, XlsxSelection } from './gridAdapter';
 import { loadMoreFunctions, moreFunctions } from './moreFunctions';
 import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type SheetRow, type SheetSize, type SheetToGridDataOptions } from './sheetMapper';
-import { sameValue, SheetState, type SheetEdits, type XlsxSheetState } from './sheetState';
+import { sameValue, setOrDelete, SheetState, type SheetEdits, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
 import { encodeAddress, intersects, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
 import { FormulaValue } from './workbook/cells';
@@ -29,11 +29,16 @@ export type { XlsxSheetState };
 
 type Op =
   | { t: 'cell'; rowId: number; columnId: string; before: unknown; after: unknown }
-  | { t: 'style'; key: string; before: XlsxCellStyle | undefined; after: XlsxCellStyle | undefined }
+  | { t: 'styles'; cells: StyleChange[] }
   | { t: 'merges'; before: IMergedCell[]; after: IMergedCell[] }
   | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
   | { t: 'validations'; before: IDataValidationRule<SheetRow>[]; after: IDataValidationRule<SheetRow>[] }
   | { t: 'structure'; step: StructureStep };
+
+interface StyleChange { key: string; before: XlsxCellStyle | undefined; after: XlsxCellStyle | undefined }
+
+type EditStyle = (style: XlsxCellStyle | undefined) => XlsxCellStyle | undefined;
+interface Restyling { rowId: RowId; columnId: string; edit: EditStyle }
 
 interface HistoryEntry { sheetName: string; op: Op }
 
@@ -70,6 +75,15 @@ const placeOf = (key: string): { row: number; col: number } => {
   const split = key.indexOf(':');
   return { row: Number(key.slice(0, split)), col: columnLetterToIndex(key.slice(split + 1)) };
 };
+
+/** The same function, giving cells that looked the same one new style to share. */
+function shared(edit: EditStyle): EditStyle {
+  const known = new Map<XlsxCellStyle | undefined, XlsxCellStyle | undefined>();
+  return (style) => {
+    if (!known.has(style)) known.set(style, edit(style));
+    return known.get(style);
+  };
+}
 
 /** Steps a user can undo. */
 const HISTORY = 100;
@@ -114,6 +128,8 @@ export class XlsxWorkbookDocument {
   private readonly history = new UndoRedoStack<HistoryEntry>(HISTORY);
   private hasRoom = false;
   private batchOpen = false;
+  /** Sheets whose `rows` nobody got since they were copied, so that more edits in the same task need no other copy. */
+  private readonly unseen = new Set<SheetState>();
   private batchToken = 0;
 
   constructor(workbook: Workbook, options: XlsxDocumentOptions = {}) {
@@ -227,7 +243,9 @@ export class XlsxWorkbookDocument {
 
   /** The sheet's grid state, read and mapped on first access. */
   sheet(name: string): XlsxSheetState | undefined {
-    return this.state(name);
+    const state = this.state(name);
+    if (state) this.unseen.delete(state);
+    return state;
   }
 
   /** Whether the sheet has been read, so that {@link sheet} has it at once. */
@@ -311,6 +329,7 @@ export class XlsxWorkbookDocument {
   private closeBatch(): void {
     if (!this.batchOpen) return;
     this.batchOpen = false;
+    this.unseen.clear();
     this.history.endBatch();
   }
 
@@ -336,14 +355,16 @@ export class XlsxWorkbookDocument {
         if (!isBlank(op[direction])) state.markFilled(op.rowId, state.columnIndex.get(op.columnId) ?? 0);
         break;
       }
-      case 'style': {
-        const style = op[direction];
-        if (style) state.styles.set(op.key, style);
-        else state.styles.delete(op.key);
-        // The grid draws a row again when it is a new object.
-        const { row: index } = placeOf(op.key);
-        const row = state.rows[index];
-        if (row) state.rows[index] = { ...row };
+      case 'styles': {
+        let last = -1;
+        for (const { key, [direction]: style } of op.cells) {
+          setOrDelete(state.styles, key, style);
+          // The grid draws a row again when it is a new object.
+          const { row: index } = placeOf(key);
+          const row = index === last ? undefined : state.rows[index];
+          if (row) state.rows[index] = { ...row };
+          last = index;
+        }
         break;
       }
       case 'merges': state.merges = op[direction]; break;
@@ -359,11 +380,13 @@ export class XlsxWorkbookDocument {
     if (ops.length === 0) return;
     // Before the edit: formulas are taken in as they are in the file.
     void this.calculated;
-    state.rows = state.rows.slice();
-    for (const op of ops) this.applyOp(state, op, 'after');
-    this.calculate(ops.map((op) => ({ sheetName: state.name, op })));
     this.openBatch();
-    this.history.push(ops.map((op) => ({ sheetName: state.name, op })));
+    if (!this.unseen.has(state)) state.rows = state.rows.slice();
+    this.unseen.add(state);
+    for (const op of ops) this.applyOp(state, op, 'after');
+    const entries = ops.map((op) => ({ sheetName: state.name, op }));
+    this.calculate(entries);
+    this.history.push(entries);
     this.emit();
   }
 
@@ -403,22 +426,27 @@ export class XlsxWorkbookDocument {
     this.commit(state, ops);
   }
 
-  /** Apply a formatting edit to every cell of a selection. Toggles follow the first cell's state. */
+  /** Apply a formatting edit to every cell of a selection. Toggles go by the active cell. */
   applyStyle(sheetName: string, selection: XlsxSelection, edit: StyleEdit | { kind: 'bold' | 'italic' | 'underline' | 'strike'; value?: undefined }): void {
     const state = this.state(sheetName);
     if (!state || !selection.rowIds.length || !selection.columnIds.length) return;
     let resolved = edit as StyleEdit;
     if ((edit.kind === 'bold' || edit.kind === 'italic' || edit.kind === 'underline' || edit.kind === 'strike') && edit.value === undefined) {
-      const first = state.styleAt(selection.rowIds[0] as RowId, selection.columnIds[0] as string);
-      resolved = { kind: edit.kind, value: !styleHas(first, edit.kind) };
+      const { rowId = selection.rowIds[0] as RowId, columnId = selection.columnIds[0] as string } = selection.activeCell ?? {};
+      resolved = { kind: edit.kind, value: !styleHas(state.styleAt(rowId, columnId), edit.kind) };
     }
-    this.commit(state, selection.rowIds.flatMap((rowId) => selection.columnIds.flatMap((columnId) => this.restyle(state, rowId, columnId, (style) => applyStyleEdit(style, resolved)))));
+    const edited = shared((style) => applyStyleEdit(style, resolved));
+    this.restyle(state, selection.rowIds.flatMap((rowId) => selection.columnIds.map((columnId) => ({ rowId, columnId, edit: edited }))));
   }
-  private restyle(state: SheetState, rowId: RowId, columnId: string, edit: (style: XlsxCellStyle | undefined) => XlsxCellStyle | undefined): Op[] {
-    const key = cellKey(rowId, columnId);
-    const before = state.styles.get(key);
-    const after = state.ownStyle(rowId, columnId, edit(state.styleAt(rowId, columnId)));
-    return before === after ? [] : [{ t: 'style', key, before, after }];
+  private restyle(state: SheetState, cells: readonly Restyling[], others: Op[] = []): void {
+    const changes: StyleChange[] = [];
+    for (const { rowId, columnId, edit } of cells) {
+      const key = cellKey(rowId, columnId);
+      const before = state.styles.get(key);
+      const after = state.ownStyle(rowId, columnId, edit(state.styleAt(rowId, columnId)));
+      if (before !== after) changes.push({ key, before, after });
+    }
+    this.commit(state, [...(changes.length ? [{ t: 'styles' as const, cells: changes }] : []), ...others]);
   }
 
   /**
@@ -427,7 +455,7 @@ export class XlsxWorkbookDocument {
    */
   copyFormats(sheetName: string, cells: CellMoves, from = sheetName): void {
     const [state, source] = [this.state(sheetName), this.state(from)];
-    if (state && source) this.commit(state, this.formatOps(state, cells.map(({ from: old, to }) => [to, this.lookOf(source, old)])));
+    if (state && source) this.restyle(state, this.placesOf(state, cells.map(({ from: old, to }) => [to, this.lookOf(source, old)])));
   }
 
   /**
@@ -440,7 +468,7 @@ export class XlsxWorkbookDocument {
     if (!state || !cells.length) return;
     const isThere = new Set(cells.map(({ to }) => `${to.row}:${to.col}`));
     const left = cells.filter(({ from }) => !isThere.has(`${from.row}:${from.col}`));
-    const ops = this.formatOps(state, [
+    const looks = this.placesOf(state, [
       ...left.map(({ from }): [Spot, undefined] => [from, undefined]),
       ...cells.map(({ from, to }): [Spot, XlsxCellStyle | undefined] => [to, this.lookOf(state, from)]),
     ]);
@@ -452,8 +480,7 @@ export class XlsxWorkbookDocument {
       const to = newPlaces.get(key);
       return to ? [{ ...note, rowId: to.row - state.offset, columnId: state.columns[to.col]?.columnId ?? note.columnId }] : covered.has(key) ? [] : [note];
     });
-    if (state.notes.some((note, i) => note !== notes[i])) ops.push({ t: 'notes', before: state.notes, after: notes });
-    this.commit(state, ops);
+    this.restyle(state, looks, state.notes.some((note, i) => note !== notes[i]) ? [{ t: 'notes', before: state.notes, after: notes }] : []);
     this.openBatch();
     this.changeWorkbook(sheetName, { kind: 'cells', cells });
   }
@@ -461,10 +488,10 @@ export class XlsxWorkbookDocument {
     const columnId = state.columns[col]?.columnId;
     return columnId === undefined ? undefined : state.styleAt(row - state.offset, columnId);
   }
-  private formatOps(state: SheetState, cells: ReadonlyArray<readonly [Spot, XlsxCellStyle | undefined]>): Op[] {
+  private placesOf(state: SheetState, cells: ReadonlyArray<readonly [Spot, XlsxCellStyle | undefined]>): Restyling[] {
     return cells.flatMap(([{ row, col }, style]) => {
       const columnId = state.columns[col]?.columnId;
-      return columnId === undefined || !state.rows[row - state.offset] ? [] : this.restyle(state, row - state.offset, columnId, () => style);
+      return columnId === undefined || !state.rows[row - state.offset] ? [] : [{ rowId: row - state.offset, columnId, edit: () => style }];
     });
   }
 
@@ -478,8 +505,18 @@ export class XlsxWorkbookDocument {
     if (!state) return;
     const rows = rowIds.filter((id) => state.rowIndexOf(id) >= 0);
     const columns = columnIds.filter((id) => state.columnIndex.has(id));
-    this.commit(state, rows.flatMap((rowId, r) => columns.flatMap((columnId, c) => this.restyle(state, rowId, columnId, (style) =>
-      applyBorderSides(style, borderSidesForCell(opts, { top: r === 0, bottom: r === rows.length - 1, left: c === 0, right: c === columns.length - 1 }))))));
+    // One per place in the selection: a corner, an edge, inside.
+    const edits = new Map<string, EditStyle>();
+    this.restyle(state, rows.flatMap((rowId, r) => columns.map((columnId, c) => {
+      const edge = { top: r === 0, bottom: r === rows.length - 1, left: c === 0, right: c === columns.length - 1 };
+      const place = Object.values(edge).join();
+      let edit = edits.get(place);
+      if (!edit) {
+        const sides = borderSidesForCell(opts, edge);
+        edits.set(place, edit = shared((style) => applyBorderSides(style, sides)));
+      }
+      return { rowId, columnId, edit };
+    })));
   }
 
   /**

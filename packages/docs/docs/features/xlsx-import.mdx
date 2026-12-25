@@ -80,12 +80,13 @@ function SingleSheet({ file }: { file: Blob }) {
 | `limits` | `{ maxRows?, maxCols?, maxCells?, maxFileBytes?, maxUncompressedBytes? }` | 1,048,576 rows / 1,000 cols / 5,100,000 cells; 50 MiB file / 200 MiB inflated ZIP | Per-sheet caps and file checks. A notice shows when a sheet is cut. |
 | `onTruncated` | `(notice: XlsxTruncationNotice) => void` | — | Reports the displayed sheet name, the loaded row and column counts, and the sheet's full size. |
 | `editable` | `boolean` | `false` | Allow editing values, formulas, rows and columns through the grid menus. Off, the grid is a read-only preview. |
+| `dateOrder` | `'mdy' \| 'dmy'` | `'mdy'` | How to read typed and pasted dates such as `3/4/2024`: month or day first. |
 | `circleInvalidData` | `boolean` | `false` | Outline cells that fail their Excel validation rules. |
 | `toolbar` | `boolean` | `editable` | Show the formatting toolbar above the grid. |
 | `exportFileName` | `string` | — | Adds an **Export .xlsx** button to the toolbar that downloads the edited workbook under this name. |
 | `onDocument` | `(doc: XlsxWorkbookDocument) => void` | — | Receives the document after loading. Supplying it disables automatic streaming to preserve host-managed export; explicit `streaming={true}` defers delivery until **Enable editing**. |
 
-`XlsxGrid` takes the same `editable`, `circleInvalidData`, `toolbar` and `exportFileName` props, plus an optional `document` to share one `XlsxWorkbookDocument` between grids.
+`XlsxGrid` takes the same `editable`, `dateOrder`, `circleInvalidData`, `toolbar` and `exportFileName` props, plus an optional `document` to share one `XlsxWorkbookDocument` between grids.
 
 ## Editing, formatting and saving
 
@@ -107,20 +108,44 @@ function Editor({ file }: { file: Blob }) {
 }
 ```
 
-With `editable`, cells take values and formulas (`=SUM(B1:B3)`; typed numbers become numbers, as in Excel). Cell and column menus insert and delete rows or columns. The toolbar applies to the selected range: bold, italic, underline, strikethrough, fill color, font color, font family, font size (8–72), a borders menu (all, outside, inside, top, bottom, left, right or none, with line style and color), left/center/right alignment, a number format menu (General, Number, Currency, Percent, Date), and merge/unmerge. The cell context menu also has Freeze panes / Freeze top row / Freeze first column / Unfreeze panes. Edits, formatting and structure changes share one chronological workbook undo history (Ctrl+Z / Ctrl+Y or the toolbar buttons). Undo can revert a change on another sheet; this keeps cross-sheet references consistent. Edits made in one go, like a paste, undo as one step. Switching sheet tabs keeps each sheet's edits.
+With `editable`, cells take values and formulas. Cell and column menus insert and delete rows or columns, and there are always some blank rows and columns after the data to type or paste into (unless `limits` cut the sheet). They are only saved once they have something in them. The toolbar applies to the selected range: bold, italic, underline, strikethrough, fill color, font color, font family, font size (8–72), a borders menu (all, outside, inside, top, bottom, left, right or none, with line style and color), left/center/right alignment, a number format menu (General, Number, Currency, Percent, Date), and merge/unmerge. The cell context menu also has Freeze panes / Freeze top row / Freeze first column / Unfreeze panes. Edits, formatting and structure changes share one chronological workbook undo history (Ctrl+Z / Ctrl+Y or the toolbar buttons). Undo can revert a change on another sheet; this keeps cross-sheet references consistent. Edits made in one go, like a paste, undo as one step. Switching sheet tabs keeps each sheet's edits.
 
-`XlsxWorkbookDocument` is the editable model behind the grid. Build one yourself (`new XlsxWorkbookDocument(workbook, { headerRow })`) to drive edits from code: `setCellValues`, `applyStyle`, `mergeCells`, `unmergeCells`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`, `undo`, `redo`, then `toWorkbook()` / `toBlob()` / `download()`.
+Typed and pasted text becomes what Excel makes of it, and a cell without a number format of its own takes the one that fits:
+
+| Typed | Becomes |
+|---|---|
+| `1,234.50`, `(5)`, `1.5e3` | A number; `(5)` is -5 |
+| `$12`, `5 €` | An amount, with the currency in the format |
+| `15%` | 0.15, shown as `15%`. In a cell that shows percentages `15` is enough |
+| `1 1/2` | 1.5, shown as a fraction |
+| `9:30`, `2:15 PM` | A time |
+| `3/4/2024`, `2024-03-04`, `4-Mar-24` | A date. `dateOrder` says whether `3/4/2024` is in March or in April |
+| `TRUE` | A boolean |
+| `'007` | The text `007`. Cells formatted as text (`@`) keep everything as text |
+
+Copied and moved cells take their formatting along. References to moved cells follow them, on every sheet and in defined names and charts.
+
+`XlsxWorkbookDocument` is the editable model behind the grid. Build one yourself (`new XlsxWorkbookDocument(workbook, { headerRow })`) to drive edits from code: `setCellValues`, `applyStyle`, `mergeCells`, `unmergeCells`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`, `undo`, `redo`, then `toWorkbook()` / `toBlob()` / `download()`. `getValue(sheetName, rowId, columnId)` tells what a cell shows, with formulas calculated.
 
 ```ts
 doc.insertRows('Orders', 0, 2);    // two blank data rows below a promoted header
 doc.deleteRows('Orders', [1, 3]); // noncontiguous data indexes, one undo step
 doc.insertColumns('Orders', 2);   // blank column before C
 doc.deleteColumns('Orders', 2, 1);
+doc.copyFormats('Orders', [{ from: { col: 0, row: 1 }, to: { col: 3, row: 1 } }]); // A2's look for D2
 ```
 
-Indexes are zero-based grid positions. Inserted rows and columns start blank, with default formatting. Existing cells, styles, notes, hyperlinks, merges, validation coverage, conditional-format ranges, heights, widths, hidden state and frozen boundaries move with the edit. Local and cross-sheet A1 references (absolute and relative), whole-row/column references and defined range names shift, including on unopened sheets. Deleted references become `#REF!`, also in defined names; partially deleted ranges shrink. Tables, filters, print areas, images, charts, chart ranges, sparklines and pivot table sources move too. The input workbook stays unchanged.
+Indexes are zero-based grid positions; `copyFormats` counts the rows of the sheet, with the header. Inserted rows and columns start blank, with default formatting. Existing cells, styles, notes, hyperlinks, merges, validation coverage, conditional-format ranges, heights, widths, hidden state and frozen boundaries move with the edit. Local and cross-sheet A1 references (absolute and relative), whole-row/column references and defined range names shift, including on unopened sheets. Deleted references become `#REF!`, also in defined names; partially deleted ranges shrink. Tables, filters, print areas, images, charts, chart ranges, sparklines and pivot table sources move too. The input workbook stays unchanged.
 
-Grid formulas count rows under the promoted header, so with a header row `B1` in the grid is `B2` in Excel. Export translates formulas back to sheet coordinates and adds the `_xlfn.` prefix Excel requires for newer functions such as `CONCAT` and `XLOOKUP`.
+Rows have the numbers they have in Excel. When row 1 became the column names, the data starts at row 2, and formulas can still refer to row 1. Export adds the `_xlfn.` prefix Excel requires for newer functions such as `CONCAT` and `XLOOKUP`.
+
+### Formulas
+
+The formulas of all sheets are calculated together, so a change on one sheet updates the others, also those that nobody opened. Tables (`Sales[Net]`), defined names, array formulas and iterative calculation work as the file says. A plain formula that takes one cell of a range shows that with an `@`, as Excel does: `=@A1:A10*2`.
+
+All [built-in functions](../features/formulas#built-in-functions) are there from the start. The [288 rarer ones](../features/formulas#in-the-separate-import), such as `NORM.DIST` and `PRICE`, load when a formula needs them, or when a sheet can be edited. Add functions of your own with `new XlsxWorkbookDocument(workbook, { formulaFunctions })`, and pass that as `document` next to `workbook`.
+
+Formulas with functions that OGrid doesn't have, or that refer to other workbooks, keep showing the result saved in the file.
 
 ### What round-trips
 
@@ -132,7 +157,7 @@ Export starts from the source file and writes back only what changed. Sheets you
 | Row and column insertion/deletion | Yes | Cell and column menus; document API | Yes, including shifted references and worksheet metadata |
 | Dynamic array formulas and `A1#` spill references | Computed spill values; child cells are read-only | Edit the anchor formula | Array refs and cached outputs preserved; refs shift with structural edits |
 | Formulas, including cross-sheet references | Yes, evaluated live | Yes | Yes, with the latest result; Excel recalculates on open after edits |
-| Formulas the engine can't evaluate (unknown functions, references into the promoted header row) | Cached result | Overwrite only | Yes, original formula unchanged |
+| Formulas the engine can't evaluate (unknown functions, other workbooks) | Cached result | Overwrite only | Yes, original formula unchanged |
 | Font: bold, italic, underline, strikethrough, color, size, family | Yes | Bold, italic, underline, color, size and family | Yes |
 | Solid fill | Yes | Yes | Yes |
 | Pattern and gradient fills | Approximated by their main color | No | Yes |
@@ -150,7 +175,7 @@ Export starts from the source file and writes back only what changed. Sheets you
 | Every sheet, in order, with names and tab colors | Tabs with color; hidden sheets have no tab | No | Yes |
 | Cell notes | Yes | Yes | Yes; shift with their cells |
 | Conditional formatting | Supported rules render in the grid | No | Yes; ranges and rule formulas shift |
-| Defined names | Used by the workbook; named formulas show cached results | No | Yes; ranges shift |
+| Defined names | Used by formulas, validation and the name box | No | Yes; ranges shift |
 | Tables, filters, page breaks, sheet protection | Cells and table contents | No | Yes; shift with their cells |
 | Rich text, hyperlinks, print setup | Rich text and hyperlinks as plain text | Overwriting replaces with plain text | Yes; hyperlinks shift with their cells |
 | Anchored images | Yes, above the cells; follows scrolling and cell sizes | No | Yes; move with their cells |
@@ -172,12 +197,9 @@ Known gaps:
 
 - Image move, resize and delete controls, chart rendering, and pivot authoring are not implemented. Worksheet background images and absolute (non-cell) chart anchors are not displayed.
 - Rows render at their saved heights (scaled to the grid's row height), but rows without a saved height don't grow to fit wrapped text. See [Wrap Text](./wrap-text#xlsx).
-- The toolbar reads the selection from the rendered cells. With row virtualization, a selection taller than the visible window only formats the rows on screen.
-- Sorting a column sorts formula cells by their formula text, not their result.
-- Text that starts with `=` in the source file is treated as a formula.
+- Text that starts with `=` can't be typed: `'=1+1` keeps its apostrophe. Such text in a file stays as it is.
 - Sheets cut down by `limits` save the loaded part's edits; the rest of the sheet is kept as it was.
 - Structural edits also move the unloaded part of a truncated sheet, but the grid remains subject to its load caps.
-- Undo of inserted or deleted rows and columns keeps a copy of the workbook for each step, which takes memory on dense sheets.
 - Excel's locale short date (`m/d/yyyy`, built-in format 14) displays as `YYYY-MM-DD`. Other number formats render in en-US style.
 
 ### Untrusted files
@@ -236,7 +258,7 @@ node packages/react-xlsx/scripts/benchmark-streaming.mjs --browser stream /tmp/o
 
 ### Format support
 
-Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, dates and `TRUE`/`FALSE` become values. The older `.xls` and password-encrypted files can't be opened.
+Supported formats: `.xlsx`, `.xlsm` (macros are kept, not run; `download()` and the Export button correct the file name to `.xlsm`, without which Excel refuses the file), `.csv` and `.tsv`. CSV and TSV files are read by their content: the delimiter and encoding are found out, and numbers, amounts, percentages, dates, times and `TRUE`/`FALSE` become values. Codes such as `007` stay text, and so do dates such as `3/4/2024`, which can be read in two ways. If you know the order, read the file with [`readCsv(bytes, { dateOrder: 'dmy' })`](./workbook-engine#csv) and pass the result as `workbook`. The older `.xls` and password-encrypted files can't be opened.
 
 ## Browser bundle (no bundler)
 
@@ -309,24 +331,39 @@ await exportToXlsx(
 );
 ```
 
-Values export as native Excel types: numbers, dates, and booleans round-trip without stringification. To emit **live formulas** (Excel recalculates them on open), pass the same `{col, row, formula}` array `sheetToGridData` produced on import:
+Values export as native Excel types: numbers, dates, and booleans round-trip without stringification. To emit **live formulas** (Excel recalculates them on open), pass them as `{ col, row, formula }`, zero-based as in `initialFormulas`:
 
 ```tsx
 await exportToXlsx(rows, columns, getValue, 'sheet.xlsx', {
   sheetName: 'Data',
-  formulas: initialFormulas, // e.g. from the imported workbook
+  formulas: [{ col: 2, row: 0, formula: '=A1+B1' }], // the file gets =A2+B2 in C2, below the column names
 });
 ```
 
-Promoting a header row is a lossy transformation for formulas that reference
-that row. For example, importing `LEN(A1)` with row 1 promoted produces
-`LEN(#REF!)`; importing `COUNTA(A1:A3)` and exporting it again produces
-`COUNTA(A2:A3)`. The grid can show the original cached result, but Excel
-recalculates the changed formula after export. Export cannot reconstruct the
-removed references. Use `headerRow: 'none'` when mapping the source workbook
-to preserve those references in the grid data, or retain the original workbook
-when you need a lossless worksheet round trip. Exporting grid data always adds
-a column-header row and shifts its local formula references accordingly.
+Rows and columns from `sheetToGridData` come with formulas that count the rows of the sheet. Pass `firstRowNumber` along, to the grid and to the export:
+
+```tsx
+import { OGrid, type IColumnDef } from '@alaarab/ogrid-react-radix';
+import { exportToXlsx, sheetToGridData, type SheetRow, type Workbook } from '@alaarab/ogrid-react-xlsx';
+
+function Orders({ workbook }: { workbook: Workbook }) {
+  const { columns, rows, initialFormulas, firstRowNumber } = sheetToGridData(workbook.getWorksheet('Orders'));
+  const save = () => exportToXlsx(rows, columns, (row, id) => row[id], 'orders.xlsx', { formulas: initialFormulas, firstRowNumber });
+  return (
+    <>
+      <button type="button" onClick={save}>Save</button>
+      <OGrid
+        columns={columns as IColumnDef<SheetRow>[]}
+        data={rows}
+        getRowId={(row) => row.__rowIdx}
+        formulas
+        initialFormulas={initialFormulas}
+        firstRowNumber={firstRowNumber}
+      />
+    </>
+  );
+}
+```
 
 For full control (multi-sheet assembly, styling), build the workbook yourself with `workbookFromGridData(rows, columns, getValue, options)` — it returns a [`Workbook`](./workbook-engine) you can add sheets to and style before saving it with `saveXlsx(workbook)`.
 
@@ -343,7 +380,11 @@ Version 3 has its own Excel engine instead of ExcelJS. `XlsxWorkbookGrid`, `Xlsx
 | `onChunk(chunk)` with `chunk.rows`, `chunk.complete` | `onChunk({ sheet, rows })` with `sheet.complete` |
 | `formatting.listValidations` and column dropdowns from `sheetToGridData` | `dataValidations`, which has the rules of every cell |
 | `parseTruncated` in `onTruncated` | Gone. `rowCount` and `columnCount` always are the full size. |
-| CSV cells are text | Numbers, dates, `TRUE`/`FALSE` and errors become values, as in Excel |
+| CSV cells are text | Numbers, amounts, percentages, dates, times, `TRUE`/`FALSE` and errors become values, as in Excel |
+| Formulas and rules of `sheetToGridData` count rows from the first data row | They count from row 1 of the sheet. Pass `firstRowNumber` from the result to `OGrid` and `exportToXlsx`. |
+| `{ headerPromoted }` in the layout of `conditionalFormatsOf`, `readDataValidations` and `writeDataValidations` | `{ firstRowNumber }`: 2 when row 1 has the column names, otherwise 1 |
+| `document.formulaResults`, `recordFormulaResults`, `formulaDataAccessor` and `sheetAccessors` | The document calculates. Read results with `document.getValue(sheetName, rowId, columnId)`, and show a sheet in your own `OGrid` with `formulaEngine={document.formulaEngine(sheetName)}`. |
+| `validationSourceResolver(sheet, accessors, rowOffset)` | `validationSourceResolver(document.formulaEngine(sheetName))` |
 | Hidden sheets had tabs | Only visible sheets have tabs. Hidden ones are kept and used by formulas. |
 
 ## Related

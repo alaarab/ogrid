@@ -7,7 +7,7 @@
 import * as React from 'react';
 import { render, fireEvent, waitFor, act, screen } from '@testing-library/react';
 import { FormulaEngine } from '@alaarab/ogrid-core/formula';
-import type { ICellsCopiedEvent, ICellsMovedEvent, IPasteOverflowEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
+import type { ICellSelection, ICellsCopiedEvent, ICellsMovedEvent, IPasteOverflowEvent, ICellValueChangedEvent, IColumnDef, IOGridApi, IOGridProps, IRowsChangeEvent } from '../types';
 
 interface Row {
   id: string;
@@ -465,6 +465,94 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       act(() => host.api().applyColumnState(JSON.parse(JSON.stringify(saved)) as typeof saved));
       expect(host.api().getColumnState()).toEqual(saved);
       expect(host.api().getColumnOrder()).toEqual(['a', 'b', 'c']);
+    });
+  });
+
+  describe('the selected cells and the view', () => {
+    it('gives the selected cells by row and column', () => {
+      const { container, host } = renderBook({ sortModel: [{ field: 'a', direction: 'desc' }] });
+      expect(host.api().getCellSelection()).toBeNull();
+      select(container, ['r3', 'b']);
+      expect(host.api().getCellSelection()).toEqual({ rowIds: ['r3'], columnIds: ['b'], activeCell: { rowId: 'r3', columnId: 'b' } });
+      select(container, ['r2', 'c'], ['r3', 'b']);
+      // Sorted, r3 is above r2.
+      expect(host.api().getCellSelection()).toEqual({ rowIds: ['r3', 'r2'], columnIds: ['b', 'c'], activeCell: { rowId: 'r2', columnId: 'c' } });
+    });
+
+    it('selects cells from code, and says whether they are there', () => {
+      const { container, host } = renderBook();
+      act(() => { expect(host.api().setCellSelection({ rowIds: ['r3', 'r1'], columnIds: ['a', 'b'] })).toBe(true); });
+      expect(selected(container)).toEqual(['r1/a', 'r1/b', 'r2/a', 'r2/b', 'r3/a', 'r3/b']);
+      expect(activeCell(container)).toBe('r1/a');
+      act(() => { host.api().setCellSelection({ rowIds: ['r1', 'r2'], columnIds: ['b'], activeCell: { rowId: 'r2', columnId: 'b' } }, { focus: true }); });
+      expect(activeCell(container)).toBe('r2/b');
+      expect(document.activeElement?.closest('td')).toBe(cellAt(container, 'r2', 'b').closest('td'));
+      act(() => { expect(host.api().setCellSelection({ rowIds: ['gone'], columnIds: ['b'] })).toBe(false); });
+      expect(activeCell(container)).toBe('r2/b');
+      act(() => { host.api().setCellSelection(null); });
+      expect(host.api().getCellSelection()).toBeNull();
+    });
+
+    it('reports the selection when it changes, and when sorting changes what is in it', async () => {
+      const reports: Array<ICellSelection | null> = [];
+      const { container, host } = renderBook({ onCellSelectionChange: (cells) => { reports.push(cells); } });
+      expect(reports).toEqual([]);
+      select(container, ['r1', 'a'], ['r2', 'a']);
+      expect(reports[reports.length - 1]?.rowIds).toEqual(['r1', 'r2']);
+      const { length } = reports;
+      act(() => host.api().setCellValue('r1', 'b', 'other'));
+      expect(reports).toHaveLength(length);
+      act(() => host.api().applyColumnState({ sort: { field: 'a', direction: 'desc' } }));
+      await waitFor(() => expect(reports[reports.length - 1]?.rowIds).toEqual(['r3', 'r2']));
+      act(() => { host.api().setCellSelection(null); });
+      expect(reports[reports.length - 1]).toBeNull();
+    });
+
+    it('each sheet has its own selected cells and scroll position', () => {
+      const { container, host } = renderBook();
+      select(container, ['r2', 'b'], ['r3', 'c']);
+      region(container).scrollTop = 40;
+      host.open('two');
+      expect(activeCell(container)).toBeNull();
+      expect(selected(container)).toEqual([]);
+      expect(region(container).scrollTop).toBe(0);
+      select(container, ['r1', 'a']);
+      host.open('one');
+      expect(activeCell(container)).toBe('r2/b');
+      expect(selected(container)).toEqual(['r2/b', 'r2/c', 'r3/b', 'r3/c']);
+      expect(region(container).scrollTop).toBe(40);
+      host.open('two');
+      expect(activeCell(container)).toBe('r1/a');
+    });
+
+    it.each([false, true])('a grid that takes the place of another goes on where that was (with drag code: %p)', async (rangeMove) => {
+      const ref = React.createRef<IOGridApi<Row>>();
+      const grid = (key: string) => <OGrid key={key} ref={ref} columns={columns} data={sheetOne} getRowId={(r: Row) => r.id} editable rangeMove={rangeMove} onCellValueChanged={() => {}} />;
+      const { container, rerender } = render(grid('first'));
+      await waitFor(() => expect(container.querySelector('[inert]') === null).toBe(true));
+      select(container, ['r2', 'b'], ['r3', 'c']);
+      key(container, { key: 'Shift' });
+      region(container).scrollTop = 25;
+      const view = ref.current?.getView();
+      expect(view).toEqual({
+        selection: { rowIds: ['r2', 'r3'], columnIds: ['b', 'c'], activeCell: { rowId: 'r2', columnId: 'b' } }, scrollTop: 25, scrollLeft: 0, hasFocus: true,
+      });
+      rerender(grid('second'));
+      act(() => { if (view) ref.current?.setView(view); });
+      await waitFor(() => expect(container.querySelector('[inert]') === null).toBe(true));
+      expect(selected(container)).toEqual(['r2/b', 'r2/c', 'r3/b', 'r3/c']);
+      expect(region(container).scrollTop).toBe(25);
+      expect(document.activeElement?.closest('td')).toBe(cellAt(container, 'r2', 'b').closest('td'));
+    });
+
+    it('a view does not take the focus from something else', () => {
+      const { container, host } = renderBook();
+      const input = document.body.appendChild(document.createElement('input'));
+      input.focus();
+      act(() => host.api().setView({ selection: { rowIds: ['r2'], columnIds: ['a'] }, scrollTop: 0, scrollLeft: 0, hasFocus: true }));
+      expect(activeCell(container)).toBe('r2/a');
+      expect(document.activeElement).toBe(input);
+      input.remove();
     });
   });
 }

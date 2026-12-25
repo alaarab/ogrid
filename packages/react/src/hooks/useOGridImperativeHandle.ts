@@ -1,6 +1,6 @@
 import { useImperativeHandle, type Ref, type Dispatch, type SetStateAction } from 'react';
 import { useLatestRef } from './useLatestRef';
-import type { RowId, IOGridApi } from '../types';
+import type { RowId, IGridViewSlot, IOGridApi } from '../types';
 import type { UseOGridSortingState } from './useOGridSorting';
 import type { UseOGridFiltersState } from './useOGridFilters';
 import type { UseOGridDataFetchingState } from './useOGridDataFetching';
@@ -40,6 +40,7 @@ export interface UseOGridImperativeHandleParams<T> {
   columns: readonly IColumnMeta[];
   getRowId: (item: T) => RowId;
   scrollToRowRef: React.RefObject<IOGridApi<T>['scrollToRow'] | null>;
+  viewSlot: IGridViewSlot;
   /** Cell and structure-edit methods (stable callbacks from useOGridCellApi / useOGridStructureEdits). */
   editApi: Pick<IOGridApi<T>, 'getCellValue' | 'setCellValue' | 'insertRows' | 'deleteRows' | 'insertColumn' | 'deleteColumn'>;
 }
@@ -74,6 +75,7 @@ export function useOGridImperativeHandle<T>(params: UseOGridImperativeHandlePara
     columns,
     getRowId,
     scrollToRowRef,
+    viewSlot,
     editApi,
   } = params;
   const { getCellValue, setCellValue, insertRows, deleteRows, insertColumn, deleteColumn } = editApi;
@@ -166,6 +168,13 @@ export function useOGridImperativeHandle<T>(params: UseOGridImperativeHandlePara
         onColumnOrderChange?.(order);
       },
       scrollToRow: (index, options) => scrollToRowRef.current?.(index, options),
+      getCellSelection: () => viewSlot.handle?.getCellSelection() ?? null,
+      setCellSelection: (cells, options) => viewSlot.handle?.setCellSelection(cells, options) ?? false,
+      getView: () => viewSlot.handle?.getView() ?? viewSlot.view ?? { selection: null, scrollTop: 0, scrollLeft: 0, hasFocus: false },
+      setView: (view) => {
+        if (viewSlot.handle) viewSlot.handle.setView(view);
+        else viewSlot.view = view;
+      },
       getCellValue,
       setCellValue,
       insertRows,
@@ -184,7 +193,7 @@ export function useOGridImperativeHandle<T>(params: UseOGridImperativeHandlePara
       // unchanged from the original inline handle.
       setInternalData, setInternalLoading, setInternalColumnOrder,
       setColumnWidthOverrides, setPinnedOverrides,
-      scrollToRowRef,
+      scrollToRowRef, viewSlot,
       getCellValue, setCellValue, insertRows, deleteRows, insertColumn, deleteColumn,
     ]
   );

@@ -29,6 +29,8 @@ export interface UseGridCellFocusResult {
   /** Wrapper capture handlers that record whether focus moves follow a pointer or a key. */
   onPointerDownCapture: () => void;
   onKeyDownCapture: () => void;
+  /** Whether focus is in the grid, a menu or an editor of it included. */
+  hasFocus: () => boolean;
 }
 
 /**
@@ -55,7 +57,7 @@ function readCellCoords(td: Element): IActiveCell | null {
   return Number.isInteger(rowIndex) && Number.isInteger(columnIndex) ? { rowIndex, columnIndex } : null;
 }
 
-function isFocusLost(el: Element | null): boolean {
+export function isFocusLost(el: Element | null): boolean {
   return el == null || el === document.body || el === document.documentElement;
 }
 
@@ -98,6 +100,7 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
 
   /** Focus was inside the grid (React tree, so portaled editors count) and has not left. */
   const focusWithinRef = useRef(false);
+  const hasFocus = useCallback(() => focusWithinRef.current, []);
   const prevActiveRef = useRef<IActiveCell | null>(null);
   const latest = useRef({ activeCell, editingCell, tabStopCell, setActiveCell });
   latest.current = { activeCell, editingCell, tabStopCell, setActiveCell };
@@ -173,5 +176,5 @@ export function useGridCellFocus(params: UseGridCellFocusParams): UseGridCellFoc
     syncFocus(activeMoved);
   });
 
-  return { tabStopCell, registerTabStop, onFocus, onBlur, onPointerDownCapture, onKeyDownCapture };
+  return { tabStopCell, registerTabStop, onFocus, onBlur, onPointerDownCapture, onKeyDownCapture, hasFocus };
 }

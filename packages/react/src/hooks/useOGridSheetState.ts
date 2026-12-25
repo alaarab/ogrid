@@ -92,7 +92,7 @@ export function useOGridSheetState(
 ): void {
   useSheetScopedState<SheetScopedGridState>({
     activeSheet: props.activeSheet,
-    current,
+    current: () => current,
     defaults: () => sheetStateDefaults({ field: defaultSortField, direction: defaultSortDirection }, props.defaultSortModel,
       props.defaultFrozenRows, props.defaultFrozenColumns),
     apply: (state) => applySheetState(state, props, slices),

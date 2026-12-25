@@ -13,7 +13,7 @@ function renderScoped(maxRememberedSheets?: number, initialSheet: string | undef
       const [value, setValue] = useState(0);
       useSheetScopedState<number>({
         activeSheet: sheet,
-        current: value,
+        current: () => value,
         defaults: () => 0,
         apply: (v) => {
           applied.push(v);
