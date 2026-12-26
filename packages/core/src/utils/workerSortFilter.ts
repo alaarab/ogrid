@@ -136,9 +136,9 @@ export function extractValueMatrix<T>(
   stringColumns?: ReadonlySet<number>,
   /** Optional text-filter columns to populate with formatted values during extraction. */
   textValues?: Record<number, string[]>,
-): (string | number | boolean | null)[][] {
+): SortFilterRequest['values'] {
   const needed = columns.map((_, i) => !neededColumns || neededColumns.has(i));
-  const matrix: (string | number | boolean | null)[][] = new Array(data.length);
+  const matrix: SortFilterRequest['values'] = new Array(data.length);
   for (let r = 0; r < data.length; r++) {
     const row = new Array(columns.length);
     const item = data[r];
@@ -162,7 +162,7 @@ export function extractValueMatrix<T>(
       if (textColumn) textColumn[r] = formatCellValue(val, item, col) ?? '';
       if (val == null || (val instanceof Date && Number.isNaN(val.getTime()))) {
         row[c] = null;
-      } else if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+      } else if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean' || typeof val === 'bigint') {
         row[c] = val;
       } else if (val instanceof Date && col.type === 'date' && !stringColumns?.has(c)) {
         row[c] = val.getTime();

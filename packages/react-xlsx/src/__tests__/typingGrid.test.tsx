@@ -118,6 +118,30 @@ describe('copy, cut and fill in an Excel sheet', () => {
     fireEvent.mouseUp(cellAt(row, column));
   };
 
+  test('a copied formula supplies its result to HTML and Paste Values', async () => {
+    const { value } = await open();
+    await type(0, 4, '=40+2');
+    await waitFor(() => expect(cellAt(0, 4)).toHaveTextContent('42'), { timeout: 1000 });
+    select(0, 4);
+    const data = clipboard('copy');
+    expect(data['text/plain']).toBe('=40+2');
+    expect(data['text/html']).toContain('<td>42</td>');
+    select(1, 4);
+    fireEvent.keyDown(cellAt(1, 4), { key: 'v', ctrlKey: true, shiftKey: true });
+    clipboard('paste', data);
+    await waitFor(() => expect(value(1, 4)).toBe(42), { timeout: 1000 });
+  });
+
+  test('a cut blank clears the destination', async () => {
+    const { value } = await open();
+    await type(0, 4, '');
+    select(0, 4);
+    const data = clipboard('cut');
+    select(1, 4);
+    clipboard('paste', data);
+    await waitFor(() => expect(value(1, 4)).toBe(''), { timeout: 1000 });
+  });
+
   test('paste values only keeps external formula text literal through export', async () => {
     const { doc } = await open();
     select(0, 4);

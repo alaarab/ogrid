@@ -51,7 +51,9 @@ function fromDraft(kind: ConditionFilterKind, draft: ConditionDraft): IFilterCon
     const trimmed = text.trim();
     if (trimmed === '') return undefined;
     if (kind === 'number' || draft.operator === 'top' || draft.operator === 'bottom') {
-      const n = Number(trimmed.replace(/,/g, ''));
+      const digits = trimmed.replace(/,/g, '');
+      const n = Number(digits);
+      if (Math.abs(n) > Number.MAX_SAFE_INTEGER && /^[+-]?\d+$/.test(digits)) return digits;
       return Number.isFinite(n) ? n : trimmed;
     }
     return kind === 'text' ? text : trimmed;

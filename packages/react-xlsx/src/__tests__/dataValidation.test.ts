@@ -33,6 +33,53 @@ function source() {
   return wb;
 }
 describe('XLSX data validation', () => {
+  it('checks cycles through an unopened sheet before evaluating the first proposed formula', async () => {
+    const wb = new Workbook();
+    const one = wb.addWorksheet('One');
+    one.getCell('A1').value = 1;
+    one.getCell('A1').dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0] };
+    wb.addWorksheet('Two').getCell('A1').value = { formula: 'One!A1', result: 1 };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    const { engine, accessor } = doc.formulaEngine('One')!;
+    const cell = { col: 0, row: 0 };
+    const value = '=IF(TRUE,1,Two!A1)';
+    const evaluate = engine.createDetachedEvaluator(accessor, { home: 'One', proposed: { ...cell, value } });
+    expect(evaluate(value, cell, cell)).toMatchObject({ type: '#CIRC!' });
+    expect(doc.isLoaded('Two')).toBe(false);
+  });
+
+  it('loads uncached choices from an unopened sheet on the first dropdown read', async () => {
+    const wb = new Workbook();
+    const one = wb.addWorksheet('One');
+    one.getCell('A1').value = 1;
+    one.getCell('A1').dataValidation = { type: 'list', formulae: ['Two!$A$1:$A$2'] };
+    const two = wb.addWorksheet('Two');
+    two.getCell('A1').value = { formula: '1+1' };
+    two.getCell('A2').value = { formula: 'A1+1' };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    const resolve = validationSourceResolver(doc.formulaEngine('One')!);
+    expect(resolve('Two!$A$1:$A$2')).toEqual([2, 3]);
+    expect(doc.isLoaded('Two')).toBe(false);
+  });
+
+  it('checks the first proposal against formulas on a sheet used only by a validation rule', async () => {
+    const wb = new Workbook();
+    const one = wb.addWorksheet('One');
+    one.getCell('A1').value = 1;
+    one.getCell('A1').dataValidation = { type: 'custom', formulae: ['Two!A1<5'], showErrorMessage: true };
+    wb.addWorksheet('Two').getCell('A1').value = { formula: 'One!A1*2', result: 2 };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    const rule = doc.sheet('One')!.dataValidations[0]!;
+    if (rule.type !== 'custom') throw new Error('Expected a custom rule');
+    const { engine, accessor } = doc.formulaEngine('One')!;
+    const cell = { col: 0, row: 0 };
+    const check = (value: number) => engine.createDetachedEvaluator(accessor, { home: 'One', proposed: { ...cell, value } })(rule.formula, cell, cell);
+    expect(check(10)).toBe(false);
+    expect(check(2)).toBe(true);
+    expect(doc.isLoaded('Two')).toBe(false);
+    expect(engine.getValue(0, 0, 'Two')).toBe(2);
+  });
+
   it('imports every validation type, bounds, messages and per-cell targets from a real file', async () => {
     const wb = await reload(source()), doc = new XlsxWorkbookDocument(wb), state = doc.sheet('Data');
     expect(state?.dataValidations.map((r) => r.type).sort()).toEqual(['custom', 'date', 'decimal', 'list', 'list', 'list', 'textLength', 'time', 'whole']);
@@ -132,6 +179,51 @@ async function saved(doc: XlsxWorkbookDocument) {
 const withHeader = (rows: SheetRow[]): SheetRow[] => [{ __rowIdx: -1 }, ...rows];
 const resolverOf = (workbook: Workbook) => validationSourceResolver(new XlsxWorkbookDocument(workbook).formulaEngine('Data')!);
 describe('validation review regressions', () => {
+  it('inserts inside a continuous validation across the old display boundary', async () => {
+    const wb = new Workbook(), sheet = wb.addWorksheet('S');
+    sheet.getCell('A1').value = 1;
+    sheet.dataValidations.add('A1:A200', { type: 'whole', operator: 'between', formulae: [1, 10] });
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    doc.keepRoom();
+    doc.setDataValidations('S', [...doc.sheet('S')!.dataValidations,
+      { type: 'list', columnIds: ['B'], rows: { start: 0, end: 0 }, values: ['Yes', 'No'] },
+    ]);
+    doc.makeRoom('S', { rowCount: 120 });
+    doc.insertRows('S', 100);
+    const out = (await reload(doc.toWorkbook())).getWorksheet('S')!;
+    for (const row of [100, 101, 102, 201]) expect(out.getCell(row, 1).dataValidation?.type).toBe('whole');
+    expect(out.getCell('B1').dataValidation?.type).toBe('list');
+  });
+
+  it('keeps original validations in new rows and columns through undo and redo', async () => {
+    const wb = new Workbook(), sheet = wb.addWorksheet('S');
+    sheet.getCell('A1').value = 1;
+    sheet.dataValidations.add('A1:A200 AA1:AA200', { type: 'whole', operator: 'between', formulae: [1, 10] });
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    doc.keepRoom();
+    doc.setDataValidations('S', [...doc.sheet('S')!.dataValidations,
+      { type: 'list', columnIds: ['B'], rows: { start: 0, end: 0 }, values: ['Yes', 'No'] },
+    ]);
+    expect(doc.makeRoom('S', { rowCount: 120, columnCount: 27 })).toBe(true);
+    const check = async (edited: boolean) => {
+      const state = doc.sheet('S')!;
+      const validator = createDataValidator(state.dataValidations, { items: state.rows, columns: state.columns });
+      const saved = (await reload(doc.toWorkbook())).getWorksheet('S')!;
+      for (const column of ['A', 'AA']) {
+        expect(validator.isValid(state.rows[119]!, column, 119, 11)).toBe(false);
+        for (const row of [100, 120, 200]) {
+          expect(saved.getCell(column + row).dataValidation).toMatchObject({ type: 'whole', formulae: [1, 10] });
+        }
+      }
+      expect(saved.getCell('B1').dataValidation?.type).toBe(edited ? 'list' : undefined);
+    };
+    await check(true);
+    doc.undo('S');
+    await check(false);
+    doc.redo('S');
+    await check(true);
+  });
+
   it('round-trips an unrestricted input prompt without a type attribute', async () => {
     const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Data');
     ws.addRows([['Value'], [42]]);

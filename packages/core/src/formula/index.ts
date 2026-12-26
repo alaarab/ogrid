@@ -77,6 +77,7 @@ export {
   shiftFormulaReferences,
   shiftFormulaCells,
   moveFormulaReferences,
+  movedRange,
 } from './referenceRewriter';
 export type { StructureAxis, IFormulaReference, ILocatedReference, IReferenceOptions } from './referenceRewriter';
 

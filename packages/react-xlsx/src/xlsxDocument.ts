@@ -20,7 +20,6 @@ import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type Shee
 import { sameValue, setOrDelete, SheetState, type SheetEdits, type SheetView, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
 import { encodeAddress, intersects, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
-import { FormulaValue } from './workbook/cells';
 import { moveIndex, moveSpan } from './workbook/references';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
@@ -32,8 +31,8 @@ type Op =
   | { t: 'cell'; rowId: number; columnId: string; before: unknown; after: unknown }
   | { t: 'styles'; cells: StyleChange[] }
   | { t: 'merges'; before: IMergedCell[]; after: IMergedCell[] }
-  | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
-  | { t: 'validations'; before: IDataValidationRule<SheetRow>[]; after: IDataValidationRule<SheetRow>[] }
+  | { t: 'notes'; size: SheetSize; before: ICellNote[]; after: ICellNote[] }
+  | { t: 'validations'; size: SheetSize; before: IDataValidationRule<SheetRow>[] | undefined; after: IDataValidationRule<SheetRow>[] }
   | { t: 'structure'; step: StructureStep };
 
 interface StyleChange { key: string; before: XlsxCellStyle | undefined; after: XlsxCellStyle | undefined }
@@ -164,7 +163,7 @@ export class XlsxWorkbookDocument {
   private get calculated(): Calculator {
     if (this.calculator) return this.calculator;
     // Somebody can have changed the workbook before the document got it.
-    const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moves.length > 0
+    const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moveKinds.size > 0
       || this.workbook.worksheets.some((sheet) => sheet.opened?.edited);
     const calculator = new Calculator(this.current, {
       stateOf: (name) => this.sheets.get(name), isStale, since: this.since, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined,
@@ -324,12 +323,16 @@ export class XlsxWorkbookDocument {
     if (now.rowCount >= needed.rowCount + 5 && now.columnCount > needed.columnCount) return false;
     const size = sizeWithRoom(needed, this.options);
     if (!size || (size.rowCount <= now.rowCount && size.columnCount <= now.columnCount)) return false;
-    this.extents.set(sheetName, { rowCount: Math.max(size.rowCount, now.rowCount), columnCount: Math.max(size.columnCount, now.columnCount) });
+    this.extendSheet(sheetName, state, size);
+    this.emit();
+    return true;
+  }
+
+  private extendSheet(sheetName: string, state: SheetState, size: SheetSize): void {
+    this.extents.set(sheetName, { rowCount: Math.max(size.rowCount, state.lastRow), columnCount: Math.max(size.columnCount, state.columns.length) });
     const next = this.reopen(sheetName, state.source.formatting.headerPromoted);
     next.extend(state);
     this.sheets.set(sheetName, next);
-    this.emit();
-    return true;
   }
 
   // ---- Edits ------------------------------------------------------------------
@@ -377,7 +380,7 @@ export class XlsxWorkbookDocument {
       }
       case 'merges': state.merges = op[direction]; break;
       case 'notes': state.notes = op[direction]; break;
-      case 'validations': state.dataValidations = op[direction]; break;
+      case 'validations': state.dataValidations = state.validationsForSize(op[direction], op.size); break;
       case 'structure':
         if (direction === 'before') this.undoStep(op.step);
         else this.takeStep(op.step);
@@ -488,7 +491,7 @@ export class XlsxWorkbookDocument {
       const to = newPlaces.get(key);
       return to ? [{ ...note, rowId: to.row - state.offset, columnId: state.columns[to.col]?.columnId ?? note.columnId }] : covered.has(key) ? [] : [note];
     });
-    this.restyle(state, looks, state.notes.some((note, i) => note !== notes[i]) ? [{ t: 'notes', before: state.notes, after: notes }] : []);
+    this.restyle(state, looks, state.notes.some((note, i) => note !== notes[i]) ? [{ t: 'notes', size: { rowCount: state.lastRow, columnCount: state.columns.length }, before: state.notes, after: notes }] : []);
     this.openBatch();
     this.changeWorkbook(sheetName, { kind: 'cells', cells });
   }
@@ -580,7 +583,8 @@ export class XlsxWorkbookDocument {
   setNotes(sheetName: string, notes: ICellNote[]): void {
     const state = this.state(sheetName);
     if (!state || notes === state.notes) return;
-    this.commit(state, [{ t: 'notes', before: state.notes, after: notes }]);
+    const size = { rowCount: state.lastRow, columnCount: state.columns.length };
+    this.commit(state, [{ t: 'notes', size, before: state.notes, after: notes }]);
   }
 
   /** Insert blank data rows before a zero-based grid index (below any promoted header). */
@@ -756,7 +760,10 @@ export class XlsxWorkbookDocument {
   /** Replace validation rules; changes are undoable and exported as Excel validations. */
   setDataValidations(sheetName: string, rules: IDataValidationRule<SheetRow>[]): void {
     const state = this.state(sheetName);
-    if (state && rules !== state.dataValidations) this.commit(state, [{ t: 'validations', before: state.dataValidations, after: rules }]);
+    if (!state || rules === state.dataValidations) return;
+    const size = { rowCount: state.lastRow, columnCount: state.columns.length };
+    const before = state.dataValidations === state.source.dataValidations ? undefined : state.dataValidations;
+    this.commit(state, [{ t: 'validations', size, before, after: rules }]);
   }
 
   /** Record a column resize from the grid (pixels). Not part of undo history, like the grid's own resizes. */
@@ -821,8 +828,12 @@ export class XlsxWorkbookDocument {
     const copied = new Set<SheetState>();
     for (const { sheetName, op } of entries) {
       // A structure snapshot predates sheets first opened after that edit.
-      if (!this.state(sheetName)) continue;
+      const current = this.state(sheetName);
+      if (!current) continue;
       if (op.t === 'cell') this.makeRoomFor(sheetName, op.rowId, op.columnId);
+      if ((op.t === 'notes' || op.t === 'validations') && (op.size.rowCount > current.lastRow || op.size.columnCount > current.columns.length)) {
+        this.extendSheet(sheetName, current, op.size);
+      }
       const state = this.sheets.get(sheetName);
       if (!state) continue;
       if (!copied.has(state)) {
@@ -863,6 +874,8 @@ export class XlsxWorkbookDocument {
     return this.current !== this.workbook || [...this.sheets.values()].some((state) => state.hasNewMerges || state.changedCells().length > 0);
   }
   private finish(): Workbook {
+    // The export is a copy. Keep the processed source parts for the next edit as well.
+    this.current.source?.applyMoves?.(this.current);
     const { workbook, isEdited } = this.write();
     this.calculated.writeTo(workbook, isEdited);
     // Excel knows functions that this doesn't.
@@ -906,7 +919,7 @@ export class XlsxWorkbookDocument {
     // What an array formula filled goes with it. It comes first, as somebody can have put something there.
     for (const { cell } of changes) {
       const block = isCalculated(cell.stored) ? arrayBlock(cell.stored) : undefined;
-      if (block) clearCells(sheet, block);
+      if (block) sheet.content.clearArrayChildren(block);
     }
     // An array formula gives up its block when somebody put something in there. Nothing is to fill the block again.
     const isInside = ({ row, col }: Cell, { anchorRow, anchorCol, endRow, endCol }: ISpillRange) => row > anchorRow && row <= endRow + 1 && col > anchorCol && col <= endCol + 1;
@@ -914,7 +927,7 @@ export class XlsxWorkbookDocument {
       const anchor = sheet.findCell(range.anchorRow + 1, range.anchorCol + 1);
       const inside = changes.filter(({ cell }) => isInside(cell, range));
       if (!anchor || !isCalculated(anchor.stored) || inside.some(({ cell }) => cell === anchor) || inside.every(({ value }) => isBlank(value))) continue;
-      clearCells(sheet, { top: range.anchorRow + 1, left: range.anchorCol + 1, bottom: range.endRow + 1, right: range.endCol + 1 });
+      sheet.content.clearArrayChildren({ top: range.anchorRow + 1, left: range.anchorCol + 1, bottom: range.endRow + 1, right: range.endCol + 1 });
       anchor.stored = anchor.stored.with({ array: anchor.address });
     }
     const formulas = new FileFormulas(sheet);
@@ -927,14 +940,15 @@ export class XlsxWorkbookDocument {
       }
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
+      // The block changes above already account for edits, including those replayed by undo and redo.
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      if (formula !== undefined) cell.value = formulas.write(formula, cell.row, cell.col);
-      else cell.value = isKeptText(value) ? value.slice(1) : cellInput(value);
+      if (formula !== undefined) cell.setCachedValue(formulas.write(formula, cell.row, cell.col));
+      else cell.setCachedValue(isKeptText(value) ? value.slice(1) : cellInput(value));
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.
       merges.removeCrossing(range);
-      clearCells(sheet, range, true);
+      clearCells(sheet, range);
       merges.add(range);
     }
     return changes.map(({ cell, value }) => ({ cell, isKept: isKeptText(value) }));
@@ -994,10 +1008,10 @@ function moveView({ widths, heights, frozen }: SheetView, axis: StructureAxis, a
 }
 
 /** Empty a block except for its first cell. */
-function clearCells(sheet: Worksheet, { top, left, bottom, right }: Range, withFormulas = false): void {
+function clearCells(sheet: Worksheet, { top, left, bottom, right }: Range): void {
   for (const { cells, number } of sheet.content.rows.within(top, bottom)) {
     for (const cell of cells.slice(left - 1, right)) {
-      if (cell && cell.stored !== null && (number > top || cell.col > left) && (withFormulas || !(cell.stored instanceof FormulaValue))) cell.value = null;
+      if (cell && cell.stored !== null && (number > top || cell.col > left)) cell.setCachedValue(null);
     }
   }
 }

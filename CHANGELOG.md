@@ -120,6 +120,39 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- When `clipboardFormatter` hides a value with `''`, cutting leaves that cell in place. Its destination stays unchanged unless the same cut moves the destination's own value elsewhere. Overlapping cuts also protect the chain of cells that would overwrite a hidden value.
+- `clipboardFormatter` replacements apply to formulas in plain text, HTML and Paste Values. Returning the formula itself keeps the usual formula and result handling.
+- Dragging a range elsewhere does nothing when one of its cells can't be cleared, instead of overwriting the destination and keeping the original.
+- A validation list that points outside the sheet is empty instead of freezing the page.
+- Numeric columns keep large `bigint` values exact when cutting and pasting. Sorting and number filters compare large integers supplied as `bigint` or decimal text exactly, including average filters on whole numbers.
+- A pasted date is a copy, so changing it in place no longer changes the cell it came from.
+- Typed dates that don't exist, such as `2026-02-30T10:00:00Z`, are refused instead of becoming a day in March.
+- Changing the array of events passed to or returned by `UndoRedoStack` no longer changes the history.
+- Formulas follow a range that is cut and pasted or dragged only when every cell of it moved. When a destination refused its cell, `=SUM(A1:A3)` could point at the wrong cells.
+- `CUMIPMT` and `CUMPRINC` give `#NUM!` for periods too large to count instead of calculating forever.
+- `LOOKUP` with fewer results than values is recalculated when a cell past the end of the results changes.
+- Filtering rows also recalculates formulas that reach a `SUBTOTAL` through `INDIRECT` or `OFFSET`.
+- A validation formula that goes through another sheet sees the proposed value instead of the current one.
+- `XLOOKUP` with bounded ranges of different lengths gives `#VALUE!`, as in Excel.
+- Defining or changing a name keeps the saved results of formulas that OGrid can't calculate.
+- A paste, fill or edit of several cells that waits for an answer to a validation warning is dropped when the rows, columns or values it was about changed meanwhile. An edit of one cell follows its row, also after a sort, unless the cell got another value.
+- A cut is only moved when the clipboard still holds it. Copying the same text in another grid used to clear the cut cells.
+- Pasting from the menu does nothing when the selection, the sort order, the page or the columns changed while the browser asked for the clipboard.
+- A paste that goes on over the next page skips the cells covered by a merge there.
+- Pasting over a selection of a million rows of which few are loaded no longer freezes the page.
+- An editor that commits late, a menu paste and a validation dialog no longer reach another record, page, sheet or data source than the one they were opened on.
+- Undoing a deleted row puts it back where it was, also after rows were dragged or sorted again. Each sheet keeps its own row order.
+- While the next server page loads, the old rows keep their own formulas. Changing the source and the page together loads once.
+- **While another server page loads**, the previous rows stay visible and read-only. You can still select them with the keyboard or grid API and copy them. Pointer selection resumes when loading finishes.
+- **Data source classes** (`dataSource={new MySource(url)}`) are told apart by the object. Two instances with the same visible fields counted as one, and the grid kept the rows of the first.
+- An editor that answers late, after it was closed or opened again, no longer writes into the cell.
+- With row dragging on, inserting and deleting rows moves formulas and validation with the right rows, also on undo.
+- Dragging or double-clicking the fill handle leaves the hidden cells of a merge alone, as Ctrl+D did.
+- Lazy sources keep the row being edited while you scroll far away, and formulas keep their rows when row or cell dragging is on.
+- Enter in an empty rich select list does nothing instead of choosing an undefined value.
+- **Excel sheets** (`@alaarab/ogrid-react-xlsx`): formulas see every row and column of a CSV opened with a limit. Data validation outside the displayed part survives edits, undo and export. Formulas that name their own sheet move with the rest when a header row is added. Shared formulas can be written after their first row has been streamed. Long editing sessions no longer keep every structural change in memory, and charts, pivot tables and controls keep following them.
+- **MCP bridge** (`@alaarab/ogrid-mcp`): a cell edit that waited while the grid was sorted or filtered is refused instead of changing another record. Grids that supply `getRowId` are protected.
+- **Excel workbook model** (`@alaarab/ogrid-react-xlsx`): inserting or deleting rows in a CSV opened with a row or column limit no longer mixes up the part that was not loaded. Editing a table keeps the links, notes, comment threads and cell metadata of its rows. Writing a whole row or column no longer overwrites a merged block. Deleting the cell that owns an array formula clears its results. What-if tables follow inserted and deleted rows, and a duplicated formula is calculated again. A row number outside Excel's range is refused at once.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.

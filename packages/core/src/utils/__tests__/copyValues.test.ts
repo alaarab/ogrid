@@ -25,6 +25,75 @@ function copyRow(row: Row, columns: IColumnDef<Row>[], onto: Row = {}): Row {
 }
 
 describe('copy and paste in the grid', () => {
+  it('keeps the computed value when a formatter returns the formula itself', () => {
+    const items: Row[] = [{ a: '=40+2' }, {}];
+    const columns = [column('a', { clipboardFormatter: value => String(value) })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
+    expect(formatSelectionAsTsv(items, columns, range, options)).toBe('=40+2');
+    const values = formatSelectionAsTsv(items, columns, range, { ...options, valuesOnly: true });
+    expect(values).toBe('42');
+    const cells = copyCells(items, columns, range, options.getFormulaValue);
+    expect(applyPastedValues([[values]], 1, 0, items, columns, undefined, undefined, cells)[0]?.newValue).toBe(42);
+    const separate = [column('a', { clipboardFormatter: options.getFormula })];
+    expect(copyCells([{}], separate, range, options.getFormulaValue, undefined, options.getFormula)[0]?.[0]?.value).toBe(42);
+  });
+
+  it.each(['***', 'formatted'])('uses the formula replacement %s in every clipboard format', replacement => {
+    const items: Row[] = [{ a: '=40+2' }, {}];
+    const columns = [column('a', { clipboardFormatter: () => replacement })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
+    expect(formatSelectionAsTsv(items, columns, range, options)).toBe(replacement);
+    const values = formatSelectionAsTsv(items, columns, range, { ...options, valuesOnly: true });
+    expect(parseHtmlClipboard(formatTsvAsHtmlTable(values))).toEqual([[replacement]]);
+    const cells = copyCells(items, columns, range, options.getFormulaValue);
+    expect(cells).toEqual([[undefined]]);
+    expect(applyPastedValues([[values]], 1, 0, items, columns, undefined, undefined, cells)[0]?.newValue).toBe(replacement);
+  });
+
+  it('pastes a date independently of the matching select option', () => {
+    const option = new Date('2024-01-01T09:30:00Z');
+    const columns = [column('at', { type: 'date', cellEditor: 'select', cellEditorParams: { values: [option] } })];
+    const pasted = copyRow({ at: option }, columns).at as Date;
+    expect(pasted).toEqual(morning);
+    pasted.setUTCDate(9);
+    expect(option).toEqual(morning);
+  });
+
+  it('keeps a hidden formula and its result out of text, HTML, stored cells and Paste Values', () => {
+    const items: Row[] = [{ a: '=40+2' }, { a: 'keep' }];
+    const columns = [column('a', { clipboardFormatter: () => '' })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
+    const text = formatSelectionAsTsv(items, columns, range, options);
+    const values = formatSelectionAsTsv(items, columns, range, { ...options, valuesOnly: true });
+    const cells = copyCells(items, columns, range, options.getFormulaValue);
+    expect(parseTsvClipboard(text)).toEqual([['']]);
+    expect(parseHtmlClipboard(formatTsvAsHtmlTable(values))).toEqual([['']]);
+    expect(cells).toEqual([[undefined]]);
+    const events = applyPastedValues(parseTsvClipboard(values), 1, 0, items, columns, undefined, undefined, cells);
+    expect(events.map(event => event.newValue)).toEqual(['']);
+  });
+
+  it('snapshots dates on copy and gives each paste its own date', () => {
+    const original = new Date('2024-01-01T09:30:00Z');
+    const items: Row[] = [{ at: original }, {}, {}];
+    const columns = [column('at', { type: 'date' })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const cells = copyCells(items, columns, range);
+    const text = parseTsvClipboard(formatSelectionAsTsv(items, columns, range));
+    const paste = (row: number) => applyPastedValues(text, row, 0, items, columns, undefined, undefined, cells)[0]?.newValue as Date;
+    original.setUTCDate(9);
+    const first = paste(1);
+    expect(first).toEqual(morning);
+    first.setUTCDate(15);
+    const second = paste(2);
+    expect(second).toEqual(morning);
+    expect(second).not.toBe(cells[0]?.[0]?.value);
+    expect(original.getUTCDate()).toBe(9);
+  });
+
   it('keeps what is stored and not what is shown', () => {
     const columns = [
       column('usd', { type: 'numeric', valueFormatter: (v) => `$${Number(v).toLocaleString('en-US')}` }),

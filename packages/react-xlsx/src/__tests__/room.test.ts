@@ -71,6 +71,25 @@ describe('blank rows and columns after the data', () => {
     expect(size()[0]).toBeGreaterThan(500);
   });
 
+  test.each(['notes', 'validations'])('redo restores room for %s before the next edit', async (first) => {
+    const { doc, size } = open([[1]], { headerRow: 'none' });
+    doc.insertRows('S', 0);
+    doc.makeRoom('S', { rowCount: 500, columnCount: 40 });
+    const extent = size();
+    const note = () => doc.setNotes('S', [{ rowId: 499, columnId: 'AN', text: 'Keep' }]);
+    const rule = () => doc.setDataValidations('S', [{ type: 'list', columnIds: ['A'], rows: { start: 499, end: 499 }, values: ['Yes', 'No'] }]);
+    const steps = first === 'notes' ? [note, rule] : [rule, note];
+    for (const step of steps) { step(); await Promise.resolve(); }
+    for (let i = 0; i < 3; i++) doc.undo('S');
+    doc.redo('S');
+    doc.redo('S');
+    expect(size()).toEqual(extent);
+    doc.redo('S');
+    const out = (await workbookFromBlob(await doc.toBlob())).getWorksheet('S')!;
+    expect(out.getCell('AN500').note?.texts[0]?.text).toBe('Keep');
+    expect(out.getCell('A500').dataValidation?.type).toBe('list');
+  });
+
   test('limits hold, and a sheet that was cut gets none', () => {
     const rows = Array.from({ length: 50 }, (_, i) => [i, i]);
     expect(open(rows, { headerRow: 'none', maxRows: 60, maxCols: 3 }).size()).toEqual([60, 3]);

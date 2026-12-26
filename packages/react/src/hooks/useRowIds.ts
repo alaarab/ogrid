@@ -1,6 +1,17 @@
 import { useMemo, useRef } from 'react';
 import type { RowId } from '../types';
 
+/** Compare displayed positions only when a grid replaced its arrays. */
+export function sameOrder<T>(before: readonly T[], after: readonly T[], id?: (value: T) => unknown): boolean {
+  if (before === after) return true;
+  if (before.length !== after.length) return false;
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i], b = after[i];
+    if (a !== b && (!id || a === undefined || b === undefined || id(a) !== id(b))) return false;
+  }
+  return true;
+}
+
 /** Ids of rows by place. A windowed source has holes for the rows that aren't loaded. */
 export type RowIdList = readonly (RowId | undefined)[];
 

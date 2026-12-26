@@ -8,6 +8,8 @@ const EMPTY_SET: ReadonlySet<CellKey> = Object.freeze(new Set<CellKey>());
  * expanded into one dependency per cell: `=SUM(A1:A100000)` is one entry.
  */
 export interface IRangeDependency {
+  /** Changes require recalculation, but only evaluation can tell which cell is read. */
+  invalidateOnly?: boolean;
   sheet?: string;
   minRow: number;
   maxRow: number;
@@ -18,6 +20,12 @@ export interface IRangeDependency {
 interface RangeEntry {
   owner: CellKey;
   range: IRangeDependency;
+}
+
+/** During planning, possible reads enqueue a formula without ordering it after the whole range. */
+function addOwner({ owner, range }: RangeEntry, owners: CellKey[], invalidate?: (owner: CellKey) => void): void {
+  if (range.invalidateOnly && invalidate) invalidate(owner);
+  else owners.push(owner);
 }
 
 /** Ranges spanning more columns than this skip the per-column index. */
@@ -129,7 +137,7 @@ export class DependencyGraph {
       if (ranges.length === 0) return false;
       const { col, row, sheet } = fromCellKey(key);
       for (const range of ranges) {
-        if (rangeContains(range, col, row, sheet)) return true;
+        if (!range.invalidateOnly && rangeContains(range, col, row, sheet)) return true;
       }
       return false;
     };
@@ -141,7 +149,7 @@ export class DependencyGraph {
     const stack: CellKey[] = [cell];
     while (stack.length > 0) {
       const current = stack.pop() as CellKey;
-      for (const dependent of this.collectDependents(current)) {
+      for (const dependent of this.collectDependents(current, () => undefined)) {
         if (visited.has(dependent)) continue;
         if (hits(dependent)) return true;
         visited.add(dependent);
@@ -241,7 +249,7 @@ export class DependencyGraph {
   }
 
   /** Owners of ranges that contain `cell`. */
-  private rangeDependentsOf(cell: CellKey): CellKey[] {
+  private rangeDependentsOf(cell: CellKey, invalidate?: (owner: CellKey) => void): CellKey[] {
     if (this.rangeDependencies.size === 0) return [];
     const { col, row, sheet } = fromCellKey(cell);
     const sheetKey = sheet ?? '';
@@ -249,22 +257,22 @@ export class DependencyGraph {
     const candidates = this.rangesByColumn.get(sheetKey)?.get(col);
     if (candidates) {
       for (const entry of candidates) {
-        if (row >= entry.range.minRow && row <= entry.range.maxRow) owners.push(entry.owner);
+        if (row >= entry.range.minRow && row <= entry.range.maxRow) addOwner(entry, owners, invalidate);
       }
     }
     const wide = this.wideRanges.get(sheetKey);
     if (wide) {
       for (const entry of wide) {
-        if (rangeContains(entry.range, col, row, sheet)) owners.push(entry.owner);
+        if (rangeContains(entry.range, col, row, sheet)) addOwner(entry, owners, invalidate);
       }
     }
     return owners;
   }
 
   /** Direct dependents (cell refs + ranges), deduplicated, as an array. */
-  private collectDependents(cell: CellKey): CellKey[] {
+  private collectDependents(cell: CellKey, invalidate: (owner: CellKey) => void): CellKey[] {
     const direct = this.dependents.get(cell);
-    const viaRanges = this.rangeDependentsOf(cell);
+    const viaRanges = this.rangeDependentsOf(cell, invalidate);
     if (viaRanges.length === 0) return direct ? Array.from(direct) : [];
     const all = new Set<CellKey>(direct);
     for (const owner of viaRanges) all.add(owner);
@@ -317,7 +325,7 @@ export class DependencyGraph {
     const getDeps = (cell: CellKey): CellKey[] => {
       let list = dependentsOf.get(cell);
       if (!list) {
-        list = this.collectDependents(cell);
+        list = this.collectDependents(cell, enqueue);
         dependentsOf.set(cell, list);
       }
       return list;
@@ -326,33 +334,19 @@ export class DependencyGraph {
     // Step 1: Collect all transitively affected cells via BFS on dependents
     const affected = new Set<CellKey>();
     const bfsQueue: CellKey[] = [];
-    if (alsoRecalc) {
-      for (const cell of alsoRecalc) {
-        if (!affected.has(cell)) {
-          affected.add(cell);
-          bfsQueue.push(cell);
-        }
-      }
-    }
-    for (const changed of changedCells) {
-      for (const dep of getDeps(changed)) {
-        if (!affected.has(dep)) {
-          affected.add(dep);
-          bfsQueue.push(dep);
-        }
-      }
-    }
+    const enqueue = (cell: CellKey) => {
+      if (affected.has(cell)) return;
+      affected.add(cell);
+      bfsQueue.push(cell);
+    };
+    if (alsoRecalc) for (const cell of alsoRecalc) enqueue(cell);
+    for (const changed of changedCells) for (const dep of getDeps(changed)) enqueue(dep);
 
     let head = 0;
     while (head < bfsQueue.length) {
       const current = bfsQueue[head++];
       if (current === undefined) continue;
-      for (const dep of getDeps(current)) {
-        if (!affected.has(dep)) {
-          affected.add(dep);
-          bfsQueue.push(dep);
-        }
-      }
+      for (const dep of getDeps(current)) enqueue(dep);
     }
 
     if (affected.size === 0) {

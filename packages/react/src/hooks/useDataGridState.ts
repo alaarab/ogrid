@@ -251,7 +251,7 @@ export interface UseDataGridStateResult<T> {
   pinning: DataGridPinningState;
   /** Find & Replace panel state and the Ctrl+F / Ctrl+H handler. */
   findReplace: DataGridFindReplaceState;
-  validation: DataValidationState<T> & { rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]; change: (rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]) => void; sheetRow: (item: T, displayRow: number) => number };
+  validation: DataValidationState<T> & { editKey?: string; rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]; change: (rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]) => void; sheetRow: (item: T, displayRow: number) => number };
   /** Record an already-applied change in the grid's undo history (no-op when the host owns undo). */
   recordAction: (action: import('./useUndoRedo').UndoableAction) => void;
 }
@@ -310,13 +310,14 @@ export function useDataGridState<T>(
   // Page and sort changes keep the same editing context. A different
   // backend or sheet may have matching row ids with unrelated values.
   const editKey = JSON.stringify([props.sourceGeneration, props.sheetKey]);
+  const pendingEditKey = props.requestKey ?? editKey;
   // --- Shared state hooks (called at orchestrator level to break circular deps) ---
   const {
     editingCell,
     setEditingCell,
     pendingEditorValue,
     setPendingEditorValue,
-  } = useCellEditing(editKey);
+  } = useCellEditing(pendingEditKey);
 
   const { activeCell, setActiveCell: setActiveCellRaw } = useActiveCell(wrapperRef, editingCell, scrollToIndexRef, ACTIVE_CELL_OPTIONS);
 
@@ -426,7 +427,9 @@ export function useDataGridState<T>(
   const flatColumns = useMemo(() => protectedColumns ? rawFlatColumns.map(c => protectedColumns.get(c.columnId) ?? c) : rawFlatColumns, [rawFlatColumns, protectedColumns]);
   const visibleCols = useMemo(() => protectedColumns ? rawVisibleCols.map(c => protectedColumns.get(c.columnId) ?? c) : rawVisibleCols, [rawVisibleCols, protectedColumns]);
 
-  const resolvedLayout = useMemo(() => protectedColumns ? { ...layoutResult.layout, flatColumns, visibleCols } : layoutResult.layout, [layoutResult.layout, protectedColumns, flatColumns, visibleCols]);
+  const resolvedLayout = useMemo(() => protectedColumns || windowedRows
+    ? { ...layoutResult.layout, flatColumns, visibleCols, rowIndexByRowId: rowPlaces }
+    : layoutResult.layout, [layoutResult.layout, protectedColumns, flatColumns, visibleCols, windowedRows, rowPlaces]);
 
   // --- Frozen rows and merged cells (resolved against the displayed rows) ---
   const frozenRows = resolveFrozenRowCount(props.frozenRows, rowItems.length);
@@ -448,6 +451,25 @@ export function useDataGridState<T>(
   }, [mergedCells, isWindowed, visibleCols, livePinned, props.frozenRows]);
   const mergeLayout = useMemo(() => pageMerges?.(rowIndexByRowId, items.length) ?? null,
     [pageMerges, rowIndexByRowId, items.length]);
+  const { clipboardRows, pageSize } = props;
+  const isCoveredOffPage = useMemo(() => {
+    if (!pageMerges || !clipboardRows || typeof pageSize !== 'number' || pageSize <= 0) return undefined;
+    // Cut sources may precede the page or follow it in sheet order. Locate
+    // their displayed page by id, then resolve only the pages touched.
+    let positions: Map<RowId, number> | undefined;
+    const layouts = new Map<number, typeof mergeLayout>();
+    return (item: T, col: number) => {
+      positions ??= buildSheetRowIndex(clipboardRows, getRowId);
+      const index = positions.get(getRowId(item));
+      if (index === undefined) return false;
+      const start = index - index % pageSize;
+      if (!layouts.has(start)) {
+        const page = clipboardRows.slice(start, start + pageSize);
+        layouts.set(start, pageMerges(buildSheetRowIndex(page, getRowId), page.length));
+      }
+      return isCoveredCell(layouts.get(start) ?? null, index - start, col);
+    };
+  }, [pageMerges, clipboardRows, pageSize, getRowId]);
   const mergeLayoutRef = useLatestRef(mergeLayout);
   const colOffsetRef = useLatestRef(colOffset);
   // The active cell of a merged block is always its anchor (top-left) cell.
@@ -513,7 +535,10 @@ export function useDataGridState<T>(
   const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
-  const validation = useDataValidation({ editKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
+  const validation = useDataValidation({
+    editKey: pendingEditKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail,
+    view: { items: rowItems, columns: visibleCols, flatColumns, getRowId, rowPlaces, getFormula, editable },
+  });
 
   // --- 2. Row selection ---
   const rowSelectionResult = useRowSelection({
@@ -548,7 +573,7 @@ export function useDataGridState<T>(
 
   // --- 4. Interaction (selection, keyboard, clipboard, fill handle, undo/redo) ---
   const interactionResult = useDataGridInteraction<T>({
-    items: rowItems, loadedRowIndexes,
+    items: rowItems, loadedRowIndexes, currentPage: props.currentPage,
     visibleCols,
     colOffset,
     hasCheckboxCol,
@@ -582,11 +607,12 @@ export function useDataGridState<T>(
     hasFormula: props.hasFormula,
     setFormula: props.setFormula,
     getFormulaValue: props.getFormulaValue,
-    sheetKey: editKey, sourceGeneration: props.sourceGeneration,
+    sheetKey: editKey, requestKey: pendingEditKey, sourceGeneration: props.sourceGeneration,
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,
     getRowsBelow: props.getRowsBelow,
+    isCoveredOffPage,
     rowInSheet,
     formulaNames: props.formulaNames,
     onCellsMoved: props.onCellsMoved,
@@ -838,7 +864,7 @@ export function useDataGridState<T>(
     },
     recordUndoable: (action) => bridgeStateRef.current.recordAction(action),
   }), [bridgeStateRef]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!gridEditBridgeRef) return;
     gridEditBridgeRef.current = gridEditBridge;
     return () => {
@@ -998,7 +1024,7 @@ export function useDataGridState<T>(
     viewModels: viewModelsState,
     pinning: layoutResult.pinning,
     findReplace,
-    validation: { ...validation, ...validationRules, sheetRow: validationSheetRow },
+    validation: { ...validation, ...validationRules, editKey: pendingEditKey, sheetRow: validationSheetRow },
     recordAction: interactionResult.recordAction,
   };
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { createDataValidator, replaceDataValidationRange, validationDateSerial } from '../dataValidation';
 import { FormulaEngine } from '../../formula/formulaEngine';
 import type { IDataValidationRule, DataValidationOperator, IColumnDef } from '../../types';
@@ -12,6 +14,24 @@ const cases: [DataValidationOperator, number, number][] = [
   ['greaterThan', 3, 2], ['lessThan', 1, 2], ['greaterThanOrEqual', 2, 1], ['lessThanOrEqual', 2, 3],
 ];
 describe('data validation', () => {
+  it('rejects unsafe and out-of-sheet list addresses without reading cells', async () => {
+    const worker = new Worker(join(import.meta.dirname, 'dataValidation.worker.ts'));
+    const sources = ['=$A$10000000000000000', '=$ZZZZZZZZZZZZ$1', '=A1048577', '=XFE1'];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await new Promise<unknown>((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('List resolution timed out after 1 second')), 1000);
+        worker.once('message', resolve);
+        worker.once('error', reject);
+        worker.postMessage(sources);
+      });
+      expect(result).toEqual({ lists: sources.map(() => []), reads: 0 });
+    } finally {
+      clearTimeout(timer);
+      void worker.terminate();
+    }
+  });
+
   for (const [operator, good, bad] of cases) it(`whole / ${operator} checks inclusive bounds and rejects invalid values`, () => {
     const rule: IDataValidationRule = { type: 'whole', columnIds: ['value'], operator, value: 2, value2: 10 };
     expect(check(rule, good)).toBe(true);

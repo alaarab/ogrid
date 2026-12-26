@@ -5,6 +5,7 @@
 import { processClientSideData } from '../../utils/clientSideData';
 import { buildWorkerSource, extractValueMatrix } from '../../utils/workerSortFilter';
 import type { SortFilterRequest, SortFilterResponse } from '../sortFilterWorker';
+import { toFilterNumber, toSortKey } from '../sortFilterPrimitives';
 import type { IColumnDef, IFilters } from '../../types';
 
 type Row = { id: number; mixed: unknown; when: unknown; tag: unknown };
@@ -79,6 +80,50 @@ const FILTERS: IFilters[] = [
 ];
 
 describe('sort/filter parity: main thread vs worker', () => {
+  it('compares large integers with their exact average in both paths', () => {
+    const n = 9007199254740993n;
+    for (const values of [[n, n], [n - 1n, n], [-n, -n + 1n]]) {
+      const rows: Row[] = values.map((mixed, id) => ({ id, mixed, when: null, tag: null }));
+      for (const operator of ['aboveAverage', 'belowAverage'] as const) {
+        const filter = { type: 'condition' as const, value: { kind: 'number' as const, conditions: [{ operator }] } };
+        const expected = values[0] === values[1] ? [] : [operator === 'aboveAverage' ? 1 : 0];
+        expect(processClientSideData(rows, columns, { mixed: filter }).map(row => row.id)).toEqual(expected);
+        expect(runWorkerSource({ ...toWorkerRequest(rows, {}), filters: { 0: filter } })).toEqual(expected);
+      }
+    }
+  });
+
+  it('preserves bigint keys alongside numbers in an untyped column', () => {
+    const rows: Row[] = [9007199254740993n, 9007199254740994].map((mixed, id) => ({ id, mixed, when: null, tag: null }));
+    const request = toWorkerRequest(rows, {}, 'mixed', 'asc');
+    expect(request.values[0][0]).toBe(9007199254740993n);
+    expect(processClientSideData(rows, columns, {}, 'mixed', 'asc').map(row => row.id)).toEqual([0, 1]);
+    expect(runWorkerSource(structuredClone(request))).toEqual([0, 1]);
+  });
+
+  it('keeps numbers and safe integers on numeric keys', () => {
+    for (const input of [1.25, 1e20, 9007199254740991n, '-009007199254740991']) {
+      expect(toFilterNumber(input)).toBe(Number(input));
+      expect(toSortKey(input, true)).toBe(Number(input));
+    }
+  });
+
+  it('sorts and filters adjacent large integers exactly, including worker text keys', () => {
+    const numeric: IColumnDef<{ n: bigint | string | number }>[] = [{ columnId: 'n', name: 'N', type: 'numeric' }];
+    const filter = { type: 'condition' as const, value: { kind: 'number' as const, conditions: [{ operator: 'equals' as const, value: '9007199254740992' }] } };
+    for (const values of [[9007199254740993n, 9007199254740992n], ['9007199254740993', '9007199254740992'], [9007199254740993n, 2 ** 53]]) {
+      const rows = values.map(n => ({ n }));
+      const request: SortFilterRequest = {
+        type: 'sort-filter', requestId: 1, values: extractValueMatrix(rows, numeric),
+        columnMeta: [{ type: 'numeric', index: 0 }], filters: {},
+      };
+      expect(processClientSideData(rows, numeric, {}, 'n', 'asc')).toEqual([rows[1], rows[0]]);
+      expect(runWorkerSource({ ...request, sort: { columnIndex: 0, direction: 'asc' } })).toEqual([1, 0]);
+      expect(processClientSideData(rows, numeric, { n: filter })).toEqual([rows[1]]);
+      expect(runWorkerSource({ ...request, filters: { 0: filter } })).toEqual([1]);
+    }
+  });
+
   for (let seed = 1; seed <= 25; seed++) {
     it(`matches for random dataset #${seed}`, () => {
       const rand = rng(seed);

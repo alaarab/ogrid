@@ -181,10 +181,16 @@ for (const timeZone of ['America/Los_Angeles', 'Asia/Tokyo']) {
         }
       }
       assert.equal(toDateTimestamp('2024-01-15'), Date.UTC(2024, 0, 15));
+      for (const day of ['+010000-01-01', '-000001-12-31']) {
+        assert.equal(toDateTimestamp(day), Date.parse(day + 'T00:00:00Z'));
+        const dates = [{ value: day }];
+        assert.deepEqual(processClientSideData(dates, [column], { value: { type: 'date', value: { from: day, to: day } } }), dates);
+      }
       const rows = [{ value: '2024-01-15T03:00:00Z' }, { value: '2024-01-15' }];
       assert.deepEqual(processClientSideData(rows, [column], {}, 'value', 'asc'), [rows[1], rows[0]]);
     `;
-    const result = spawnSync(process.execPath, ['-e', script], { env: { ...process.env, TZ: timeZone }, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, ['-e', script], { env: { ...process.env, TZ: timeZone }, encoding: 'utf8', timeout: 5000 });
+    if (result.error) throw result.error;
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
   });

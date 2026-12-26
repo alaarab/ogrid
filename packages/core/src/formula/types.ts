@@ -214,7 +214,7 @@ export interface IDetachedEvaluationOptions {
 
 /** Context passed to formula functions during evaluation. */
 export interface IFormulaContext {
-  getCellValue(address: ICellAddress): unknown;
+  getCellValue(address: ICellAddress, fresh?: boolean): unknown;
   getRangeValues(range: ICellRange): unknown[][];
   /** Preserve blank rows/columns for an array expression; aggregations may clip reads. */
   getArrayRangeValues?(range: ICellRange): unknown[][];
@@ -399,6 +399,8 @@ export interface IFormulaEngineConfig {
 
 /** Grid data accessor  -  bridge between FormulaEngine and the grid's data model. */
 export interface IGridDataAccessor {
+  /** Load formulas on sheets read by a validation rule before checking a proposed edit. */
+  prepareFormulas?(): void;
   getCellValue(col: number, row: number): unknown;
   getRowCount(): number;
   getColumnCount(): number;

@@ -23,12 +23,14 @@ import type {
   IFormulaShift,
   IFormulaTable,
 } from './types';
-import { areasOf } from './references';
+import { areasOf, isReference } from './references';
+import { areaOf } from './arguments';
+import { lookupResultCell } from './functions/lookup';
 import { SpillStore } from './spillStore';
 import { FormulaError } from './types';
 import { tokenize } from './tokenizer';
 import { parse } from './parser';
-import { FormulaEvaluator } from './evaluator';
+import { FormulaEvaluator, takesOneValue } from './evaluator';
 import { DependencyGraph } from './dependencyGraph';
 import type { IRangeDependency } from './dependencyGraph';
 import { createBuiltInFunctions } from './functions';
@@ -167,6 +169,31 @@ interface FormulaDependencies {
   visibleRows: boolean;
 }
 
+/** Operators and elementwise functions broadcast to the largest input on each axis. */
+function lookupVectorFits(vector: ASTNode, length: number): boolean {
+  const stack = [vector];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    switch (node.kind) {
+      case 'range':
+        if (Math.abs(node.end.row - node.start.row) >= length || Math.abs(node.end.col - node.start.col) >= length) return false;
+        break;
+      case 'value':
+        if (Array.isArray(node.value) && (node.value.length > length || node.value[0]?.length > length)) return false;
+        break;
+      case 'binaryOp': stack.push(node.left, node.right); break;
+      case 'unaryOp': stack.push(node.operand); break;
+      case 'functionCall': {
+        const { name, args } = node;
+        if (!args.length || !args.every((_, i) => takesOneValue(name, undefined, i))) return false;
+        stack.push(...args);
+        break;
+      }
+      case 'spillRef': case 'name': case 'areas': return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Extract all cell and range references from an AST node (for dependency
  * tracking). Ranges stay ranges: expanding `A1:A100000` into 100k keys made a
@@ -222,7 +249,25 @@ function extractDependencies(node: ASTNode): FormulaDependencies {
             stack.push(arg);
           }
         }
-        if (n.name === 'SUMIF' || n.name === 'AVERAGEIF') {
+        if (n.name === 'LOOKUP' && n.args[1] && n.args[2] && isReference(n.args[2])) {
+          const vector = n.args[1], result = areaOf(n.args[2]);
+          const source = vector.kind === 'value' && Array.isArray(vector.value)
+            ? { rows: vector.value.length, cols: vector.value[0]?.length ?? 0 }
+            : areaOf(vector);
+          if (!result || (!source && !lookupVectorFits(vector, Math.max(result.rows, result.cols)))) {
+            // A calculation decides which cells the result vector can reach.
+            dynamicReferences = true;
+            volatile = true;
+          } else if (source && (result.rows === 1 || result.cols === 1)) {
+            const length = Math.max(source.rows, source.cols);
+            if (length > Math.max(result.rows, result.cols)) {
+              const end = lookupResultCell(result, source.cols > source.rows, length - 1);
+              // The extra cells can invalidate LOOKUP without necessarily being read.
+              const start = lookupResultCell(result, source.cols > source.rows, Math.max(result.rows, result.cols));
+              ranges.push({ sheet: end.sheet, invalidateOnly: true, minRow: start.row, minCol: start.col, maxRow: end.row, maxCol: end.col });
+            }
+          }
+        } else if (n.name === 'SUMIF' || n.name === 'AVERAGEIF') {
           // The third argument is as large as the first, whatever it says.
           const [range, , target] = n.args;
           const at = target?.kind === 'range' ? target.start : target?.kind === 'cellRef' ? target.address : undefined;
@@ -461,7 +506,8 @@ export class FormulaEngine {
 
   /** Rows were hidden or shown, which SUBTOTAL and AGGREGATE can take into account. */
   onRowVisibilityChanged(accessor: IGridDataAccessor = this.lastAccessor ?? NO_CELLS): IRecalcResult {
-    return this.recalculate(this.visibleRowCells, accessor);
+    const cells = this.dynamicReferenceCells.size ? [...this.visibleRowCells, ...this.dynamicReferenceCells] : this.visibleRowCells;
+    return this.recalculate(cells, accessor);
   }
 
   /** Calculate these formulas again, and what depends on them. */
@@ -579,14 +625,25 @@ export class FormulaEngine {
       }
       return deps;
     };
-    const graph = changes.size > 1 ? new DependencyGraph() : this.depGraph;
+    const parsed = new Map<string, ASTNode>();
+    const proposals = [...changes].flatMap(([key, change]) => {
+      if (!change.ast) return [];
+      parsed.set(String(change.value), change.ast);
+      const deps = dependencies(change.ast);
+      this.noteSheets(deps);
+      return [{ key, deps }];
+    });
+    // A cycle can pass through a sheet named only by a proposed formula.
+    if (proposals.length) accessor.prepareFormulas?.();
+    const graph = proposals.length && changes.size > 1 ? new DependencyGraph() : this.depGraph;
     if (graph !== this.depGraph) {
-      for (const [key, ast] of new Map([...this.parsedFormulas, ...[...changes].map(([key, change]) => [key, change.ast] as const)])) if (ast) {
+      for (const [key, ast] of this.parsedFormulas) if (!changes.has(key)) {
         const deps = dependencies(ast);
         graph.setDependencies(key, deps.cells, deps.ranges);
       }
+      for (const { key, deps } of proposals) graph.setDependencies(key, deps.cells, deps.ranges);
     }
-    const circular = [...changes].some(([key, change]) => { if (!change.ast) return false; const deps = dependencies(change.ast); return graph.wouldCreateCycle(key, deps.cells, deps.ranges); });
+    const circular = proposals.some(({ key, deps }) => graph.wouldCreateCycle(key, deps.cells, deps.ranges));
     const localValues = new Map<string, unknown>();
     const localSpills = new SpillStore();
     const active = new Set<string>();
@@ -594,40 +651,48 @@ export class FormulaEngine {
       const key = toCellKey(col, row, home);
       return changes.has(key) ? changes.get(key)?.value : accessor.getCellValue(col, row);
     } };
+    let budgeted: IFormulaContext;
     const readCell = (address: ICellAddress): unknown => {
       const addr = localAddress(address);
-      if (addr.sheet !== home) return baseContext.getCellValue(addr);
-      const key = toCellKey(addr.col, addr.row, home);
+      const key = toCellKey(addr.col, addr.row, addr.sheet);
       if (active.has(key)) return new FormulaError('#CIRC!');
       const change = changes.get(key);
+      if (!change && this.fixed.has(key)) return this.values.get(key);
       const ast = change ? change.ast : this.parsedFormulas.get(key);
       if (change && !ast) return change.value;
+      const source = addr.sheet === home ? rawAccessor : this.sheetAccessors.get(addr.sheet ?? '');
+      if (!source) return new FormulaError('#REF!');
       if (ast) {
         if (localValues.has(key)) return localValues.get(key);
         active.add(key);
         try {
-          const result = this.evaluator.evaluate(ast, { ...context, currentCell: addr });
-          const value = localSpills.put(key, result, rawAccessor, child => changes.get(child)?.ast != null || (!changes.has(child) && this.formulas.has(child)));
+          const result = this.evaluator.evaluate(ast, { ...budgeted, currentCell: addr });
+          const value = localSpills.put(key, result, source, child => changes.get(child)?.ast != null || (!changes.has(child) && this.formulas.has(child)));
           localValues.set(key, value);
           return value;
         } finally { active.delete(key); }
       }
       const owner = localSpills.owners.get(key) ?? this.spills.owners.get(key);
       if (owner) {
+        if (this.fixed.has(owner) && !changes.has(owner)) return this.spills.getValue(key);
         const origin = fromCellKey(owner);
         readCell({ ...origin, absCol: false, absRow: false });
-        return localSpills.owners.has(key) ? localSpills.getValue(key) : rawAccessor.getCellValue(addr.col, addr.row);
+        if (localSpills.owners.has(key)) return localSpills.getValue(key);
       }
-      return accessor.getCellValue(addr.col, addr.row);
+      return addr.sheet === home ? accessor.getCellValue(addr.col, addr.row) : dataValue(source, addr.col, addr.row);
     };
     const readRange = (range: ICellRange, preserveShape = false): unknown[][] => {
-      const source = range.start.sheet ? this.sheetAccessors.get(range.start.sheet) : accessor;
+      const { sheet } = localAddress(range.start);
+      const source = sheet === home ? accessor : this.sheetAccessors.get(sheet ?? '');
       if (!source) return [[new FormulaError('#REF!')]];
       const minRow = Math.min(range.start.row, range.end.row), minCol = Math.min(range.start.col, range.end.col);
       let maxRow = Math.max(range.start.row, range.end.row), maxCol = Math.max(range.start.col, range.end.col);
       if (!preserveShape || isWhole(range)) {
-        const extent = preserveShape ? this.usedExtent(accessor) : this.spillExtent();
-        for (const spill of localSpills.ranges.values()) { extent.row = Math.max(extent.row, spill.endRow); extent.col = Math.max(extent.col, spill.endCol); }
+        const extent = preserveShape ? this.usedExtent(accessor) : this.spillExtent(sheet);
+        for (const spill of localSpills.ranges.values()) {
+          if (!preserveShape && spill.sheet !== sheet) continue;
+          extent.row = Math.max(extent.row, spill.endRow); extent.col = Math.max(extent.col, spill.endCol);
+        }
         maxRow = Math.min(maxRow, Math.max(source.getRowCount() - 1, extent.row));
         maxCol = Math.min(maxCol, Math.max(source.getColumnCount() - 1, extent.col));
       }
@@ -642,10 +707,11 @@ export class FormulaEngine {
     };
     const spillRange = (address: ICellAddress): ICellRange | FormulaError => {
       const addr = localAddress(address);
-      if (addr.sheet !== home) return baseContext.getSpillRange?.(addr) ?? new FormulaError('#REF!');
+      const key = toCellKey(addr.col, addr.row, addr.sheet);
+      if (!changes.has(key) && (this.fixed.has(key) || !this.parsedFormulas.has(key))) return baseContext.getSpillRange?.(addr) ?? new FormulaError('#REF!');
       const value = readCell(addr);
       if (value instanceof FormulaError) return value;
-      const spill = localSpills.ranges.get(toCellKey(addr.col, addr.row, home));
+      const spill = localSpills.ranges.get(key);
       return spill ? { start: { ...address, col: spill.anchorCol, row: address.row }, end: { ...address, col: spill.endCol, row: address.row + spill.endRow - spill.anchorRow } } : new FormulaError('#REF!', 'Cell has no spill range');
     };
     const context: IFormulaContext = changes.size ? {
@@ -653,7 +719,6 @@ export class FormulaEngine {
       getSpillRange: spillRange, getSpillValues: addr => { const range = spillRange(addr); return range instanceof FormulaError ? range : readRange(range, true); },
       getCellFormula: address => { const addr = localAddress(address), key = toCellKey(addr.col, addr.row, addr.sheet); return changes.has(key) ? changes.get(key)?.ast ? String(changes.get(key)?.value) : undefined : baseContext.getCellFormula?.(addr); },
     } : baseContext;
-    const parsed = new Map<string, ASTNode>();
     return (formula, anchor, cell) => {
       if (circular) return new FormulaError('#CIRC!', 'Circular reference detected');
       let ast = parsed.get(formula);
@@ -661,17 +726,32 @@ export class FormulaEngine {
         ast = this.parseFormula(formula, home);
         parsed.set(formula, ast);
         this.noteSheets(extractDependencies(ast));
+        accessor.prepareFormulas?.();
       }
       const shifted = shiftReferences(ast, cell.col - anchor.col, cell.row - anchor.row);
       try {
-        for (const [key, change] of changes) if (change.ast) { const addr = fromCellKey(key); readCell({ ...addr, absCol: false, absRow: false }); }
-        for (const [key, change] of changes) if (formula === change.value && cell.col === change.col && cell.row === change.row) active.add(key);
-        const result = this.evaluator.evaluate(shifted, { ...context, currentCell: { col: cell.col, row: cell.row, absCol: false, absRow: false, sheet: home } });
+        const prepare = changes.size ? (ctx: IFormulaContext) => {
+          // All nested formulas share the rule's work limit and reference resolver.
+          budgeted = ctx;
+          const read = (key: CellKey) => readCell({ ...fromCellKey(key), absCol: false, absRow: false });
+          for (const { key } of proposals) read(key);
+          // A spill can reach cells that had no owner before this edit.
+          if (this.spills.ranges.size) {
+            const plan = this.depGraph.getRecalcPlanBatch([...changes.keys()], this.dynamicReferenceCells);
+            for (const key of plan.order) if (this.spills.ranges.has(key)) read(key);
+          }
+          // Checking the proposed formula itself uses the value just calculated.
+          if (proposals.length && cell.col === anchor.col && cell.row === anchor.row) {
+            const key = toCellKey(cell.col, cell.row, home);
+            if (changes.get(key)?.value === formula && localValues.has(key)) return { kind: 'value' as const, value: localSpills.arrays.get(key) ?? localValues.get(key) };
+          }
+        } : undefined;
+        const result = this.evaluator.evaluate(shifted, { ...context, currentCell: { col: cell.col, row: cell.row, absCol: false, absRow: false, sheet: home } }, prepare);
         return Array.isArray(result) && !options?.preserveArrays ? result[0]?.[0] ?? null : result;
       } catch (err) {
         if (err instanceof FormulaError) return err;
         return new FormulaError('#VALUE!', err instanceof Error ? err.message : String(err));
-      } finally { active.clear(); }
+      }
     };
   }
 
@@ -793,7 +873,7 @@ export class FormulaEngine {
   }
 
   private refreshNamedRanges(): void {
-    for (const [key, formula] of this.formulas) this.rememberFormula(key, formula);
+    for (const [key, formula] of this.formulas) this.rememberFormula(key, formula, true);
     if (this.lastAccessor) this.recalcAll(this.lastAccessor);
   }
 
@@ -973,7 +1053,8 @@ export class FormulaEngine {
     return (sheet ? this.sheetAccessors.get(sheet) : this.lastAccessor)?.getCellValue(col, row);
   }
 
-  private createContext(accessor: IGridDataAccessor, cyclic: ReadonlySet<CellKey> = EMPTY_CYCLIC): EngineContext {
+  /** Only a live recalculation supplies a cycle set and can update stored values. */
+  private createContext(accessor: IGridDataAccessor, cyclic?: ReadonlySet<CellKey>): EngineContext {
     // Capture a single Date for all NOW()/TODAY() calls in this recalc cycle
     const contextNow = new Date();
     const evaluated = new Set<CellKey>();
@@ -1017,7 +1098,7 @@ export class FormulaEngine {
     const readCell = (addr: ICellAddress, fresh = false): unknown => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const ast = this.parsedFormulas.get(key);
-        if (ast && !this.fixed.has(key) && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
+        if (cyclic && ast && !this.fixed.has(key) && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
           if (active.has(key)) {
             // Everything since is part of the cycle, also a cell that would make a value of the error.
             let isInCycle = false;
@@ -1073,7 +1154,7 @@ export class FormulaEngine {
         // Formulas are calculated after what they read, so all that read a range find the same values in it.
         // Those that find out later what they read ask for fresh values, and a new spill starts another pass.
         // The ranges of a running total are read once each and aren't kept.
-        const key = !fresh && size >= 100 && !cyclic.size ? `${minCol},${minRow},${maxCol},${maxRow},${sheet ?? ''}` : '';
+        const key = !fresh && size >= 100 && !cyclic?.size ? `${minCol},${minRow},${maxCol},${maxRow},${sheet ?? ''}` : '';
         const kept = key ? shared.get(key) : undefined;
         if (kept) return kept;
         for (let r = minRow; r <= maxRow; r++) {
@@ -1097,7 +1178,7 @@ export class FormulaEngine {
     };
     const context: EngineContext = {
       circular, evaluated,
-      getCellValue: addr => readCell(addr),
+      getCellValue: readCell,
       getRangeValues: range => readRange(range),
       getArrayRangeValues: range => readRange(range, false, true),
       getFreshCellValue: addr => readCell(addr, true),
@@ -1334,7 +1415,7 @@ export class FormulaEngine {
   }
 
   /** Take in a formula, in place of any that the cell had. Its value stays until it is calculated. */
-  private rememberFormula(key: CellKey, formula: string): void {
+  private rememberFormula(key: CellKey, formula: string, reparse = false): void {
     const { col, row, sheet } = fromCellKey(key);
     let dependsOnSheets = false, usesNames = false;
     const ast = this.parseFormula(formula, sheet, { col, row }, () => { dependsOnSheets = true; }, () => { usesNames = true; });
@@ -1345,7 +1426,7 @@ export class FormulaEngine {
     const deps = extractDependencies(ast);
     this.formulas.set(key, formula);
     this.parsedFormulas.set(key, ast);
-    this.fixed.delete(key);
+    if (!reparse || (this.fixed.has(key) && this.isKnown(ast))) this.fixed.delete(key);
     this.depGraph.setDependencies(key, deps.cells, deps.ranges);
     if (deps.dynamicReferences) this.dynamicReferenceCells.add(key);
     else this.dynamicReferenceCells.delete(key);

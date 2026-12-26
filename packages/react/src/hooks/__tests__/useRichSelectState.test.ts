@@ -39,6 +39,18 @@ describe('useRichSelectState', () => {
     expect(result.current.filteredValues).toEqual([]);
   });
 
+  it.each(['Enter', 'Tab'])('keeps Apple on ArrowDown and %s with no matches', (key) => {
+    let value = 'Apple';
+    const commit = jest.fn((next: string) => { value = next; });
+    const { result } = setup({ values: ['Apple', 'Banana'], onCommit: commit });
+    act(() => result.current.setSearchText('zzz'));
+    for (const k of ['ArrowDown', key]) {
+      act(() => result.current.handleKeyDown({ key: k, preventDefault() {}, stopPropagation() {} } as React.KeyboardEvent));
+    }
+    expect(commit).not.toHaveBeenCalled();
+    expect(value).toBe('Apple');
+  });
+
   it('uses formatValue for display text', () => {
     const formatValue = (v: unknown) => `Fruit: ${v}`;
     const { result } = setup({ formatValue });

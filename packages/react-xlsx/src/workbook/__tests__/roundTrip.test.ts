@@ -84,6 +84,37 @@ describe('cell values', () => {
 });
 
 describe('looks', () => {
+  test('table header and total styles follow their columns and new cells start with their own style', () => {
+    const book = new Workbook();
+    const sheet = book.addWorksheet('Data');
+    sheet.addTable({ name: 'Names', ref: 'A1', columns: [{ name: 'Name' }], rows: [['Ada']], totalsRow: true });
+    sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF0000' } };
+    sheet.getCell('A2').numFmt = '0.000';
+    sheet.getCell('A3').font = { bold: true };
+    const imported = again(book);
+    const data = first(imported);
+    data.getTable('Names')!.addColumn({ name: 'Index', style: { numFmt: '0.00' } }, [1], 0);
+    const out = first(again(imported));
+    expect(out.getCell('B1').fill).toMatchObject({ fgColor: { argb: 'FFFF0000' } });
+    expect(out.getCell('B2').numFmt).toBe('0.000');
+    expect(out.getCell('B3').font?.bold).toBe(true);
+    expect(out.getCell('A1').fill ?? {}).not.toMatchObject({ fgColor: { argb: 'FFFF0000' } });
+    expect(out.getCell('A2').numFmt).toBe('0.00');
+    expect(out.getCell('A3').font?.bold).not.toBe(true);
+  });
+
+  test('moved table formulas do not keep a result from another row', () => {
+    const book = new Workbook();
+    const sheet = book.addWorksheet('Data');
+    sheet.getCell('C2').value = 10;
+    sheet.getCell('C3').value = 20;
+    const table = sheet.addTable({ name: 'Amounts', ref: 'A1', columns: [{ name: 'Value' }], rows: [[{ formula: 'C2', result: 10 }]] });
+    table.addRow(['new'], 0);
+    const moved = first(again(book)).getCell('A3');
+    expect(moved.formula).toBe('C3');
+    expect([20, undefined]).toContain(moved.result);
+  });
+
   const style: CellStyle = {
     numFmt: '#,##0.00 "kg"',
     font: { name: 'Arial', size: 9, bold: true, italic: true, underline: 'double', strike: true, color: { argb: 'FF112233' }, family: 2 },
@@ -354,6 +385,50 @@ describe('conversations', () => {
 
   test('move with their cell', () => {
     expect([...saved((workbook) => workbook.getWorksheet('Data')?.insertRow(1, [])).threads.matchAll(/ref="(\w+)"/g)].map((match) => match[1])).toEqual(['A2', 'B3']);
+  });
+  test('table edits keep links, notes, threads and metadata with their records', () => {
+    const book = readXlsx(file());
+    const sheet = book.getWorksheet('Data')!;
+    const table = sheet.addTable({ name: 'Names', ref: 'B1', columns: [{ name: 'Name' }], rows: [['Ada'], ['Bob']], totalsRow: true });
+    sheet.getCell('C2').note = 'old';
+    for (const [index, name] of ['Name', 'Ada', 'Bob', 'Total'].entries()) {
+      const cell = sheet.getCell(index + 1, 2);
+      cell.hyperlink = `https://example.com/${name}`;
+      if (name !== 'Ada') cell.note = name;
+      sheet.content.cellMetadata.set(cell, { vm: String(index + 1) });
+    }
+    const check = (column: string, added: boolean) => {
+      const out = readXlsx(writeXlsx(book)).getWorksheet('Data')!;
+      for (const [index, name] of ['Name', 'Ada', 'Bob', 'Total'].entries()) {
+        const cell = out.getCell(column + (index + 1 + (added && index > 0 ? 1 : 0)));
+        expect(cell.value).toBe(name);
+        expect(cell.hyperlink).toBe(`https://example.com/${name}`);
+        expect(cell.note?.texts[0]?.text).toBe(name === 'Ada' ? '[Threaded comment] B2' : name);
+        expect(out.content.threads.get(cell)?.[0]?.attrs.id).toBe(name === 'Ada' ? '{B2}' : undefined);
+        expect(out.content.cellMetadata.get(cell)).toEqual({ vm: String(index + 1) });
+      }
+      for (const address of added ? ['B2', 'C2'] : ['B5', 'C3']) {
+        const cell = out.getCell(address);
+        expect(cell.hyperlink).toBeUndefined();
+        expect(cell.note).toBeUndefined();
+        expect(out.content.threads.has(cell)).toBe(false);
+        expect(out.content.cellMetadata.has(cell)).toBe(false);
+      }
+    };
+    table.addRow(['New'], 0);
+    table.addColumn({ name: 'Index' }, [1, 2, 3], 0);
+    check('C', true);
+    table.removeRows(0);
+    table.removeColumns(0);
+    check('B', false);
+    table.removeRows(0);
+    const out = readXlsx(writeXlsx(book)).getWorksheet('Data')!;
+    const first = out.getCell('B2');
+    expect(first.value).toBe('Bob');
+    expect(first.note?.texts[0]?.text).toBe('Bob');
+    expect(first.hyperlink).toBe('https://example.com/Bob');
+    expect(out.content.threads.has(first)).toBe(false);
+    expect(out.content.cellMetadata.get(first)).toEqual({ vm: '3' });
   });
   test('make way for a new note, which Excel would not show otherwise', () => {
     const { threads, comments } = saved((workbook) => { const cell = workbook.getWorksheet('Data')?.getCell('A1'); if (cell) cell.note = 'new'; });
