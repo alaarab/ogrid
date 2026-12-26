@@ -1,10 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createDataValidator, getCellValue, indexToColumnLetter } from '@alaarab/ogrid-core';
+import { createDataValidator, getCellValue, indexToColumnLetter, isColumnEditable } from '@alaarab/ogrid-core';
 import type { IDataValidationContext, IDataValidationRule, IDataValidationFailure, OnValidationFail } from '@alaarab/ogrid-core';
-import type { ICellValueChangedEvent } from '../types';
+import type { IPasteFormulaSource } from '@alaarab/ogrid-core';
+import type { ICellValueChangedEvent, IColumnDef, ISelectionRange, RowId } from '../types';
+import { sameOrder } from './useRowIds';
 import { useLatestRef } from './useLatestRef';
 
-type PreviewClears<T> = (accepted: (row: number, columnId: string) => boolean, deferred?: boolean) => ICellValueChangedEvent<T>[];
+type Source = ISelectionRange | IPasteFormulaSource;
+type PreviewClears<T> = (accepted: (row: number, columnId: string) => boolean) => ICellValueChangedEvent<T>[];
 
 export interface DataValidationState<T> {
   validator: ReturnType<typeof createDataValidator<T>>;
@@ -12,7 +15,8 @@ export interface DataValidationState<T> {
   beginBatch: (begin: () => void, end: () => void, atomic?: boolean) => void;
   endBatch: () => void;
   afterBatch: (action: () => void) => void;
-  previewClears: (read: PreviewClears<T>) => void;
+  previewClears: (read: PreviewClears<T>, cutCurrent?: () => boolean) => void;
+  watchSource?: (source: Source) => void;
   stage: (action: () => void, event?: ICellValueChangedEvent<T>) => void;
   alert: IDataValidationFailure<T> | null;
   respond: (accept: boolean) => void;
@@ -41,7 +45,9 @@ interface ValidationBatch<T> {
   after: (() => void)[];
   clears: PreviewClears<T>[];
   pending: number;
-  deferred?: boolean;
+  source?: Source;
+  isCurrent?: () => boolean;
+  cutCurrent?: () => boolean;
   closed: boolean;
   depth: number;
   failed: boolean;
@@ -51,6 +57,12 @@ interface ValidationBatch<T> {
 /** Central mutation gate. Rejected values never enter the undo stack or formula engine. */
 export function useDataValidation<T>(params: {
   editKey?: string;
+  view?: {
+    items: T[]; columns: IColumnDef<T>[]; flatColumns: IColumnDef<T>[];
+    getRowId: (item: T) => RowId; rowPlaces: ReadonlyMap<RowId, number>;
+    getFormula?: (col: number, row: number) => string | undefined;
+    editable?: boolean;
+  };
   rules: IDataValidationRule<T>[] | undefined;
   context: IDataValidationContext<T>;
   sheetRow: (item: T, displayRow: number) => number;
@@ -69,9 +81,53 @@ export function useDataValidation<T>(params: {
     batch.current = null;
     setNotice(null);
   }, [params.editKey]);
+  // Snapshot only when validation actually suspends a write. Sheet coordinates
+  // also cover filtered rows and other pages (including Replace all).
+  const capture = useCallback((cells: { row: number; col: number }[], source?: Source, edit?: ICellValueChangedEvent<T>) => {
+    const { view, sheetRow } = latest.current;
+    if (!view) return undefined;
+    const positions = source ? [...cells] : cells;
+    if (source && 'sheetRows' in source) {
+      for (const row of source.sheetRows) for (const col of source.flatCols) positions.push({ row, col });
+    } else if (source) {
+      const cols = view.columns.slice(source.startCol, source.endCol + 1).map(c => view.flatColumns.findIndex(col => col.columnId === c.columnId));
+      for (let r = source.startRow; r <= source.endRow; r++) {
+        const item = view.items[r];
+        if (item !== undefined) for (const col of cols) positions.push({ row: sheetRow(item, r), col });
+      }
+    }
+    const read = ({ row, col }: { row: number; col: number }) => {
+      const { context, view: current } = latest.current;
+      const item = context.items[row], column = current?.flatColumns[col];
+      if (!current || item === undefined || !column) return [];
+      const value = getCellValue<T>(item, context.columns[col] ?? column);
+      return [current.getRowId(item), column.columnId, value instanceof Date ? value.getTime() : value,
+        current.getFormula?.(col, row), isColumnEditable<T>(column, item)];
+    };
+    const inputs = positions.map(read);
+    const id = edit && view.getRowId(edit.item);
+    return () => {
+      const now = latest.current.view;
+      if (!now || now.editable === false || !sameOrder(view.columns, now.columns, col => col.columnId)
+        || !sameOrder(view.flatColumns, now.flatColumns, col => col.columnId)
+        || (!edit && !sameOrder(view.items, now.items, view.getRowId))) return false;
+      for (const [i, cell] of positions.entries()) {
+        const current = read(cell);
+        if (!current.length || !inputs[i]?.every((v, j) => Object.is(v, current[j]))) return false;
+      }
+      if (edit && id !== undefined && view.rowPlaces.has(id)) {
+        const row = now.rowPlaces.get(id);
+        const item = row === undefined ? undefined : now.items[row];
+        if (row === undefined || item === undefined) return false;
+        edit.rowIndex = row;
+        edit.item = item;
+      }
+      return true;
+    };
+  }, [latest]);
   const checkRef = useRef<(operation: ValidationBatch<T>) => void>(() => {});
   const finish = useCallback((operation: ValidationBatch<T>) => {
-    if (!operation.closed || operation.pending) return;
+    if (!operation.closed || operation.pending || operation.isCurrent?.() === false || operation.cutCurrent?.() === false) return;
     checkRef.current(operation);
     if (operation.pending) return;
     operation.begin();
@@ -97,7 +153,12 @@ export function useDataValidation<T>(params: {
     if (batch.current) batch.current.after.push(action);
     else action();
   }, []);
-  const previewClears = useCallback((read: ValidationBatch<T>['clears'][number]) => { batch.current?.clears.push(read); }, []);
+  const watchSource = useCallback((source: Source) => { if (batch.current) batch.current.source = source; }, []);
+  const previewClears = useCallback((read: PreviewClears<T>, cutCurrent?: () => boolean) => {
+    if (!batch.current) return;
+    batch.current.clears.push(read);
+    batch.current.cutCurrent = cutCurrent;
+  }, []);
   const stage = useCallback((action: () => void, event?: ICellValueChangedEvent<T>) => {
     if (batch.current && !batch.current.closed) batch.current.changes.push({ apply: action, event, row: event && latest.current.sheetRow(event.item, event.rowIndex), approved: true });
     else action();
@@ -136,36 +197,29 @@ export function useDataValidation<T>(params: {
     if (operation && (api || style !== 'warning' || operation.cancelWarnings)) operation.failed = true;
     if (operation?.cancelWarnings && style === 'warning') return false;
     if (!api) {
-      if (operation && style === 'warning') {
-        operation.pending++;
-        operation.deferred = true;
-      }
+      if (operation && style === 'warning') operation.pending++;
+      const current = !operation && style === 'warning'
+        ? capture([{ row, col: st.context.columns.findIndex(c => c.columnId === event.columnId) }], undefined, event) : undefined;
       notify(style === 'warning' ? (accept) => {
         if (operation) {
           if (accept) { change.apply = apply; change.approved = true; }
           else operation.failed = true;
           operation.pending--;
           finish(operation);
-        } else if (accept) apply?.();
+        } else if (accept && (!current || current())) apply?.();
       } : undefined);
     }
     return false;
-  }, [latest, finish]);
+  }, [latest, finish, capture]);
   checkRef.current = operation => {
     const st = latest.current;
-    // A rule may have disappeared while a warning was open. Still refresh
-    // the cut sources before committing its approved destinations.
-    if (!st.rules?.length && !operation.deferred) return;
+    if (!st.rules?.length) return;
     // Recheck survivors after a rejection: their dependencies now see the
     // original value of the rejected cell. Each pass removes at least one write.
     let removed: boolean;
     do {
       const entries = operation.changes.filter(change => change.apply && change.event);
-      const clears = operation.clears.flatMap(read => read(
-        (row, id) => entries.some(change => change.row === row && change.event?.columnId === id),
-        operation.deferred,
-      ));
-      if (!st.rules?.length) return;
+      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.row === row && change.event?.columnId === id)));
       const changes = [...entries, ...clears.map(event => ({ event, row: st.sheetRow(event.item, event.rowIndex) }))].map(change => ({
         col: st.context.columns.findIndex(col => col.columnId === change.event?.columnId), row: change.row ?? 0, value: change.event?.newValue,
       }));
@@ -183,6 +237,7 @@ export function useDataValidation<T>(params: {
       });
       removed = false;
       for (const change of operation.changes) if (change.apply && !decide(change, currentValidator, operation)) removed = true;
+      if (operation.pending) operation.isCurrent ??= capture(changes, operation.source);
     } while (removed && !operation.pending);
   };
   const guard = useCallback((event: ICellValueChangedEvent<T>, apply: () => void, api = false, sheetRow?: number): boolean => {
@@ -212,7 +267,7 @@ export function useDataValidation<T>(params: {
   const alert = notice && (notice.count === 1 ? notice.failure : {
     ...notice.failure, message: `${notice.count} cells failed validation. ${notice.failure.message}`,
   });
-  return { validator, guard, alert, respond, cancelRemaining, beginBatch, endBatch, afterBatch, previewClears, stage };
+  return { validator, guard, alert, respond, cancelRemaining, beginBatch, endBatch, afterBatch, previewClears, watchSource, stage };
 }
 
 /** OGrid uses sheet data; stand-alone DataGridTable can use its displayed data. */

@@ -4,6 +4,8 @@
  * not exported from the package.
  */
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLatestRef } from './useLatestRef';
+import { sameOrder } from './useRowIds';
 import { htmlClipboardToTsv, isSameClipboardText } from '@alaarab/ogrid-core';
 import type { ICopiedCell, ICutSource, IPasteFormulaSource, ISelectionRange } from '@alaarab/ogrid-core';
 
@@ -31,6 +33,8 @@ export interface GridClipboard {
   cells: (ICopiedCell | undefined)[][];
   /** Where the cells were in their sheet, to shift the references of formulas. */
   source?: IPasteFormulaSource;
+  /** Offsets excluded from a cut because the cells were covered at the time. */
+  covered?: Set<string>;
   /** The identity token for the grid or shared engine, and the sheet. */
   owner?: object;
   sheetName?: string | undefined;
@@ -52,8 +56,19 @@ export function clipboardOwnerToken(owner: object): object {
 // from one grid or sheet to another.
 let lastCopy: GridClipboard | null = null;
 
+function forgetCopy() {
+  lastCopy = null;
+  document.removeEventListener('copy', forgetCopy, true);
+  document.removeEventListener('cut', forgetCopy, true);
+}
+
 export function rememberCopy(copy: GridClipboard): void {
   lastCopy = copy;
+  // Capture runs before a grid handles its own event and registers the next copy.
+  if (typeof document !== 'undefined') {
+    document.addEventListener('copy', forgetCopy, true);
+    document.addEventListener('cut', forgetCopy, true);
+  }
 }
 
 /** The last copy, if `text` is still what it put on the clipboard. */
@@ -64,6 +79,28 @@ export function copyOf(text: string): GridClipboard | null {
 /** Text of the last copy, for pages that cannot read the clipboard (plain http). */
 export function lastCopiedText(): string {
   return lastCopy?.text ?? '';
+}
+
+/** A menu read may outlive the selection, or the rows and columns beyond its anchor. */
+export function usePasteRequest<T>(rows: T[], columns: { columnId: string }[], getRowId: ((item: T) => unknown) | undefined,
+  range: ISelectionRange | null, paste: (text: string, valuesOnly?: boolean) => void, visit?: object) {
+  const current = useLatestRef({ rows, columns, range, paste, visit, getRowId });
+  const request = useRef(0);
+  const cancel = useCallback(() => { request.current++; }, []);
+  useLayoutEffect(() => cancel, [cancel]);
+  const read = useCallback(async (readText: () => Promise<string | null>, valuesOnly = false) => {
+    const id = ++request.current;
+    const before = current.current;
+    const text = await readText();
+    const now = current.current;
+    const a = before.range, b = now.range;
+    if (text && id === request.current && before.visit === now.visit &&
+        a?.startRow === b?.startRow && a?.endRow === b?.endRow && a?.startCol === b?.startCol && a?.endCol === b?.endCol &&
+        sameOrder(before.rows, now.rows, before.getRowId) && sameOrder(before.columns, now.columns, col => col.columnId)) {
+      now.paste(text, valuesOnly);
+    }
+  }, [current]);
+  return { read, cancel };
 }
 
 export interface ClipboardMarks {
@@ -87,37 +124,25 @@ export interface ClipboardMarks {
  * there is of a copy.
  */
 export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
-  const [cutRange, setCutRange] = useState<ISelectionRange | null>(null);
-  const [copyRange, setCopyRange] = useState<ISelectionRange | null>(null);
-  const pendingCutRef = useRef<{ source: ICutSource; copy: GridClipboard } | null>(null);
-
-  const markCopied = useCallback((range: ISelectionRange) => {
-    pendingCutRef.current = null;
-    setCutRange(null);
-    setCopyRange(range);
-  }, []);
-
-  const markCut = useCallback((range: ISelectionRange, source: ICutSource) => {
+  const [mark, setMark] = useState<{ range: ISelectionRange; copy: GridClipboard; cut?: ICutSource } | null>(null);
+  const pending = useRef<typeof mark>(null);
+  const remember = useCallback((range: ISelectionRange, cut?: ICutSource) => {
     if (!lastCopy) return;
-    pendingCutRef.current = { source, copy: lastCopy };
-    setCutRange(range);
-    setCopyRange(null);
+    pending.current = { range, copy: lastCopy, cut };
+    setMark(pending.current);
   }, []);
-
-  const takePendingCut = useCallback((): ICutSource | null => {
-    const cut = pendingCutRef.current;
-    pendingCutRef.current = null;
-    setCutRange(null);
-    setCopyRange(null);
-    return cut && cut.copy === lastCopy ? cut.source : null;
+  const takePendingCut = useCallback(() => {
+    const saved = pending.current;
+    pending.current = null;
+    setMark(null);
+    return saved && saved.copy === lastCopy ? saved.cut ?? null : null;
   }, []);
-
-  const clearMarks = useCallback(() => {
-    takePendingCut();
-  }, [takePendingCut]);
+  const clearMarks = useCallback(() => { takePendingCut(); }, [takePendingCut]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another sheet is what clears the marks
   useLayoutEffect(() => clearMarks(), [clearMarks, sheetKey]);
 
-  return { cutRange: pendingCutRef.current?.copy === lastCopy ? cutRange : null, copyRange, markCopied, markCut, takePendingCut, clearMarks };
+  const active = mark?.copy === lastCopy ? mark : null;
+  return { cutRange: active?.cut ? active.range : null, copyRange: active && !active.cut ? active.range : null,
+    markCopied: remember, markCut: remember, takePendingCut, clearMarks };
 }

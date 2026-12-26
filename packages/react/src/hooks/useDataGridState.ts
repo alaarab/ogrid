@@ -532,7 +532,10 @@ export function useDataGridState<T>(
   const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
-  const validation = useDataValidation({ editKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
+  const validation = useDataValidation({
+    editKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail,
+    view: { items: rowItems, columns: visibleCols, flatColumns, getRowId, rowPlaces, getFormula, editable },
+  });
 
   // --- 2. Row selection ---
   const rowSelectionResult = useRowSelection({
@@ -567,7 +570,7 @@ export function useDataGridState<T>(
 
   // --- 4. Interaction (selection, keyboard, clipboard, fill handle, undo/redo) ---
   const interactionResult = useDataGridInteraction<T>({
-    items: rowItems, loadedRowIndexes, currentPage: props.currentPage, rowIndexByRowId: rowPlaces,
+    items: rowItems, loadedRowIndexes, currentPage: props.currentPage,
     visibleCols,
     colOffset,
     hasCheckboxCol,

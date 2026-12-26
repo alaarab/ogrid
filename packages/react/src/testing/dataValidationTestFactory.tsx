@@ -11,8 +11,8 @@ function paste(target: HTMLElement, text: string) {
   Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
   fireEvent(target, event);
 }
-function cut(target: HTMLElement): string {
-  const event = new Event('cut', { bubbles: true, cancelable: true });
+function cut(target: HTMLElement, type = 'cut'): string {
+  const event = new Event(type, { bubbles: true, cancelable: true });
   const clipboard: Record<string, string> = {};
   Object.defineProperty(event, 'clipboardData', { value: { setData: (type: string, value: string) => { clipboard[type] = value; } } });
   fireEvent(target, event);
@@ -125,22 +125,110 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
       expect(g.api().getCellValue('r0', 'qty')).toBeNull();
       expect(g.api().getCellValue('r1', 'qty')).toBe(2);
     });
-    it('keeps a refreshed cut source when accepting and undoing a warned paste', async () => {
+    it.each(['refresh', 'external copy'])('drops the whole warned paste after a cut source change (%s)', async kind => {
       const g = setup({ dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }] });
       g.select('r0');
       const text = cut(g.grid);
       g.select('r1');
       paste(g.grid, text);
       const accept = await screen.findByRole('button', { name: 'Accept value' });
-      g.refresh(rows.map(row => row.id === 'r0' ? { ...row, qty: 9 } : row));
+      if (kind === 'refresh') g.refresh(rows.map(row => row.id === 'r0' ? { ...row, qty: 9 } : row));
+      else fireEvent.copy(document.body);
       fireEvent.click(accept);
-      expect(g.changes).toHaveBeenCalledTimes(1);
-      expect(g.api().getCellValue('r0', 'qty')).toBe(9);
-      expect(g.api().getCellValue('r1', 'qty')).toBe(2);
+      expect(g.changes).not.toHaveBeenCalled();
+      expect(g.api().getCellValue('r0', 'qty')).toBe(kind === 'refresh' ? 9 : 2);
+      expect(g.api().getCellValue('r1', 'qty')).toBe(3);
       fireEvent.keyDown(g.grid, { key: 'z', ctrlKey: true });
-      expect(g.api().getCellValue('r0', 'qty')).toBe(9);
+      expect(g.api().getCellValue('r0', 'qty')).toBe(kind === 'refresh' ? 9 : 2);
       expect(g.api().getCellValue('r1', 'qty')).toBe(3);
     });
+    it('drops a warned edit after a refresh without recording stale undo data', async () => {
+      const g = setup({ dataValidations: [{ ...whole, errorAlert: { style: 'warning' } }] });
+      await g.edit('r0', '11');
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      g.refresh(rows.map(row => row.id === 'r0' ? { ...row, qty: 9 } : row));
+      fireEvent.click(accept);
+      fireEvent.keyDown(g.grid, { key: 'z', ctrlKey: true });
+      expect(g.changes).not.toHaveBeenCalled();
+      expect(g.api().getCellValue('r0', 'qty')).toBe(9);
+    });
+
+    it.each(['drag', 'cut', 'copy', 'fill'])('drops a warned %s after sorting, including clears and formatting', async kind => {
+      const moved = jest.fn(), copied = jest.fn();
+      // Descending order is A, D, C, B. For a drag, B leaves the first page.
+      const data = [4, 1, 2, 3].map((qty, i) => ({ id: 'r' + i, qty, status: '' }));
+      const g = setup({
+        rangeMove: kind === 'drag', defaultPageSize: kind === 'drag' ? 2 : 10, pageSizeOptions: [2, 10],
+        onCellsMoved: moved, onCellsCopied: copied,
+        dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }],
+      }, data);
+      g.select('r0');
+      if (kind === 'drag') {
+        const handle = await waitFor(() => {
+          const el = g.container.querySelector('[data-ogrid-range-move-handle]');
+          expect(el).toBeInTheDocument();
+          return el!;
+        });
+        const dt = new DataTransfer();
+        fireEvent.dragStart(handle, { dataTransfer: dt });
+        fireEvent.drop(g.cell('r1').querySelector('[data-row-index]')!, { dataTransfer: dt });
+      } else {
+        if (kind !== 'copy') fireEvent.keyDown(g.grid, { key: 'ArrowDown', shiftKey: true });
+        if (kind === 'fill') fireEvent.keyDown(g.grid, { key: 'd', ctrlKey: true });
+        else {
+          const text = cut(g.grid, kind);
+          g.select('r1');
+          paste(g.grid, text);
+        }
+      }
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      g.sortDescending();
+      expect(g.cell('r3').querySelector('[data-row-index]')).toHaveAttribute('data-row-index', '1');
+      fireEvent.click(accept);
+      expect(g.changes).not.toHaveBeenCalled();
+      expect(moved).not.toHaveBeenCalled();
+      expect(copied).not.toHaveBeenCalled();
+      expect(data.map(row => g.api().getCellValue(row.id, 'qty'))).toEqual([4, 1, 2, 3]);
+    });
+
+    it.each(['copy', 'fill'])('drops a warned %s when its source changes without reordering', async kind => {
+      const copied = jest.fn();
+      const g = setup({ onCellsCopied: copied, dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }] });
+      g.select('r0');
+      if (kind === 'copy') {
+        const text = cut(g.grid, 'copy');
+        g.select('r1');
+        paste(g.grid, text);
+      } else {
+        fireEvent.keyDown(g.grid, { key: 'ArrowDown', shiftKey: true });
+        fireEvent.keyDown(g.grid, { key: 'd', ctrlKey: true });
+      }
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      g.refresh(rows.map(row => row.id === 'r0' ? { ...row, qty: 9 } : row));
+      fireEvent.click(accept);
+      expect(g.changes).not.toHaveBeenCalled();
+      expect(copied).not.toHaveBeenCalled();
+    });
+
+    it('drops a warned cut when a new source formula gives the same number', async () => {
+      const moved = jest.fn();
+      const g = setup({ formulas: true, onCellsMoved: moved,
+        dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }],
+      });
+      g.select('r0');
+      const text = cut(g.grid);
+      g.select('r1');
+      paste(g.grid, text);
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      act(() => { g.api().setCellValue('r0', 'qty', '=1+1'); });
+      const previous = g.changes.mock.calls.length;
+      fireEvent.click(accept);
+      expect(g.changes).toHaveBeenCalledTimes(previous);
+      expect(moved).not.toHaveBeenCalled();
+      expect(g.api().getCellValue('r0', 'qty')).toBe(2);
+      expect(g.api().getCellValue('r1', 'qty')).toBe(3);
+    });
+
     it('keeps a warned edit on its record through sorting, undo and redo', async () => {
       const g = setup({
         formulas: true, initialFormulas: [{ col: 0, row: 1, formula: '=40+2' }],

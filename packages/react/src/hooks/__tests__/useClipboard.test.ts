@@ -86,6 +86,65 @@ describe('useClipboard', () => {
     });
   });
 
+  it.each(['rows', 'columns'])('cancels a menu paste after reordering %s beyond its anchor', async kind => {
+    let finish!: (text: string) => void;
+    readTextMock.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
+    const change = jest.fn();
+    const rows = [...items, { id: '3', name: 'Third', score: 30 }];
+    const cols = [...visibleCols, { columnId: 'id', name: 'ID' }].map(col => ({ ...col, editable: true }));
+    const { result, rerender } = renderHook((state: string) => useClipboard({
+      items: state === 'rows' ? [rows[0]!, rows[2]!, rows[1]!] : rows,
+      visibleCols: state === 'columns' ? [cols[0]!, cols[2]!, cols[1]!] : cols,
+      getRowId: row => row.id, colOffset: 0, activeCell: { rowIndex: 0, columnIndex: 0 },
+      selectionRange: null, onCellValueChanged: change,
+    }), { initialProps: '' });
+    const pending = result.current.handlePaste();
+    rerender(kind);
+    await act(async () => { finish('first\t7\nsecond'); await pending; });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it.each(['copy', 'cut'])('forgets a cut when a text input receives a native %s', async type => {
+    const change = jest.fn();
+    const { result, rerender } = renderHook((rowIndex: number) => useClipboard({
+      items, visibleCols: visibleCols.map(col => ({ ...col, editable: true })),
+      colOffset: 0, activeCell: { rowIndex, columnIndex: 0 }, selectionRange: null, onCellValueChanged: change,
+    }), { initialProps: 0 });
+    act(() => result.current.handleCut());
+    const input = document.body.appendChild(document.createElement('input'));
+    input.value = 'Alice';
+    input.dispatchEvent(new Event(type, { bubbles: true }));
+    input.remove();
+    expect(copyOf('Alice')).toBeNull();
+    rerender(1);
+    readTextMock.mockResolvedValue('Alice');
+    await act(() => result.current.handlePaste());
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 1, newValue: 'Alice' }));
+  });
+
+  it('keeps the captured numeric values while a paste waits for more rows', async () => {
+    let finish!: () => void;
+    const growth = new Promise<void>(resolve => { finish = resolve; });
+    const change = jest.fn();
+    const grid = (score: number) => renderHook((target: number) => useClipboard({
+      items: [...items.map(row => ({ ...row, score })), ...(target === 2 ? [{ ...items[0]!, id: '3' }] : [])],
+      getRowId: row => row.id, visibleCols: [{ columnId: 'score', name: 'Score', editable: true, type: 'numeric', valueFormatter: () => '10' }],
+      colOffset: 0, activeCell: null, selectionRange: { startRow: target ? 1 : 0, endRow: 1, startCol: 0, endCol: 0 },
+      onCellValueChanged: change, onPasteOverflow: () => growth,
+    }), { initialProps: 0 });
+    const first = grid(10.4), other = grid(10.2);
+    act(() => first.result.current.handleCopy());
+    first.rerender(1);
+    readTextMock.mockResolvedValue('10\n10');
+    await act(() => first.result.current.handlePaste());
+    expect(change).not.toHaveBeenCalled();
+    act(() => other.result.current.handleCopy());
+    first.rerender(2);
+    await act(async () => { finish(); await growth; });
+    expect(change.mock.calls.map(([event]) => event.newValue)).toEqual([10.4, 10.4]);
+  });
+
   it('visits only loaded cells and tiles by absolute offset across a million sparse rows', () => {
     const sparse = new Array<(typeof items)[number]>(1_000_000);
     const loadedRowIndexes = [10, 900000, 999999];

@@ -40,7 +40,7 @@ export interface UseDataGridInteractionParams<T> {
   visibleColumnCount: number;
   getRowId: (item: T) => RowId;
   editable?: boolean;
-  validationBatch?: Pick<DataValidationState<T>, 'beginBatch' | 'endBatch' | 'afterBatch' | 'previewClears' | 'stage'>;
+  validationBatch?: Pick<DataValidationState<T>, 'beginBatch' | 'endBatch' | 'afterBatch' | 'previewClears' | 'stage' | 'watchSource'>;
   validationGuard?: (event: ICellValueChangedEvent<T>, apply: () => void, api?: boolean, sheetRow?: number) => boolean;
   onCellValueChangedProp?: (event: {
     item: T;
@@ -329,31 +329,11 @@ export function useDataGridInteraction<T>(
   const validationGuardRef = useLatestRef(params.validationGuard);
   const rawValueRef = useLatestRef(rawOnCellValueChanged);
   const itemsRef = useLatestRef(items);
-  const rowIndexRef = useLatestRef(params.rowIndexByRowId);
-  const getRowIdRef = useLatestRef(params.getRowId);
-  // A warning may outlive the display order in which the edit was proposed.
-  // Rows of other pages, as Replace all edits them, have no place here to follow.
-  const currentTarget = useCallback((id: RowId, item: T, displayRow: number) => {
-    const fixed = displayRow < 0 || !rowIndexRef.current?.has(id);
-    return () => {
-      if (fixed) return { item, rowIndex: displayRow };
-      const rowIndex = rowIndexRef.current?.get(id);
-      const current = rowIndex === undefined ? undefined : itemsRef.current[rowIndex];
-      return rowIndex === undefined || current === undefined ? null : { item: current, rowIndex };
-    };
-  }, [rowIndexRef, itemsRef]);
   const onCellValueChanged = useMemo(() => rawOnCellValueChanged ? (event: ICellValueChangedEvent<T>, onAccepted?: () => void) => {
-    const id = getRowIdRef.current(event.item);
-    const targetNow = currentTarget(id, event.item, event.rowIndex);
-    const apply = () => {
-      const target = targetNow();
-      if (!target || !rawValueRef.current) return;
-      rawValueRef.current(target.item === event.item && target.rowIndex === event.rowIndex ? event : { ...event, ...target });
-      onAccepted?.();
-    };
+    const apply = () => { rawValueRef.current?.(event); onAccepted?.(); };
     if (validationGuardRef.current) return validationGuardRef.current(event, apply);
     apply(); return true;
-  } : undefined, [rawOnCellValueChanged, rawValueRef, validationGuardRef, currentTarget, getRowIdRef]);
+  } : undefined, [rawOnCellValueChanged, rawValueRef, validationGuardRef]);
   const internalUndo = undoRedo.undo;
   const internalRedo = undoRedo.redo;
   const undo = useCallback(
@@ -410,22 +390,12 @@ export function useDataGridInteraction<T>(
     const item = displayRow < 0 ? getSheetItemsRef.current?.()[row] : itemsRef.current[displayRow];
     const column = flatColumnsRef.current?.[col];
     if (item === undefined || !column) return false;
-    const id = getRowIdRef.current(item);
-    const targetNow = currentTarget(id, item, displayRow);
-    const apply = () => {
-      const target = targetNow();
-      if (!target || !rawFormulaRef.current) return;
-      const sheetRow = target.rowIndex < 0 ? row : formulaRowRef.current?.(target.rowIndex) ?? target.rowIndex;
-      if (sheetRow < 0) return;
-      rawFormulaRef.current(col, sheetRow, formula, target.rowIndex);
-      onAccepted?.();
-    };
-    if (formula !== null && validationGuardRef.current) {
-      return validationGuardRef.current({ item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula }, apply, false, row);
-    }
-    stage(apply, { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula });
+    const event = { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula };
+    const apply = () => { rawFormulaRef.current?.(col, row, formula, event.rowIndex); onAccepted?.(); };
+    if (formula !== null && validationGuardRef.current) return validationGuardRef.current(event, apply, false, row);
+    stage(apply, event);
     return true;
-  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage, currentTarget, formulaRowRef, getRowIdRef]);
+  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage]);
   const internalRecordAction = undoRedo.recordAction;
   const recordAction = useCallback(
     (action: UndoableAction) => {
@@ -507,6 +477,7 @@ export function useDataGridInteraction<T>(
     if (cells.length) onCellsCopiedRef.current?.({ cells, ...(sheet === undefined ? {} : { sheet }) });
   }, [onCellsCopiedRef, placeInSheet]);
   const onFilled = useCallback((range: ISelectionRange, source: ISelectionRange) => {
+    validationBatchRef.current?.watchSource?.(source);
     if (!onCellsCopiedRef.current) return;
     const copied: ICopiedPlace[] = [];
     const [height, width] = [source.endRow - source.startRow + 1, source.endCol - source.startCol + 1];
@@ -521,7 +492,7 @@ export function useDataGridInteraction<T>(
       }
     }
     afterBatch(() => onCellsCopied(copied));
-  }, [onCellsCopiedRef, itemsRef, visibleColsRef, isCoveredMergeCell, placeInSheet, afterBatch, onCellsCopied]);
+  }, [validationBatchRef, onCellsCopiedRef, itemsRef, visibleColsRef, isCoveredMergeCell, placeInSheet, afterBatch, onCellsCopied]);
 
   const formulaRowForClipboard = useCallback((row: number) => formulaRowRef.current?.(row) ?? row, [formulaRowRef]);
   const {
@@ -548,7 +519,8 @@ export function useDataGridInteraction<T>(
     copyOwner: params.copyOwner,
     onPasteOverflow: params.onPasteOverflow,
     sheetName: params.sheetName,
-    previewCutClears: read => validationBatchRef.current?.previewClears(read),
+    previewCutClears: params.validationBatch?.previewClears,
+    watchSource: params.validationBatch?.watchSource,
     visibleCols,
     colOffset,
     selectionRange,
@@ -631,6 +603,7 @@ export function useDataGridInteraction<T>(
           && !(event.rowIndex >= destination.startRow && event.rowIndex <= destination.endRow && col >= destination.startCol && col <= destination.endCol);
       };
       applyDragEdits(() => {
+        validationBatchRef.current?.watchSource?.(source);
         const movedFormulas: string[] = [];
         const events = moveCellRange({
           items, visibleCols, source: selectionRange, targetRow, targetCol, copy,
@@ -656,7 +629,7 @@ export function useDataGridInteraction<T>(
         return events;
       }, true, isClear);
     },
-    [selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits, afterBatch, onCellsMoved, onCellsCopied, placeInSheet, getRowId],
+    [validationBatchRef, selectionRange, items, visibleCols, moveFormulaOptions, moveFormulaSource, isCoveredMergeCell, applyDragEdits, afterBatch, onCellsMoved, onCellsCopied, placeInSheet, getRowId],
   );
 
   const dropTextAt = useCallback(

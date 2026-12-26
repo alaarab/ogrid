@@ -382,12 +382,13 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(text(container, 'r3', 'b')).toBe('z');
     });
 
-    it('keeps a covered cut source when pasting on another page', () => {
+    it.each([false, true])('keeps a covered cut source when pasting on another page (unmerged before paste: %s)', unmerge => {
       const paging = { defaultPageSize: 2, pageSizeOptions: [2, 10], defaultSortBy: '' };
       const { container, host, update } = renderBook({ ...paging, mergedCells: [{ rowId: 'r1', columnId: 'a', colSpan: 2 }] });
       select(container, ['r1', 'a']);
       const data = clipboardEvent(container, 'cut');
       expect(data['text/plain']).toBe('5\t');
+      if (unmerge) update(paging);
       fireEvent.click(screen.getByRole('button', { name: /next page/i }));
       select(container, ['r3', 'a']);
       clipboardEvent(container, 'paste', data);

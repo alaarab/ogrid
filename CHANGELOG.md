@@ -120,7 +120,7 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
-- A paste, fill or edit that waits for an answer to a validation warning goes to the row it was meant for, also when the rows were sorted meanwhile.
+- A paste, fill or edit of several cells that waits for an answer to a validation warning is dropped when the rows, columns or values it was about changed meanwhile. An edit of one cell follows its row, also after a sort, unless the cell got another value.
 - A cut is only moved when the clipboard still holds it. Copying the same text in another grid used to clear the cut cells.
 - Pasting from the menu does nothing when the selection, the sort order, the page or the columns changed while the browser asked for the clipboard.
 - A paste that goes on over the next page skips the cells covered by a merge there.
