@@ -2,6 +2,7 @@
 // Text in quotes, table references, function names and other workbooks'
 // cells are left alone.
 
+import { movedRange } from '@alaarab/ogrid-core/formula';
 import { columnLetter, columnNumber, MAX_COLUMN, MAX_ROW, quoteSheet } from './address';
 
 /** One end of a reference; a whole column has no row and a whole row no column. */
@@ -28,7 +29,7 @@ const TOKENS = new RegExp([
   String.raw`\[(?:[^[\]]|\[[^\]]*\])*\]`,
   // The one function whose name is also a cell.
   String.raw`LOG10\s*\(`,
-  String.raw`(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
+  String.raw`(?:(?<sheet>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!)?(?:(?<a>${CELL})(?:\s*:\s*(?<repeat>\k<sheet>!)?(?<b>${CELL}))?|(?<c>\$?[A-Za-z]{1,3})\s*:\s*(?<d>\$?[A-Za-z]{1,3})|(?<r>\$?[1-9]\d{0,6})\s*:\s*(?<s>\$?[1-9]\d{0,6}))(?![\p{L}\p{N}_.\\(![])`,
   // A name of one sheet's own: Data!Rate.
   `(?<owner>'(?:[^']|'')+'|${NAME}(?::${NAME})?)!(?<name>${NAME})`,
   // Any other name, whole, so that nothing is found in the middle of it.
@@ -73,7 +74,7 @@ export function mapReferences(formula: string, change: (reference: Reference) =>
     if (typeof after === 'string') return after;
     const prefix = !after || after.sheet === sheet && after.lastSheet === lastSheet ? (groups.sheet ? `${groups.sheet}!` : '') : prefixOf(after);
     if (!after) return `${prefix}#REF!`;
-    return prefix + write(after.start) + (after.end ? `:${write(after.end)}` : '');
+    return prefix + write(after.start) + (after.end ? `:${groups.repeat ? prefix : ''}${write(after.end)}` : '');
   });
 }
 
@@ -155,13 +156,14 @@ export const placeKey = (row: number, col: number): number => row * (MAX_COLUMN 
  */
 export function followCells(formula: string, owner: string, target: string, places: CellPlaces, fixedOnly = false): string {
   const wanted = target.toLowerCase();
-  const next = (end: ReferenceEnd) => end.row === undefined || end.col === undefined || (fixedOnly && !(end.rowFixed && end.colFixed)) ? undefined : places.get(placeKey(end.row, end.col));
+  const point = ({ col, row, rowFixed, colFixed }: ReferenceEnd) =>
+    row === undefined || col === undefined || (fixedOnly && !(rowFixed && colFixed)) ? undefined : { col, row };
+  const next = ({ row, col }: { row: number; col: number }) => places.get(placeKey(row, col));
   return mapReferences(formula, (ref) => {
     if ((ref.sheet ?? owner).toLowerCase() !== wanted || ref.lastSheet !== undefined) return ref;
-    const { start, end = start } = ref;
-    const [first, last] = [next(start), next(end)];
-    if (!first || !last || first.row - Number(start.row) !== last.row - Number(end.row) || first.col - Number(start.col) !== last.col - Number(end.col)) return ref;
-    return { ...ref, start: { ...start, ...first }, ...(ref.end ? { end: { ...ref.end, ...last } } : {}) };
+    const start = point(ref.start), end = ref.end ? point(ref.end) : start;
+    const moved = start && end && movedRange(start, end, next, places.size);
+    return moved ? { ...ref, start: { ...ref.start, ...moved.start }, ...(ref.end ? { end: { ...ref.end, ...moved.end } } : {}) } : ref;
   });
 }
 

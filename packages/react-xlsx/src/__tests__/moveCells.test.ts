@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { saveXlsx, Workbook } from '../workbook';
 import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
+import { followCells, placeKey } from '../workbook/references';
 
 /** Data!A2:B4 has numbers; formulas on both sheets, a name and a rule read them. */
 async function open() {
@@ -32,6 +33,24 @@ const formulasOf = (wb: Workbook) => wb.worksheets.map((sheet) => sheet.rowCount
 }));
 
 describe('cells that were cut and pasted', () => {
+  test('a repeated sheet qualifier still describes one range', () => {
+    const formula = "SUM('Data'!A1:'Data'!A3)";
+    const places = new Map([1, 3].map(row => [placeKey(row, 1), { row, col: 2 }] as const));
+    expect(followCells(formula, 'Other', 'Data', places)).toBe(formula);
+    places.set(placeKey(2, 1), { row: 2, col: 2 });
+    expect(followCells(formula, 'Other', 'Data', places)).toBe("SUM('Data'!B1:'Data'!B3)");
+  });
+
+  test('a saved range follows a complete cut but stays when the middle cell was rejected', async () => {
+    for (const rows of [[1, 3], [1, 2, 3]]) {
+      const doc = await open();
+      doc.sheet('Data');
+      doc.moveCells('Data', rows.map(row => ({ from: { col: 0, row }, to: { col: 1, row } })));
+      const saved = await workbookFromBlob(await doc.toBlob());
+      expect(saved.getWorksheet('Data')?.getCell('A5').value).toMatchObject({ formula: rows.length === 3 ? 'SUM(B2:B4)' : 'SUM(A2:A4)' });
+    }
+  });
+
   test('formulas on every sheet, names and rules follow them', async () => {
     const doc = await open();
     movePrice(doc);

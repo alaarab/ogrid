@@ -149,7 +149,7 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     if (args.count < 3) return (isAcross ? table.values[table.rows - 1]?.[found] : table.values[found]?.[table.cols - 1]) ?? null;
     const results = args.table(2);
     if (results.rows > 1 && results.cols > 1) return new FormulaError('#N/A', 'The results must be one row or column');
-    if (results.area) return args.context.getCellValue(lookupResultCell(results.area, isAcross, found)) ?? null;
+    if (results.area) return args.context.getCellValue(lookupResultCell(results.area, isAcross, found), found >= Math.max(results.rows, results.cols)) ?? null;
     const goesAcross = results.rows === 1 && (results.cols > 1 || isAcross);
     return (goesAcross ? results.values[0]?.[found] : results.values[found]?.[0]) ?? null;
   }));

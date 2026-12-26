@@ -31,6 +31,37 @@ const tableData: Record<string, unknown> = {
 };
 
 describe('Lookup functions', () => {
+  it('detects a cycle only when LOOKUP selects its own cell beyond the result range', () => {
+    const data = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 10, '1,1': 20, '2,0': 1 };
+    const engine = new FormulaEngine();
+    const accessor = createAccessor(data);
+    engine.setFormula(1, 2, '=LOOKUP(C1,A1:A3,B1:B2)', accessor);
+    expect(engine.getValue(1, 2)).toBe(10);
+    data['2,0'] = 3;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(1, 2)).toMatchObject({ type: '#CIRC!' });
+    data['2,0'] = 2;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(1, 2)).toBe(20);
+  });
+
+  it('reads a calculated extension before its dependents even when they are loaded first', () => {
+    const engine = new FormulaEngine();
+    const data = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 10, '2,0': 10 };
+    const accessor = createAccessor(data);
+    engine.loadFormulas([
+      { col: 3, row: 0, formula: '=LOOKUP(3,A1:A3,B1:B2)' },
+      { col: 1, row: 2, formula: '=C1*3' },
+    ], accessor);
+    data['2,0'] = 11;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(3, 0)).toBe(33);
+    engine.setFormula(1, 2, '=D1+1', accessor);
+    expect(engine.getValue(3, 0)).toMatchObject({ type: '#CIRC!' });
+    engine.setFormula(3, 0, '=LOOKUP(1,A1:A3,B1:B2)', accessor);
+    expect(engine.getValue(1, 2)).toBe(11);
+  });
+
   it.each([
     '=LOOKUP(2,1/(A1:A10>0),B1:B10)',
     '=LOOKUP(2,--(ABS(A1:A10)>0),B1:B10)',

@@ -213,6 +213,14 @@ describe('references in formulas', () => {
     expect(moveFormulaReferences(formula, move)).toBe('=SUM(B1:B3)');
   });
 
+  it('treats matching sheet names on both ends as one range', () => {
+    const formula = "=SUM('Data'!A1:'Data'!A3)";
+    const move = ({ col, row }: { col: number; row: number }) => ({ col: col + 1, row });
+    expect(moveFormulaReferences(formula, cell => cell.row === 1 ? undefined : move(cell))).toBe(formula);
+    expect(moveFormulaReferences(formula, move)).toBe("=SUM('Data'!B1:'Data'!B3)");
+    expect(findReferences("=SUM('Data'!A1:data!A3)")).toMatchObject([{ kind: 'range', sheet: 'Data' }]);
+  });
+
   it('leaves a rectangle alone when it contains more cells than the cut', () => {
     const formula = '=SUM(A1:XFC1048576)';
     let reads = 0;

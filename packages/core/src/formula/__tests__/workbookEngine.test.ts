@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { FormulaEngine, FormulaError, fromCellKey, type IGridDataAccessor } from '..';
+import { excelFunctions } from '../excel-functions';
 
 type Cells = Record<string, unknown[][]>;
 
@@ -287,6 +288,27 @@ describe('an engine with the formulas of several sheets', () => {
     filtered = false;
     engine.onRowVisibilityChanged();
     expect(values()).toEqual([30, 30, 60]);
+  });
+
+  it('shares one work limit across the rule and all nested payment calculations', () => {
+    const engine = new FormulaEngine({ customFunctions: excelFunctions, limits: { maxWork: 100 } });
+    const grid = { getCellValue: () => 1, getRowCount: () => 1, getColumnCount: () => 2 };
+    for (const name of ['One', 'Two']) engine.registerSheet(name, grid);
+    engine.take([0, 1].map(col => ({ sheet: 'Two', col, row: 0, formula: '=CUMIPMT(0.01,200,100,1,One!A1,0)', result: -1 })));
+    const cell = { col: 0, row: 0 };
+    const check = (value: number, rule: string) => engine.createDetachedEvaluator(grid, { home: 'One', proposed: { ...cell, value } })(rule, cell, cell);
+    expect(check(60, '=Two!A1<0')).toBe(true);
+    expect(check(120, '=Two!A1<0')).toMatchObject({ type: '#VALUE!' });
+    expect(check(60, '=Two!A1+Two!B1<0')).toMatchObject({ type: '#VALUE!' });
+  });
+
+  it('sees a new spill child during validation without growing the live array', () => {
+    const { engine } = workbook({ One: [[1]], Two: [[null, '=SEQUENCE(One!A1)']] });
+    const grid = { getCellValue: () => undefined, getRowCount: () => 0, getColumnCount: () => 0 };
+    const cell = { row: 0, col: 0 };
+    const evaluate = engine.createDetachedEvaluator(grid, { home: 'One', proposed: { ...cell, value: 2 } });
+    expect(evaluate('=ISBLANK(Two!B2)', cell, cell)).toBe(false);
+    expect(engine.getValue(1, 1, 'Two')).toBeUndefined();
   });
 
   it('checks proposals through formulas on another sheet without changing the workbook', () => {

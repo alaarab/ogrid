@@ -262,7 +262,9 @@ function extractDependencies(node: ASTNode): FormulaDependencies {
             const length = Math.max(source.rows, source.cols);
             if (length > Math.max(result.rows, result.cols)) {
               const end = lookupResultCell(result, source.cols > source.rows, length - 1);
-              stack.push({ kind: 'range', start: result.start, end, raw: '' });
+              // The extra cells can invalidate LOOKUP without necessarily being read.
+              const start = lookupResultCell(result, source.cols > source.rows, Math.max(result.rows, result.cols));
+              ranges.push({ sheet: end.sheet, invalidateOnly: true, minRow: start.row, minCol: start.col, maxRow: end.row, maxCol: end.col });
             }
           }
         } else if (n.name === 'SUMIF' || n.name === 'AVERAGEIF') {
@@ -630,7 +632,12 @@ export class FormulaEngine {
         graph.setDependencies(key, deps.cells, deps.ranges);
       }
     }
-    const circular = [...changes].some(([key, change]) => { if (!change.ast) return false; const deps = dependencies(change.ast); return graph.wouldCreateCycle(key, deps.cells, deps.ranges); });
+    const circular = [...changes].some(([key, change]) => {
+      if (!change.ast) return false;
+      const deps = dependencies(change.ast);
+      this.noteSheets(deps);
+      return graph.wouldCreateCycle(key, deps.cells, deps.ranges);
+    });
     const localValues = new Map<string, unknown>();
     const localSpills = new SpillStore();
     const active = new Set<string>();
@@ -638,6 +645,7 @@ export class FormulaEngine {
       const key = toCellKey(col, row, home);
       return changes.has(key) ? changes.get(key)?.value : accessor.getCellValue(col, row);
     } };
+    let budgeted: IFormulaContext;
     const readCell = (address: ICellAddress): unknown => {
       const addr = localAddress(address);
       const key = toCellKey(addr.col, addr.row, addr.sheet);
@@ -652,7 +660,7 @@ export class FormulaEngine {
         if (localValues.has(key)) return localValues.get(key);
         active.add(key);
         try {
-          const result = this.evaluator.evaluate(ast, { ...context, currentCell: addr });
+          const result = this.evaluator.evaluate(ast, { ...budgeted, currentCell: addr });
           const value = localSpills.put(key, result, source, child => changes.get(child)?.ast != null || (!changes.has(child) && this.formulas.has(child)));
           localValues.set(key, value);
           return value;
@@ -713,12 +721,23 @@ export class FormulaEngine {
         ast = this.parseFormula(formula, home);
         parsed.set(formula, ast);
         this.noteSheets(extractDependencies(ast));
+        if (changes.size) accessor.prepareFormulas?.();
       }
       const shifted = shiftReferences(ast, cell.col - anchor.col, cell.row - anchor.row);
       try {
-        for (const [key, change] of changes) if (change.ast) { const addr = fromCellKey(key); readCell({ ...addr, absCol: false, absRow: false }); }
-        for (const [key, change] of changes) if (formula === change.value && cell.col === change.col && cell.row === change.row) active.add(key);
-        const result = this.evaluator.evaluate(shifted, { ...context, currentCell: { col: cell.col, row: cell.row, absCol: false, absRow: false, sheet: home } });
+        const prepare = changes.size ? (ctx: IFormulaContext) => {
+          // All nested formulas share the rule's work limit and reference resolver.
+          budgeted = ctx;
+          const read = (key: CellKey) => readCell({ ...fromCellKey(key), absCol: false, absRow: false });
+          for (const [key, change] of changes) if (change.ast) read(key);
+          // A spill can reach cells that had no owner before this edit.
+          if (this.spills.ranges.size) {
+            const plan = this.depGraph.getRecalcPlanBatch([...changes.keys()], this.dynamicReferenceCells);
+            for (const key of plan.order) if (this.spills.ranges.has(key)) read(key);
+          }
+          for (const [key, change] of changes) if (formula === change.value && cell.col === change.col && cell.row === change.row) active.add(key);
+        } : undefined;
+        const result = this.evaluator.evaluate(shifted, { ...context, currentCell: { col: cell.col, row: cell.row, absCol: false, absRow: false, sheet: home } }, prepare);
         return Array.isArray(result) && !options?.preserveArrays ? result[0]?.[0] ?? null : result;
       } catch (err) {
         if (err instanceof FormulaError) return err;
@@ -1149,7 +1168,7 @@ export class FormulaEngine {
     };
     const context: EngineContext = {
       circular, evaluated,
-      getCellValue: addr => readCell(addr),
+      getCellValue: readCell,
       getRangeValues: range => readRange(range),
       getArrayRangeValues: range => readRange(range, false, true),
       getFreshCellValue: addr => readCell(addr, true),
@@ -1444,7 +1463,7 @@ export class FormulaEngine {
       const { col, row, sheet } = fromCellKey(dep);
       if (sheet === own && col >= anchorCol && col <= endCol && row >= anchorRow && row <= endRow) return true;
     }
-    return this.depGraph.getRangeDependencies(key).some((range) => range.sheet === own && range.minCol <= endCol && range.maxCol >= anchorCol && range.minRow <= endRow && range.maxRow >= anchorRow);
+    return this.depGraph.getRangeDependencies(key).some((range) => !range.invalidateOnly && range.sheet === own && range.minCol <= endCol && range.maxCol >= anchorCol && range.minRow <= endRow && range.maxRow >= anchorRow);
   }
 
   /** Whether the formula at `key` references a cell or range on sheet `name`. */

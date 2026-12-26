@@ -167,6 +167,7 @@ export class Calculator {
     const { stateOf } = this.options;
     const stored = (col: number, row: number) => this.readable(name).findCell(row + 1, col + 1)?.stored;
     const accessor: IGridDataAccessor = {
+      prepareFormulas: () => { runThrough(this.prepare()); },
       getCellValue: (col, row) => {
         const state = stateOf(name);
         const columnId = state?.columns[col]?.columnId;
