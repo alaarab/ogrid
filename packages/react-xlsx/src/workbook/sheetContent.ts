@@ -1,14 +1,14 @@
 // Everything on a sheet, apart from its name and place in the workbook. It is
 // read from the file the first time something asks for it.
 
-import { contains, encodeRange, joinRanges, parseRanges, subtract, type Address, type Range } from './address';
-import { Cell, ColumnRuns, Row } from './cells';
+import { contains, encodeRange, joinRanges, MAX_ROW, parseRange, parseRanges, subtract, type Address, type Range } from './address';
+import { Cell, ColumnRuns, FormulaValue, Row } from './cells';
 import type { Drawing } from './drawing';
 import { RangeIndex } from './rangeIndex';
 import { translateFormula } from './references';
 import type { Table } from './tables';
 import type {
-  CellNote, ConditionalFormatting, DataValidation, HeaderFooter, PageBreak, PageSetup, WorksheetProperties, WorksheetProtection, WorksheetView,
+  CellInput, CellNote, ConditionalFormatting, DataValidation, HeaderFooter, PageBreak, PageSetup, WorksheetProperties, WorksheetProtection, WorksheetView,
 } from './types';
 import type { Worksheet } from './worksheet';
 import type { XmlElement } from './xml';
@@ -324,7 +324,49 @@ export class SheetContent {
 
   constructor(readonly worksheet: Worksheet) {}
 
+  /** Built on the first edit, so ordinary writes don't have to search every formula. */
+  arrayRanges?: RangeIndex<Range>;
+  /** A caller can supply a new array's cached result at the anchor, then fill its blank children. */
+  private fillingArray?: Range;
+
+  trackArray(ref: string, hasInitialResult = false): void {
+    if (!this.arrayRanges) return;
+    const range = parseRange(ref);
+    if (!range || (range.top === range.bottom && range.left === range.right)) return;
+    this.arrayRanges.add(range);
+    if (hasInitialResult) this.fillingArray = range;
+  }
+
+  releaseArrayAt(cell: Cell, input: CellInput): void {
+    if (!this.arrayRanges) {
+      this.arrayRanges = new RangeIndex<Range>(range => range);
+      for (const row of this.rows.list()) for (const entry of row.cells) {
+        const value = entry?.stored;
+        if (value instanceof FormulaValue && value.array) this.trackArray(value.array);
+      }
+    }
+    const range = this.arrayRanges.at(cell.row, cell.col);
+    if (range && range === this.fillingArray && cell.stored === null && input != null
+      && (typeof input !== 'object' || input instanceof Date || 'error' in input)) return;
+    this.fillingArray = undefined;
+    if (!range) return;
+    this.arrayRanges.remove(range);
+    const anchor = this.worksheet.findCell(range.top, range.left);
+    if (!(anchor?.stored instanceof FormulaValue) || !anchor.stored.array) return;
+    this.clearArrayChildren(range);
+    anchor.stored = anchor.stored.with({ array: anchor.address });
+  }
+
+  clearArrayChildren({ top, bottom, left, right }: Range): void {
+    for (const { cells } of this.rows.within(top, bottom)) {
+      for (const child of cells.slice(left - 1, right)) {
+        if (child && child.stored !== null && !(child.stored instanceof FormulaValue) && child.master === child) child.setCachedValue(null);
+      }
+    }
+  }
+
   row(number: number): Row {
+    if (!Number.isInteger(number) || number < 1 || number > MAX_ROW) throw new RangeError(`Row out of range: ${number}`);
     const existing = this.rows.get(number);
     if (existing) return existing;
     const row = this.rows.add(new Row(this.worksheet, number));

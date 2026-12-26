@@ -200,6 +200,8 @@ export class Workbook implements DocumentProperties {
 
   /** @internal Carry a change of rows, columns or sheet names to everything that refers to them. */
   move(move: Move): void {
+    // Even a field omitted by a CSV limit can refer to the cells being moved.
+    for (const sheet of this.sheets) sheet.materializeCsv();
     // Opened first: a sheet read afterwards would find the move among those it missed.
     const own = this.sheets.find((sheet) => sheet.id === move.sheetId);
     const tables = move.kind === 'shift' ? own?.content.tables ?? [] : [];
@@ -234,6 +236,7 @@ export class Workbook implements DocumentProperties {
       next.state = sheet.state;
       next.fullSize = sheet.fullSize;
       next.restoreCsv = sheet.restoreCsv;
+      if (sheet.csvEdits) next.csvEdits = new Set(sheet.csvEdits);
       next.builtInNames = [...sheet.builtInNames];
       next.opened = sheet.opened?.copyTo(next);
       return next;

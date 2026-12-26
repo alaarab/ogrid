@@ -150,6 +150,7 @@ All notable changes to OGrid will be documented in this file.
 - Dragging or double-clicking the fill handle leaves the hidden cells of a merge alone, as Ctrl+D did.
 - Lazy sources keep the row being edited while you scroll far away, and formulas keep their rows when row or cell dragging is on.
 - Enter in an empty rich select list does nothing instead of choosing an undefined value.
+- **Excel workbook model** (`@alaarab/ogrid-react-xlsx`): inserting or deleting rows in a CSV opened with a row or column limit no longer mixes up the part that was not loaded. Editing a table keeps the links, notes, comment threads and cell metadata of its rows. Writing a whole row or column no longer overwrites a merged block. Deleting the cell that owns an array formula clears its results. What-if tables follow inserted and deleted rows, and a duplicated formula is calculated again. A row number outside Excel's range is refused at once.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.

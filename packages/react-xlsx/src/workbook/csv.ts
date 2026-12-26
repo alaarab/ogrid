@@ -2,7 +2,7 @@
 // breaks, and in whatever encoding their Excel saved it.
 
 import { dateToSerial } from '@alaarab/ogrid-core/number-format';
-import { MAX_COLUMN, MAX_ROW } from './address';
+import { encodeAddress, MAX_COLUMN, MAX_ROW } from './address';
 import { displayText } from './cells';
 import { isFormula } from './formulaSyntax';
 import { runThrough, type Steps } from './steps';
@@ -121,7 +121,7 @@ export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: Re
     const { value, numFmt }: { value: CellInput | undefined; numFmt?: string } = map ? { value: map(field, column, row) } : csvValue(field, dateOrder, delimiter !== ';');
     if (value === null || value === undefined || value === '') return;
     const cell = target.getCell(row + 1, column + 1);
-    cell.value = value;
+    cell.setCachedValue(value);
     if (numFmt) cell.numFmt = numFmt;
   };
   const width = (row: number, cells: number, count: number) =>
@@ -145,7 +145,7 @@ export function* readingCsv(data: string | ArrayBuffer | Uint8Array, options: Re
         const wanted = width(row, loaded, fields.length);
         loaded += wanted;
         for (let column = Math.max(0, Math.ceil(wanted)); column < fields.length; column++) {
-          if (!copy.findCell(row + 1, column + 1)) readField(copy, fields[column] as string, column, row);
+          if (!copy.csvEdits?.has(encodeAddress(row + 1, column + 1))) readField(copy, fields[column] as string, column, row);
         }
         row++;
       }
@@ -225,8 +225,14 @@ export interface WriteCsvOptions {
 /** Write a sheet as CSV. */
 export function writeCsv(from: Workbook | Worksheet, options: WriteCsvOptions = {}): string {
   const { delimiter = ',', newline = '\r\n', bom = false, formatted = false, skipEmptyRows = false, preventFormulaInjection = true, map } = options;
-  const sheet = from instanceof Workbook ? options.sheet === undefined ? from.worksheets[0] : from.getWorksheet(options.sheet) : from;
-  if (!sheet) throw new Error(`No worksheet ${options.sheet ?? 1}`);
+  const selected = from instanceof Workbook ? options.sheet === undefined ? from.worksheets[0] : from.getWorksheet(options.sheet) : from;
+  if (!selected) throw new Error(`No worksheet ${options.sheet ?? 1}`);
+  const sheet = selected.restoreCsv ? selected.twin() : selected;
+  if (selected.restoreCsv) {
+    sheet.openAs(selected);
+    sheet.csvEdits = selected.csvEdits;
+    selected.restoreCsv(sheet);
+  }
   const special = new RegExp(`["\\r\\n]|${delimiter.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}|^\\s|\\s$`);
   const write = (value: unknown, isText = true) => {
     const guard = preventFormulaInjection && isText && typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !NUMBER.test(value);
