@@ -150,7 +150,7 @@ export class Cell {
     if ('richText' in input) return freeze({ richText: input.richText.map((run) => ({ ...run })) });
     if ('error' in input) return freeze({ error: input.error });
     const result = 'result' in input && input.result !== undefined ? this.store(input.result, date1904) as PlainValue : null;
-    if ('sharedFormula' in input) return new FormulaValue(this.shareFrom(input.sharedFormula), result);
+    if ('sharedFormula' in input) return new FormulaValue(this.shareFrom(input.sharedFormula, input.formula), result);
     if ('formula' in input) {
       const text = toFileFormula(input.formula);
       if (input.shareType === 'array') return new FormulaValue(text, result, input.ref ?? this.address, input.dynamic === true);
@@ -160,10 +160,14 @@ export class Cell {
   }
 
   /** Join the shared formula of another cell. */
-  private shareFrom(address: string): SharedFormula {
+  private shareFrom(address: string, expanded?: string): SharedFormula | string {
     const { row, col } = decodeAddress(address);
     const master = this.worksheet.findCell(row, col);
-    if (!(master?.stored instanceof FormulaValue)) throw new Error(`Shared formula at ${this.address} refers to ${address}, which has no formula`);
+    if (!(master?.stored instanceof FormulaValue)) {
+      // A streaming writer may already have flushed the master's row.
+      if (expanded !== undefined) return toFileFormula(expanded);
+      throw new Error(`Shared formula at ${this.address} refers to ${address}, which has no formula`);
+    }
     const { source } = master.stored;
     if (typeof source !== 'string') return source;
     const shared = { row, col, text: source };

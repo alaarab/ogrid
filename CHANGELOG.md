@@ -120,6 +120,8 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- **Excel sheets** (`@alaarab/ogrid-react-xlsx`): formulas see every row and column of a CSV opened with a limit. Data validation outside the displayed part survives edits, undo and export. Formulas that name their own sheet move with the rest when a header row is added. Shared formulas can be written after their first row has been streamed. Long editing sessions no longer keep every structural change in memory, and charts, pivot tables and controls keep following them.
+- **MCP bridge** (`@alaarab/ogrid-mcp`): a cell edit that waited while the grid was sorted or filtered is refused instead of changing another record. Grids that supply `getRowId` are protected.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.

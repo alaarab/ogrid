@@ -41,6 +41,8 @@ export interface GridStateSnapshot {
   pageSize: number;
   pageCount: number;
   data: unknown[];
+  /** Stable ids in the same order as the displayed data, when supplied by the grid. */
+  rowIds?: Array<string | number>;
   columns: GridColumnInfo[];
   sortModel: Array<{ columnId: string; direction: 'asc' | 'desc' }>;
   filterModel: Record<string, unknown>;
@@ -211,7 +213,12 @@ export class BridgeStore {
     type: GridCommandType,
     payload: Record<string, unknown>,
   ): GridCommand | null {
-    if (!this.grids.has(gridId)) return null;
+    const state = this.grids.get(gridId);
+    if (!state) return null;
+    if (type === 'update_cell' && typeof payload.rowIndex === 'number') {
+      const expectedRowId = state.rowIds?.[payload.rowIndex];
+      if (expectedRowId !== undefined) payload = { ...payload, expectedRowId };
+    }
     const cmd: GridCommand = {
       id: `cmd-${++this.cmdSeq}-${Date.now()}`,
       type,
@@ -344,7 +351,12 @@ export function sanitizeSnapshot(body: Record<string, unknown>): Partial<GridSta
     const value = body[key];
     if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
   }
-  if (Array.isArray(body.data)) out.data = body.data;
+  if (Array.isArray(body.data)) {
+    out.data = body.data;
+    const ids = body.rowIds;
+    out.rowIds = Array.isArray(ids) && ids.length === body.data.length
+      && ids.every((id) => typeof id === 'string' || typeof id === 'number') ? ids : undefined;
+  }
   if (Array.isArray(body.columns)) {
     out.columns = body.columns.filter(
       (c): c is GridColumnInfo => isRecord(c) && typeof c.columnId === 'string',

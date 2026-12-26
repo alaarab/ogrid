@@ -33,7 +33,7 @@ type Op =
   | { t: 'styles'; cells: StyleChange[] }
   | { t: 'merges'; before: IMergedCell[]; after: IMergedCell[] }
   | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
-  | { t: 'validations'; before: IDataValidationRule<SheetRow>[]; after: IDataValidationRule<SheetRow>[] }
+  | { t: 'validations'; size: SheetSize; before: IDataValidationRule<SheetRow>[] | undefined; after: IDataValidationRule<SheetRow>[] }
   | { t: 'structure'; step: StructureStep };
 
 interface StyleChange { key: string; before: XlsxCellStyle | undefined; after: XlsxCellStyle | undefined }
@@ -164,7 +164,7 @@ export class XlsxWorkbookDocument {
   private get calculated(): Calculator {
     if (this.calculator) return this.calculator;
     // Somebody can have changed the workbook before the document got it.
-    const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moves.length > 0
+    const isStale = this.current !== this.workbook || this.workbook.calcProperties.fullCalcOnLoad === true || this.workbook.moveKinds.size > 0
       || this.workbook.worksheets.some((sheet) => sheet.opened?.edited);
     const calculator = new Calculator(this.current, {
       stateOf: (name) => this.sheets.get(name), isStale, since: this.since, functions: this.formulaFunctions, hasMoreFunctions: moreFunctions() !== undefined,
@@ -377,7 +377,7 @@ export class XlsxWorkbookDocument {
       }
       case 'merges': state.merges = op[direction]; break;
       case 'notes': state.notes = op[direction]; break;
-      case 'validations': state.dataValidations = op[direction]; break;
+      case 'validations': state.dataValidations = state.validationsForSize(op[direction], op.size); break;
       case 'structure':
         if (direction === 'before') this.undoStep(op.step);
         else this.takeStep(op.step);
@@ -756,7 +756,10 @@ export class XlsxWorkbookDocument {
   /** Replace validation rules; changes are undoable and exported as Excel validations. */
   setDataValidations(sheetName: string, rules: IDataValidationRule<SheetRow>[]): void {
     const state = this.state(sheetName);
-    if (state && rules !== state.dataValidations) this.commit(state, [{ t: 'validations', before: state.dataValidations, after: rules }]);
+    if (!state || rules === state.dataValidations) return;
+    const size = { rowCount: state.lastRow, columnCount: state.columns.length };
+    const before = state.dataValidations === state.source.dataValidations ? undefined : state.dataValidations;
+    this.commit(state, [{ t: 'validations', size, before, after: rules }]);
   }
 
   /** Record a column resize from the grid (pixels). Not part of undo history, like the grid's own resizes. */
@@ -863,6 +866,8 @@ export class XlsxWorkbookDocument {
     return this.current !== this.workbook || [...this.sheets.values()].some((state) => state.hasNewMerges || state.changedCells().length > 0);
   }
   private finish(): Workbook {
+    // The export is a copy. Keep the processed source parts for the next edit as well.
+    this.current.source?.applyMoves?.(this.current);
     const { workbook, isEdited } = this.write();
     this.calculated.writeTo(workbook, isEdited);
     // Excel knows functions that this doesn't.

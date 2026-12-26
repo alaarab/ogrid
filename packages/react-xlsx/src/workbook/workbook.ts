@@ -11,6 +11,10 @@ import { Worksheet } from './worksheet';
 
 /** The file a workbook was read from: sheets nobody opened yet, and parts to carry along. */
 export interface WorkbookSource {
+  /** Whether parts outside the worksheets also have references to move. */
+  readonly hasMoveParts?: boolean;
+  /** Apply pending moves to source sheets and carried XML. */
+  applyMoves?(workbook: Workbook): void;
   /** Fill a sheet's content from its part, if it has one. */
   read(content: SheetContent): Steps;
   tabColor(worksheet: Worksheet): ColorValue | undefined;
@@ -93,7 +97,10 @@ export class Workbook implements DocumentProperties {
   /** @internal */ styles = new StyleTable();
   /** @internal */ images: StoredImage[] = [];
   /** @internal */ source: WorkbookSource | undefined;
-  /** @internal What happened to rows, columns and sheets since the file was read. */ moves: Move[] = [];
+  /** @internal Moves still needed by unopened worksheets or source XML. */ moves: Move[] = [];
+  /** @internal Export decisions that outlive the moves themselves. */ moveKinds = new Set<Move['kind']>();
+  /** @internal Updated source parts, shared until the next set of moves is applied. */ movedParts: ReadonlyMap<string, string> = new Map();
+  private nextSheetId = 1;
   /** @internal Every tab in order, those that aren't worksheets included. */ tabs: Array<Worksheet | OtherSheet> = [];
   private get sheets(): Worksheet[] { return this.tabs.filter((tab) => tab instanceof Worksheet); }
 
@@ -112,10 +119,11 @@ export class Workbook implements DocumentProperties {
   }
 
   addWorksheet(name?: string, { state, ...settings }: AddWorksheetOptions = {}): Worksheet {
-    const id = Math.max(0, ...this.tabs.map((sheet) => sheet.id), ...this.moves.map((move) => move.sheetId)) + 1;
+    const id = this.nextSheetId;
     let title = name;
     for (let n = id; title === undefined; n++) if (!this.getWorksheet(`Sheet${n}`)) title = `Sheet${n}`;
     this.checkName(title);
+    this.nextSheetId++;
     const sheet = new Worksheet(this, id, title);
     sheet.movesSeen = this.moves.length;
     sheet.opened = Object.assign(new SheetContent(sheet), settings);
@@ -158,6 +166,7 @@ export class Workbook implements DocumentProperties {
 
   /** @internal Add a tab of a file. */
   attach(id: number, name: string, part: string | undefined, state: WorksheetState = 'visible', isWorksheet = true): void {
+    this.nextSheetId = Math.max(this.nextSheetId, id + 1);
     if (isWorksheet) this.tabs.push(Object.assign(new Worksheet(this, id, name, part), { state }));
     else this.tabs.push({ id, name, state, part });
   }
@@ -200,17 +209,28 @@ export class Workbook implements DocumentProperties {
 
   /** @internal Carry a change of rows, columns or sheet names to everything that refers to them. */
   move(move: Move): void {
+    // Bound the history copied into every subsequent snapshot, even between saves.
+    if (this.moves.length >= 100) this.source?.applyMoves?.(this);
     // Opened first: a sheet read afterwards would find the move among those it missed.
     const own = this.sheets.find((sheet) => sheet.id === move.sheetId);
     const tables = move.kind === 'shift' ? own?.content.tables ?? [] : [];
-    this.moves.push(move);
-    for (const sheet of this.sheets) if (sheet.opened) sheet.follow(move);
+    const sheets = this.sheets;
+    this.moveKinds.add(move.kind);
+    if (this.source && (this.source.hasMoveParts || sheets.some((sheet) => !sheet.opened))) this.moves.push(move);
+    else if (this.moves.length) this.clearMoves();
+    for (const sheet of sheets) if (sheet.opened) sheet.follow(move);
     const follow = (formula: string) => followMove(formula, undefined, move);
     this.definedNames.update((entry) => follow(entry.formula));
     for (const sheet of this.sheets) sheet.builtInNames = sheet.builtInNames.map((entry) => ({ ...entry, formula: follow(entry.formula) }));
     const isName = move.kind === 'rename' || (move.kind === 'table' && move.to !== undefined && move.columns.every(({ to }) => to !== undefined));
     if (!isName) this.calcProperties = { ...this.calcProperties, fullCalcOnLoad: true };
     this.followTables(tables);
+  }
+
+  /** @internal All remaining source parts have caught up. */
+  clearMoves(): void {
+    this.moves = [];
+    for (const sheet of this.sheets) sheet.movesSeen = 0;
   }
 
   // ---- Pictures --------------------------------------------------------------------
@@ -240,7 +260,7 @@ export class Workbook implements DocumentProperties {
     });
     return Object.assign(copy, this, {
       definedNames, tabs, properties: { ...this.properties }, calcProperties: { ...this.calcProperties },
-      views: this.views.map((view) => ({ ...view })), images: [...this.images], moves: [...this.moves],
+      views: this.views.map((view) => ({ ...view })), images: [...this.images], moves: [...this.moves], moveKinds: new Set(this.moveKinds),
     });
   }
 }

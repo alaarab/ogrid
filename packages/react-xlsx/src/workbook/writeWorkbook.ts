@@ -12,7 +12,6 @@ import { StringTable } from './sharedStrings';
 import type { Row } from './cells';
 import type { SheetContent } from './sheetContent';
 import { SheetReader, type RowHandler } from './rowParser';
-import { isAffected, moveXml } from './structure';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { MAIN_NS } from './styles';
 import type { Table } from './tables';
@@ -108,16 +107,15 @@ export class WorkbookOutput {
     this.file = file;
     this.source = source;
     for (const sheet of workbook.worksheets) if (sheet.opened) workbook.followTables(sheet.opened.tables);
-    if (source) openStaleSheets(workbook, source);
+    file?.applyMoves(workbook);
 
-    const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited) || workbook.moves.some((move) => move.kind === 'shift');
-    const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
-    this.builder = new PackageBuilder(source, (part, type, owner) => {
-      const refresh = edited && /pivotCacheDefinition\+xml$/i.test(type);
-      if (!refresh && (!workbook.moves.length || !/(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i.test(type))) return undefined;
-      const before = source?.text(part) ?? '';
-      const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), refresh ? refreshedCache(before) : before);
-      return after === before ? undefined : after;
+    const edited = workbook.worksheets.some((sheet) => sheet.opened?.edited) || workbook.moveKinds.has('shift');
+    this.builder = new PackageBuilder(source, (part, type) => {
+      const moved = workbook.movedParts.get(part);
+      if (!edited || !/pivotCacheDefinition\+xml$/i.test(type)) return moved;
+      const before = moved ?? source?.text(part) ?? '';
+      const after = refreshedCache(before);
+      return after === before ? moved : after;
     });
 
     if (!inline) {
@@ -185,7 +183,7 @@ export class WorkbookOutput {
     const parts = new Set(workbook.tabs.map((tab) => tab.part));
     rels.drop('worksheet', (rel) => !parts.has(rel.target));
     // Excel makes these again, and calls the file damaged when they name cells without a formula.
-    if (opened || workbook.moves.length) rels.drop('calcChain');
+    if (opened || workbook.moveKinds.size) rels.drop('calcChain');
 
     /** Add or replace one of the workbook's own parts. */
     const put = (kind: string, known: string | undefined, name: string, type: string, content: string | (() => Iterable<string>)) => {
@@ -203,7 +201,7 @@ export class WorkbookOutput {
 
     const type = source ? source.typeOf(bookPart).replace(/\.(?:template|addin)\./, '.sheet.') : `${SPREADSHEET}.sheet.main+xml`;
     builder.put(bookPart, type, workbookXml(workbook, file, rels, (sheet) => this.partOf(sheet), this.unsolved), rels);
-    const root = documentParts(workbook, file, builder, opened || workbook.moves.length > 0);
+    const root = documentParts(workbook, file, builder, opened || workbook.moveKinds.size > 0);
     if (!source) root.add('officeDocument', bookPart);
     yield* builder.write(zip, root);
     zip.finish();
@@ -215,19 +213,6 @@ function refreshedCache(xml: string): string {
   const cache = parseXml(xml);
   if (child(cache, 'cacheSource')?.attrs.type !== 'worksheet' || cache.attrs.refreshOnLoad === '1') return xml;
   return XML_HEADER + xmlOf({ ...cache, attrs: { ...cache.attrs, refreshOnLoad: '1' } });
-}
-
-/** Read the sheets that mention something renamed, moved or removed since the file was opened, so that they can follow. */
-function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
-  for (const sheet of workbook.worksheets) {
-    if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
-    if (!isAffected(source.text(sheet.part as string) ?? '', workbook.moves.slice(sheet.movesSeen))) continue;
-    try {
-      void sheet.content;
-    } catch {
-      // A damaged sheet is copied as it is, so that work on the others can be saved.
-    }
-  }
 }
 
 function imagePart(image: StoredImage | undefined, id: number, builder: PackageBuilder): string {
@@ -257,7 +242,7 @@ function tableNumbers(workbook: Workbook, file: WorkbookFile | undefined): (tabl
 
 /** Source data of pivot tables that went with their sheet goes too. */
 function dropUnusedCaches(workbook: Workbook, file: WorkbookFile | undefined, rels: RelationshipList): void {
-  if (!file || !workbook.moves.some((move) => move.kind === 'remove')) return;
+  if (!file || !workbook.moveKinds.has('remove')) return;
   const { pkg } = file;
   const pivots = workbook.worksheets.flatMap((sheet) => sheet.part === undefined ? [] : pkg.targets(sheet.part, 'pivotTable'));
   const used = new Set(pivots.flatMap((pivot) => pkg.targets(pivot, 'pivotCacheDefinition')));

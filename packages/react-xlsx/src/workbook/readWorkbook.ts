@@ -2,7 +2,8 @@
 // is read when something first asks for its content.
 
 import { readCoreProperties } from './documentProperties';
-import { openPackage, type SourcePackage } from './package';
+import { openPackage, PackageBuilder, type SourcePackage } from './package';
+import { isAffected, moveXml } from './structure';
 import { readSheet, type SheetContext } from './readSheet';
 import type { SheetContent } from './sheetContent';
 import { readStrings, type SharedString } from './sharedStrings';
@@ -20,8 +21,38 @@ export interface ReadXlsxOptions {
   maxUncompressedBytes?: number;
 }
 
+/** Carried parts with references that follow worksheet edits. */
+const MOVE_PART = /(?:chart|chartex|pivotTable|pivotCacheDefinition|controlproperties)\+xml$/i;
+
 /** The file behind a workbook. Copies of the workbook share it. */
 export class WorkbookFile implements WorkbookSource {
+  private moveParts: boolean | undefined;
+  get hasMoveParts(): boolean {
+    return this.moveParts ??= this.pkg.zip.names.some((part) => MOVE_PART.test(this.pkg.typeOf(part)));
+  }
+
+  /** Bring deferred consumers up to date before saving or retaining another batch of moves. */
+  applyMoves(workbook: Workbook): void {
+    if (!workbook.moves.length) return;
+    openStaleSheets(workbook, this.pkg);
+    if (this.hasMoveParts) {
+      const parts = new Map(workbook.movedParts);
+      const owners = new Map(workbook.tabs.map((tab) => [tab.part, tab.id]));
+      // Follow the same relationships as export, once per part even when two sheets share it.
+      const walk = new PackageBuilder(this.pkg, (part, type, owner) => {
+        if (!MOVE_PART.test(type)) return undefined;
+        const before = parts.get(part) ?? this.pkg.text(part) ?? '';
+        const after = workbook.moves.reduce((xml, move) => moveXml(xml, owners.get(owner), move), before);
+        if (after !== before) parts.set(part, after);
+        return undefined;
+      });
+      for (const tab of workbook.tabs) if (tab.part) walk.keep(tab.part);
+      walk.keep(this.part);
+      workbook.movedParts = parts;
+    }
+    workbook.clearMoves();
+  }
+
   private table: readonly SharedString[] | undefined;
   private reading: Steps<readonly SharedString[]> | undefined;
   private dynamic: ReadonlySet<string> | undefined;
@@ -110,6 +141,19 @@ export class WorkbookFile implements WorkbookSource {
       yield;
     }
     return false;
+  }
+}
+
+/** Read the sheets that mention something renamed, moved or removed since the file was opened, so that they can follow. */
+function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
+  for (const sheet of workbook.worksheets) {
+    if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
+    if (!isAffected(source.text(sheet.part as string) ?? '', workbook.moves.slice(sheet.movesSeen))) continue;
+    try {
+      void sheet.content;
+    } catch {
+      // A damaged sheet is copied as it is, so that work on the others can be saved.
+    }
   }
 }
 

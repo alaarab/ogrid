@@ -74,8 +74,8 @@ export class Worksheet {
   openAs(twin: Worksheet): void {
     if (this.opened || !twin.opened) return;
     this.opened = twin.opened.copyTo(this);
-    this.movesSeen = twin.movesSeen;
     this.reading = undefined;
+    this.caughtUp(twin.movesSeen);
   }
   /** Read some more. `opened` is only set once all of it is in. */
   private readOn(): void {
@@ -99,7 +99,13 @@ export class Worksheet {
     }
     if (more) { this.opened = undefined; return; }
     this.reading = undefined;
-    this.movesSeen = this.workbook.moves.length;
+    this.caughtUp(this.workbook.moves.length);
+  }
+  private caughtUp(count: number): void {
+    this.movesSeen = count;
+    if (count && !this.workbook.source?.hasMoveParts && this.workbook.worksheets.every(sheet => sheet.opened)) {
+      this.workbook.clearMoves();
+    }
   }
 
   get name(): string { return this.title; }

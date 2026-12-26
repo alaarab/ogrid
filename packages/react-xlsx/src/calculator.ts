@@ -131,13 +131,22 @@ export class Calculator {
   private worksheet(name: string): Worksheet {
     const sheet = this.sheets.get(name);
     if (!sheet) throw new FormulaError('#REF!', `No sheet ${name}`);
-    if (sheet.opened) return sheet;
+    if (sheet.opened && !sheet.restoreCsv) return sheet;
     let twin = this.twins.get(name);
-    if (!twin) this.twins.set(name, twin = sheet.twin());
+    if (!twin) {
+      twin = sheet.twin();
+      // Formulas and spill checks need the full CSV, while the grid keeps its load limits.
+      if (sheet.restoreCsv) {
+        twin.openAs(sheet);
+        sheet.restoreCsv(twin);
+      }
+      this.twins.set(name, twin);
+    }
     return twin;
   }
   /** Open a sheet with what was read of it already. */
   openWorksheet(sheet: Worksheet): void {
+    if (sheet.restoreCsv) return;
     const twin = this.twins.get(sheet.name);
     if (twin?.opened) sheet.openAs(twin);
     this.twins.delete(sheet.name);

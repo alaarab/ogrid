@@ -29,6 +29,21 @@ describe('reading a file bit by bit', () => {
     return writeXlsx(workbook);
   }
 
+  test.each([1, 1000])('copies shared formulas and results in batches of %i', async (batch) => {
+    const file = await openXlsxStream(blobOf(book()));
+    async function* values() {
+      for await (const row of file.rows('Data')) yield row.values;
+    }
+    const bytes = await written(writer => writer.addRows(writer.addWorksheet('Copy'), values(), batch));
+    const copy = readXlsx(bytes).getWorksheet('Copy')!;
+    expect(copy.rowCount).toBe(5000);
+    for (let row = 1; row <= 5000; row++) {
+      const cell = copy.getCell(row, 4);
+      expect(cell.formula).toBe(`A${row}*2`);
+      expect(cell.result).toBe(row * 2);
+    }
+  });
+
   test('reports the worksheet when a digit changes in a stored ZIP entry', async () => {
     const workbook = new Workbook();
     workbook.addWorksheet('Data').addRow([1234567]);
