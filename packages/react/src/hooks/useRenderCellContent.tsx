@@ -72,6 +72,7 @@ export function useRenderCellContent<T>(
   const { InlineCellEditor, renderPopoverEditor, renderBooleanCell } = primitives;
   // Every open creates a new editingCell object, even when reopening the same ids.
   const sessionRef = useLatestRef(o.editingCell);
+  const rowsRef = useLatestRef({ rows: o.windowed?.loadedRows ?? o.items, indexes: o.layout.rowIndexByRowId });
   React.useLayoutEffect(() => {
     sessionRef.current = o.editingCell;
     return () => { sessionRef.current = null; };
@@ -85,7 +86,14 @@ export function useRenderCellContent<T>(
     };
     return {
       commitCellEdit: (...args: Parameters<typeof editCallbacks.commitCellEdit>) => {
-        if (settle()) editCallbacks.commitCellEdit(...args);
+        if (!session || !settle()) return;
+        const { rows, indexes } = rowsRef.current;
+        const index = indexes.get(session.rowId);
+        const item = index === undefined ? undefined : rows[index];
+        if (item === undefined || index === undefined) return editCallbacks.cancelPopoverEdit();
+        args[0] = item;
+        args[4] = index;
+        editCallbacks.commitCellEdit(...args);
       },
       setPendingEditorValue: (value: unknown) => {
         if (session && sessionRef.current === session) editCallbacks.setPendingEditorValue(value);
@@ -93,7 +101,7 @@ export function useRenderCellContent<T>(
       cancelPopoverEdit: () => { if (settle()) editCallbacks.cancelPopoverEdit(); },
       setEditingCell: (cell: null) => { if (settle()) editCallbacks.setEditingCell(cell); },
     };
-  }, [editCallbacks, sessionRef]);
+  }, [editCallbacks, sessionRef, rowsRef]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: editable, hasValueChangeHandler and the formula accessors are read through cellDescriptorInputRef; they are deps so the function identity (and so every row) changes with them
   return useCallback(

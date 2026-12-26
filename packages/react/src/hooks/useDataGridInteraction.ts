@@ -97,6 +97,7 @@ export interface UseDataGridInteractionParams<T> {
   /** Computed value of a formula cell (flat column + sheet row), for "paste values only". */
   getFormulaValue?: (col: number, row: number) => unknown;
   sheetKey?: string;
+  requestKey?: string;
   sourceGeneration?: number;
   sheetName?: string;
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
@@ -531,7 +532,7 @@ export function useDataGridInteraction<T>(
     setFormula: viewFormulas?.setFormula,
     getFormulaValue: viewFormulas?.getFormulaValue,
     formulaRow: formulaRowForClipboard,
-    sheetKey: params.sheetKey,
+    sheetKey: params.requestKey ?? params.sheetKey,
     formulaNames,
     isCoveredCell: isCoveredMergeCell,
   });

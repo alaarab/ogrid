@@ -251,7 +251,7 @@ export interface UseDataGridStateResult<T> {
   pinning: DataGridPinningState;
   /** Find & Replace panel state and the Ctrl+F / Ctrl+H handler. */
   findReplace: DataGridFindReplaceState;
-  validation: DataValidationState<T> & { rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]; change: (rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]) => void; sheetRow: (item: T, displayRow: number) => number };
+  validation: DataValidationState<T> & { editKey?: string; rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]; change: (rules: import('@alaarab/ogrid-core').IDataValidationRule<T>[]) => void; sheetRow: (item: T, displayRow: number) => number };
   /** Record an already-applied change in the grid's undo history (no-op when the host owns undo). */
   recordAction: (action: import('./useUndoRedo').UndoableAction) => void;
 }
@@ -310,9 +310,7 @@ export function useDataGridState<T>(
   // Page and sort changes keep the same editing context. A different
   // backend or sheet may have matching row ids with unrelated values.
   const editKey = JSON.stringify([props.sourceGeneration, props.sheetKey]);
-  // A pending editor or validation must not outlive its server page. Keep
-  // the regular sheet key for history, selection and the clipboard.
-  const pendingEditKey = props.staleServerRows ? undefined : editKey;
+  const pendingEditKey = props.requestKey ?? editKey;
   // --- Shared state hooks (called at orchestrator level to break circular deps) ---
   const {
     editingCell,
@@ -429,7 +427,9 @@ export function useDataGridState<T>(
   const flatColumns = useMemo(() => protectedColumns ? rawFlatColumns.map(c => protectedColumns.get(c.columnId) ?? c) : rawFlatColumns, [rawFlatColumns, protectedColumns]);
   const visibleCols = useMemo(() => protectedColumns ? rawVisibleCols.map(c => protectedColumns.get(c.columnId) ?? c) : rawVisibleCols, [rawVisibleCols, protectedColumns]);
 
-  const resolvedLayout = useMemo(() => protectedColumns ? { ...layoutResult.layout, flatColumns, visibleCols } : layoutResult.layout, [layoutResult.layout, protectedColumns, flatColumns, visibleCols]);
+  const resolvedLayout = useMemo(() => protectedColumns || windowedRows
+    ? { ...layoutResult.layout, flatColumns, visibleCols, rowIndexByRowId: rowPlaces }
+    : layoutResult.layout, [layoutResult.layout, protectedColumns, flatColumns, visibleCols, windowedRows, rowPlaces]);
 
   // --- Frozen rows and merged cells (resolved against the displayed rows) ---
   const frozenRows = resolveFrozenRowCount(props.frozenRows, rowItems.length);
@@ -585,7 +585,7 @@ export function useDataGridState<T>(
     hasFormula: props.hasFormula,
     setFormula: props.setFormula,
     getFormulaValue: props.getFormulaValue,
-    sheetKey: editKey, sourceGeneration: props.sourceGeneration,
+    sheetKey: editKey, requestKey: pendingEditKey, sourceGeneration: props.sourceGeneration,
     sheetName: props.sheetName,
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,
@@ -841,7 +841,7 @@ export function useDataGridState<T>(
     },
     recordUndoable: (action) => bridgeStateRef.current.recordAction(action),
   }), [bridgeStateRef]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!gridEditBridgeRef) return;
     gridEditBridgeRef.current = gridEditBridge;
     return () => {
@@ -1001,7 +1001,7 @@ export function useDataGridState<T>(
     viewModels: viewModelsState,
     pinning: layoutResult.pinning,
     findReplace,
-    validation: { ...validation, ...validationRules, sheetRow: validationSheetRow },
+    validation: { ...validation, ...validationRules, editKey: pendingEditKey, sheetRow: validationSheetRow },
     recordAction: interactionResult.recordAction,
   };
 }

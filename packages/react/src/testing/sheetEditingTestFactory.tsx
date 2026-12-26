@@ -176,6 +176,31 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ item: sheetTwo[0] }));
   });
 
+  it('drops the old rows before parent layout effects and fetches the replacement page once', async () => {
+    class Source {
+      readonly items: Row[];
+      constructor(items: Row[]) { this.items = items; }
+      fetchPage = jest.fn(async (_params: { page: number }) => ({ items: this.items, totalCount: 4 }));
+    }
+    const first = new Source(sheetOne.slice(0, 2)), second = new Source(sheetTwo);
+    const change = jest.fn();
+    function Parent({ source }: { source: Source }) {
+      const ref = React.useRef<IOGridApi<Row>>(null);
+      React.useLayoutEffect(() => {
+        if (source === second) ref.current!.setCellValue('r1', 'a', 42);
+      }, [source]);
+      return <OGrid ref={ref} columns={columns} getRowId={r => r.id} dataSource={source}
+        page={source === first ? 2 : 1} pageSize={2} editable onCellValueChanged={change} />;
+    }
+    const { container, rerender } = render(<Parent source={first} />);
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+    rerender(<Parent source={second} />);
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+    expect(change).not.toHaveBeenCalled();
+    expect(second.fetchPage).toHaveBeenCalledTimes(1);
+    expect(second.fetchPage).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }));
+  });
+
   it('drops history, open editors and remembered records when the backend changes', async () => {
     const ref = React.createRef<IOGridApi<Row>>();
     const onChange = jest.fn();
@@ -214,13 +239,23 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     const change = jest.fn();
     const grid = (page: number) => (
       <OGrid ref={ref} columns={columns} getRowId={r => r.id} dataSource={dataSource}
-        page={page} pageSize={2} formulas editable onCellValueChanged={change} />
+        page={page} pageSize={2} formulas editable onCellValueChanged={change}
+        initialFormulas={[{ col: 2, row: 0, formula: '=11' }, { col: 2, row: 2, formula: '=22' }]} />
     );
     const { container, rerender } = render(grid(1));
     await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+    await waitFor(() => expect(text(container, 'r1', 'c')).toBe('11'));
     select(container, ['r1', 'a']);
     rerender(grid(2));
     expect(text(container, 'r1', 'a')).toBe('5');
+    key(container, { key: 'ArrowRight' });
+    key(container, { key: 'ArrowRight' });
+    expect(activeCell(container)).toBe('r1/c');
+    expect(text(container, 'r1', 'c')).toBe('11');
+    expect(clipboardEvent(container, 'copy')['text/plain']).toBe('=11');
+    key(container, { key: 'ArrowLeft' });
+    key(container, { key: 'ArrowLeft' });
+    expect(activeCell(container)).toBe('r1/a');
     clipboardEvent(container, 'paste', { 'text/plain': '42' });
     clipboardEvent(container, 'paste', { 'text/plain': '=42' });
     key(container, { key: 'Delete' });
@@ -231,11 +266,68 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
     expect(change).not.toHaveBeenCalled();
     await act(async () => { answer(sheetTwo); await next; });
     await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+    expect(text(container, 'r1', 'c')).toBe('22');
     expect(change).not.toHaveBeenCalled();
     select(container, ['r1', 'a']);
     clipboardEvent(container, 'paste', { 'text/plain': '44' });
     expect(change).toHaveBeenCalledTimes(1);
     expect(change).toHaveBeenCalledWith(expect.objectContaining({ item: sheetTwo[0] }));
+  });
+
+  it('discards a context-menu paste when a server page changes under the same row id', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    let answer!: (value: string) => void;
+    const read = new Promise<string>(resolve => { answer = resolve; });
+    const readText = jest.fn(() => read);
+    Object.defineProperty(navigator, 'clipboard', { value: { readText }, configurable: true });
+    try {
+      const change = jest.fn();
+      const source = { fetchPage: async ({ page }: { page: number }) => ({
+        items: page === 1 ? sheetOne.slice(0, 2) : sheetTwo, totalCount: 4,
+      }) };
+      const grid = (page: number) => <OGrid columns={columns} getRowId={r => r.id}
+        dataSource={source} page={page} pageSize={2} editable onCellValueChanged={change} />;
+      const { container, rerender } = render(grid(1));
+      await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+      select(container, ['r1', 'a']);
+      fireEvent.contextMenu(cellAt(container, 'r1', 'a'), { clientX: 10, clientY: 10 });
+      fireEvent.click(await screen.findByText('Paste'));
+      expect(readText).toHaveBeenCalledTimes(1);
+      rerender(grid(2));
+      await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+      await act(async () => { answer('42'); await read; });
+      expect(change).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('discards a warning when a refresh fails before another page loads', async () => {
+    const ref = React.createRef<IOGridApi<Row>>();
+    const change = jest.fn(), error = jest.fn();
+    let fail = false;
+    const source = { fetchPage: async ({ page }: { page: number }) => {
+      if (fail) throw new Error('Refresh failed');
+      return { items: page === 1 ? sheetOne.slice(0, 2) : sheetTwo, totalCount: 4 };
+    } };
+    const grid = (page: number) => <OGrid ref={ref} columns={columns} getRowId={r => r.id}
+      dataSource={source} page={page} pageSize={2} editable onCellValueChanged={change} onError={error}
+      dataValidations={[{ type: 'whole', columnIds: ['a'], operator: 'lessThan', value: 10, errorAlert: { style: 'warning' } }]} />;
+    const { container, rerender } = render(grid(1));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('5'));
+    select(container, ['r1', 'a']);
+    clipboardEvent(container, 'paste', { 'text/plain': '42' });
+    await screen.findByRole('button', { name: 'Accept value' });
+    fail = true;
+    act(() => ref.current!.refreshData());
+    await waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: 'Accept value' })).toBeNull();
+    fail = false;
+    rerender(grid(2));
+    await waitFor(() => expect(text(container, 'r1', 'a')).toBe('100'));
+    expect(screen.queryByRole('button', { name: 'Accept value' })).toBeNull();
+    expect(change).not.toHaveBeenCalled();
   });
 
   it('discards a pending warning and its paste when switching sheets', async () => {
@@ -705,6 +797,40 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
   });
 
   describe('selection and editors while the data changes', () => {
+    it.each(['sort', 'remove'])('resolves a delayed formula commit by row id after %s', async action => {
+      let finish!: () => void;
+      function Picker({ onValueChange, onCommit }: ICellEditorProps<Row>) {
+        return <button type="button" onClick={() => { onValueChange('=42'); finish = onCommit; }}>Start lookup</button>;
+      }
+      const options: Overrides = {
+        columns: columns.map(col => col.columnId === 'b' ? { ...col, cellEditor: Picker } : col),
+        formulas: true, sort: { field: 'a', direction: 'asc' },
+      };
+      const { container, host, update } = renderBook(options, sheetOne.slice(0, 2));
+      fireEvent.doubleClick(cellAt(container, 'r1', 'b'));
+      fireEvent.click(await screen.findByText('Start lookup'));
+      if (action === 'sort') update({ ...options, sort: { field: 'a', direction: 'desc' } });
+      else host.setRows([sheetOne[1]!]);
+      expect(shownRows(container)[0]).toBe('r2');
+      act(() => finish());
+      if (action === 'sort') await waitFor(() => expect(text(container, 'r1', 'b')).toBe('42'));
+      expect(text(container, 'r2', 'b')).toBe('y');
+      expect(host.changes).toEqual([]);
+    });
+
+    it('closes the validation rule editor when switching sheets', async () => {
+      const change = jest.fn();
+      const { container, host } = renderBook({ allowValidationEditing: true, onDataValidationsChange: change });
+      select(container, ['r1', 'a']);
+      fireEvent.contextMenu(cellAt(container, 'r1', 'a'), { clientX: 10, clientY: 10 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Data validation…' }));
+      const apply = await screen.findByRole('button', { name: 'Apply' });
+      host.open('two');
+      expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+      fireEvent.click(apply);
+      expect(change).not.toHaveBeenCalled();
+    });
+
     it.each(['switch sheets', 'cancel'])('ignores a delayed popover commit after %s and reopening', async (action) => {
       let finish!: () => void;
       const lookup = new Promise<void>((resolve) => { finish = resolve; });
@@ -809,28 +935,66 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
         expect(container.querySelector('[data-ogrid-row-drag-handle]')).not.toBeNull();
         checkOwner();
       });
-      if (reordered) host.setRows([sheetOne[1]!, sheetOne[0]!, sheetOne[2]!]);
-      expect(shownRows(container)).toEqual(reordered ? ['r2', 'r1', 'r3'] : ['r1', 'r2', 'r3']);
+      if (reordered) {
+        select(container, ['r2', 'a']);
+        key(container, { key: 'ArrowUp', ctrlKey: true, shiftKey: true });
+      }
+      const before = reordered ? ['r2', 'r1', 'r3'] : ['r1', 'r2', 'r3'];
+      const inserted = reordered ? ['r2', 'new', 'r1', 'r3'] : ['new', 'r1', 'r2', 'r3'];
+      expect(shownRows(container)).toEqual(before);
       checkOwner();
       const at = host.rows().findIndex(r => r.id === 'r1');
       act(() => host.api().insertRows(at, [{ id: 'new', a: 1 }]));
-      expect(shownRows(container)[at]).toBe('new');
+      expect(shownRows(container)).toEqual(inserted);
       checkOwner();
       undo(container);
-      expect(shownRows(container)).not.toContain('new');
+      expect(shownRows(container)).toEqual(before);
       checkOwner();
       key(container, { key: 'y', ctrlKey: true });
-      expect(shownRows(container)[at]).toBe('new');
+      expect(shownRows(container)).toEqual(inserted);
       checkOwner();
       act(() => host.api().deleteRows(['r2']));
-      expect(shownRows(container)).not.toContain('r2');
+      expect(shownRows(container)).toEqual(['new', 'r1', 'r3']);
       checkOwner();
       undo(container);
-      expect(shownRows(container)).toContain('r2');
+      expect(shownRows(container)).toEqual(inserted);
       checkOwner();
       key(container, { key: 'y', ctrlKey: true });
-      expect(shownRows(container)).not.toContain('r2');
+      expect(shownRows(container)).toEqual(['new', 'r1', 'r3']);
       checkOwner();
+    });
+
+    it('keeps the structural row order and undo snapshots on their own sheet', async () => {
+      const { container, host } = renderBook({
+        defaultSortBy: '', rowDragging: true, showRowNumbers: true, formulas: true,
+        dataValidations: [{ type: 'whole', columnIds: ['a'], rows: { start: 0, end: 0 }, operator: 'greaterThan', value: 500 }],
+        circleInvalidData: true,
+      }, [sheetOne[0]!]);
+      await waitFor(() => expect(container.querySelector('[data-ogrid-row-drag-handle]')).not.toBeNull());
+      const owner = () => container.querySelector('[data-validation-invalid]')?.closest('tr')?.getAttribute('data-row-id');
+      act(() => host.api().insertRows(0, [sheetOne[1]!]));
+      expect(shownRows(container)).toEqual(['r2', 'r1']);
+      expect(owner()).toBe('r1');
+      host.open('two');
+      expect(shownRows(container)).toEqual(['r1', 'r2']);
+      expect(owner()).toBe('r1');
+      host.open('one');
+      undo(container);
+      expect(shownRows(container)).toEqual(['r1']);
+      key(container, { key: 'y', ctrlKey: true });
+      expect(shownRows(container)).toEqual(['r2', 'r1']);
+      expect(owner()).toBe('r1');
+      host.open('two');
+      expect(owner()).toBe('r1');
+    });
+
+    it('restores deleted rows in the current sort order after a re-sort', () => {
+      const { container, host, update } = renderBook({ sort: { field: 'a', direction: 'asc' } });
+      act(() => host.api().deleteRows(['r2']));
+      update({ sort: { field: 'a', direction: 'desc' } });
+      expect(shownRows(container)).toEqual(['r3', 'r1']);
+      undo(container);
+      expect(shownRows(container)).toEqual(['r3', 'r2', 'r1']);
     });
 
     it('inserts a row next to the clicked one in a sorted grid', async () => {

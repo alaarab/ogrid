@@ -184,7 +184,7 @@ export function useOGrid<T>(
       });
   }, [searchColumns, processingColumns, visibleColumns]);
   const structureVersionRef = useRef(0);
-  const insertPlaceRef = useRef<InsertPlace | null>(null);
+  const insertPlaceRef = useRef<InsertPlace | 'resort' | null>(null);
   // Rows that came from outside, and not from an edit of rows in the grid.
   const rowsSeenRef = useRef({ data: displayData, structure: 0, sheet: props.activeSheet, version: 0 });
   if (rowsSeenRef.current.data !== displayData) {
@@ -194,6 +194,7 @@ export function useOGrid<T>(
   }
   const rowsVersion = rowsSeenRef.current.version;
   const dataFetchingState = useOGridDataFetching({
+    activeSheet: props.activeSheet,
     isServerSide, dataSource, dataSourceKey, displayData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef, columns: processingColumns,
     stableFilters: filtersState.stableFilters, sort: sortingState.sort, sortModel: sortingState.sortModel,
     sortVersion: sortingState.sortVersion,
@@ -203,7 +204,7 @@ export function useOGrid<T>(
     quickFilter: quickFilterState.quickFilter, quickFilterColumns,
     getQuickFilterText: quickFilterTextGetter,
   });
-  const { displayItems, windowed, displayTotalCount, sourceGeneration, staleServerRows } = dataFetchingState;
+  const { displayItems, windowed, displayTotalCount, sourceGeneration, requestKey, displayedPage, staleServerRows } = dataFetchingState;
   // A windowed (lazy) source virtual-scrolls all rows: no pages, no pager.
   const isWindowed = windowed != null;
   useRowIdValidation(displayItems, getRowId);
@@ -284,7 +285,7 @@ export function useOGrid<T>(
   const showActiveCellChange = chrome.reportActiveCell;
   const rowsAbove = Math.max(0, Math.trunc(props.firstRowNumber ?? 1) - 1);
   const { sheetItems, sheetRowById, formulaRowMap, preservedRowOrder } = useOGridSheetCoordinates(
-    chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging, rowsAbove,
+    chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, displayedPage ?? paginationState, getRowId, !!rowDragging, rowsAbove, props.activeSheet,
   );
   const { allFilteredItems } = dataFetchingState;
   const getRowsBelow = useMemo(() => isWindowed || fullyVirtualized || pageSize === 'all' ? undefined : (count: number) => {
@@ -311,7 +312,7 @@ export function useOGrid<T>(
     };
   }, [hiddenRowSet, props.formulas, sheetItems, getRowId, isSheetRowFiltered]);
   const { dgFormulaProps, formulaBarEl, activeCellRef, onActiveCellChange, formulaEngine, formulasFollowData } =
-    useOGridFormulas({ ...props, sourceGeneration, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
+    useOGridFormulas({ ...props, sourceGeneration, requestKey, onFormulaRecalc: onSortedFormulaRecalc }, sheetItems, columns, formulaRowMap, nameBox, isSheetRowHidden, isSheetRowFiltered, rowsAbove);
   const formulaRowById = props.formulas ? sheetRowById : null;
   const formulaColById = useMemo(() => new Map(columns.map(({ columnId }, col) => [columnId, col])), [columns]);
   // By id: the next render sorts with it first, and can have other columns by then.
@@ -371,6 +372,7 @@ export function useOGrid<T>(
     selection: { selectedRows: effectiveSelectedRows, commit: selection.commitSelection },
     columnOrder, effectiveColumnOrder, setInternalColumnOrder: columnLayout.setInternalColumnOrder, onColumnOrderChange,
     formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef, rowsAbove, preservedRowOrder,
+    sortModel: sortingState.sortModel,
   });
   const { structureActions } = structure;
   const dgNoteProps = useOGridCellNotes(props);
@@ -488,9 +490,9 @@ export function useOGrid<T>(
     rowResize, rowHeights, onRowResized, structureActions, gridEditBridgeRef, hidingActions,
     freezeActions: freeze.freezeActions, gridMenus,
     rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
-    rowOrderRows: rowDragging && !isServerSide ? displayData : undefined,
+    rowOrderRows: rowDragging && !isServerSide ? displayData : undefined, preservedRowOrder,
     findReplace, findRows, onFindPageChange: findRows ? setPage : undefined,
-    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, sourceGeneration, rowsVersion,
+    cellNavigatorRef: nameBox.cellNavigatorRef, sheetKey: props.activeSheet, sourceGeneration, requestKey, rowsVersion,
     ...dgNoteProps,
     emptyState: dgEmptyState,
     ...dgFormulaProps,
@@ -513,10 +515,10 @@ export function useOGrid<T>(
     rowHeight, density, ariaLabel, ariaLabelledBy, props['aria-describedby'], props.announcements, mergedCells, conditionalFormat,
     rowResize, rowHeights, onRowResized, structureActions, hidingActions, dgNoteProps,
     freeze.frozenRows, freeze.frozenColumns, freeze.freezeActions, gridMenus, pinnedOverrides,
-    rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop,
+    rowDragging, onRowOrderChange, rangeMove, cellDrop, onCellDrop, preservedRowOrder,
     validationRules.rules, validationRules.change, props.allowValidationEditing, props.circleInvalidData, props.onValidationFail, validationContext,
     findReplace, findRows, setPage,
-    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, sourceGeneration, rowsVersion, viewSlot,
+    nameBox.cellNavigatorRef, dgEmptyState, dgFormulaProps, props.activeSheet, sourceGeneration, requestKey, rowsVersion, viewSlot,
   ]);
 
   const pagination = useMemo<UseOGridPagination>(() => ({

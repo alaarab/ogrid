@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import {
   buildSheetRowIndex,
   resolveSheetItems,
@@ -8,6 +8,7 @@ import {
 import { idOfId, useRowIds } from './useRowIds';
 import type { IFormulaRowMap } from '@alaarab/ogrid-core';
 import type { PageSize, RowId } from '../types';
+import type { SheetRowOrder } from '../types/dataGridTypes';
 import type { UseOGridDataFetchingState } from './useOGridDataFetching';
 
 const NO_ROWS: readonly unknown[] = [];
@@ -20,7 +21,7 @@ export interface UseOGridSheetCoordinatesState<T> {
   /** Displayed row to sheet row, or `undefined` outside spreadsheet mode. */
   formulaRowMap: IFormulaRowMap | undefined;
   /** Sheet order before any display-only row moves, shared with structure edits. */
-  preservedRowOrder?: { current: RowId[] };
+  preservedRowOrder?: SheetRowOrder;
 }
 
 /**
@@ -34,27 +35,37 @@ export function useOGridSheetCoordinates<T>(
   spreadsheetMode: boolean,
   isServerSide: boolean,
   displayData: T[],
-  dataFetching: Pick<UseOGridDataFetchingState<T>, 'displayItems' | 'windowed'>,
+  dataFetching: Pick<UseOGridDataFetchingState<T>, 'displayItems' | 'windowed' | 'sourceGeneration'>,
   pagination: { page: number; pageSize: PageSize },
   getRowId: (item: T) => RowId,
   preserveRowOrder = false,
   /** Rows of the sheet above the data, see `firstRowNumber`. */
   rowsAbove = 0,
+  activeSheet?: string,
 ): UseOGridSheetCoordinatesState<T> {
   const { displayItems, windowed } = dataFetching;
   const pageOffset = resolveSheetPageOffset(isServerSide, pagination.page, pagination.pageSize);
   const dataIds = useRowIds(displayData, getRowId);
-  const rowOrder = useRef<RowId[]>([]);
+  // Structural undo callbacks retain the order object for their own sheet.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: replacing the source drops its sheets
+  const orders = useMemo(() => preserveRowOrder && !isServerSide ? new Map<string | undefined, SheetRowOrder>() : null,
+    [dataFetching.sourceGeneration, preserveRowOrder, isServerSide]);
+  const rowOrder = useMemo(() => {
+    if (!orders) return undefined;
+    const order: SheetRowOrder = orders.get(activeSheet) ?? { current: [] };
+    orders.set(activeSheet, order);
+    return order;
+  }, [orders, activeSheet]);
   // Places in the data of the rows of the sheet; `null` when they are in the same order.
   const places = useMemo(() => {
-    if (!preserveRowOrder || isServerSide) { rowOrder.current = []; return null; }
+    if (!rowOrder) return null;
     const placeById = buildSheetRowIndex(dataIds, idOfId);
     const seen = new Set(rowOrder.current.filter((id) => placeById.has(id)));
     for (const id of placeById.keys()) seen.add(id);
     rowOrder.current = [...seen];
     const inOrder = rowOrder.current.map((id) => placeById.get(id) as number);
     return inOrder.length === dataIds.length && inOrder.every((place, i) => place === i) ? null : inOrder;
-  }, [dataIds, preserveRowOrder, isServerSide]);
+  }, [dataIds, rowOrder]);
   const formulaData = useMemo(() => places ? places.map((place) => displayData[place] as T) : displayData, [displayData, places]);
   const sheetItems = useMemo(
     () => resolveSheetItems(windowed, isServerSide, formulaData, displayItems, pageOffset, rowsAbove),
@@ -69,5 +80,5 @@ export function useOGridSheetCoordinates<T>(
     () => selectFormulaRowMap(spreadsheetMode, windowedRowCount, sheetRowById, pageOffset, shownIds, idOfId, rowsAbove),
     [spreadsheetMode, windowedRowCount, sheetRowById, pageOffset, shownIds, rowsAbove]
   );
-  return { sheetItems, sheetRowById, formulaRowMap, preservedRowOrder: preserveRowOrder && !isServerSide ? rowOrder : undefined };
+  return { sheetItems, sheetRowById, formulaRowMap, preservedRowOrder: rowOrder };
 }

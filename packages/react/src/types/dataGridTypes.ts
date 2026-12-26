@@ -753,7 +753,16 @@ export interface WindowedDataState<T> {
   loadedRowIndexes?: readonly number[];
 }
 
+/** Shared with structural undo so a restored row returns to its dropped position. */
+export interface SheetRowOrder {
+  current: RowId[];
+  dropped?: RowId[] | null;
+  setDropped?: (order: RowId[] | null) => void;
+}
+
 export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
+  /** @internal Sheet and displayed order for row dragging. */
+  preservedRowOrder?: SheetRowOrder;
   /** @internal A previous server page is visible while its replacement loads. */
   staleServerRows?: boolean;
   /** Full sheet data and evaluator supplied by OGrid. */
@@ -926,6 +935,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   sheetKey?: string;
   /** @internal Changes when the backend is replaced, independent of the sheet. */
   sourceGeneration?: number;
+  /** @internal Scope for pending edits, dialogs and clipboard reads. */
+  requestKey?: string;
   /** The name by which formulas refer to the sheet that the rows are of. */
   sheetName?: string;
   /** @internal Changes when rows were added, removed or moved from outside, for the selection to stay on its records. */
