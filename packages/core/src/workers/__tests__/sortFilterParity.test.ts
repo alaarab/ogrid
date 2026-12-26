@@ -80,6 +80,19 @@ const FILTERS: IFilters[] = [
 ];
 
 describe('sort/filter parity: main thread vs worker', () => {
+  it('compares large integers with their exact average in both paths', () => {
+    const n = 9007199254740993n;
+    for (const values of [[n, n], [n - 1n, n], [-n, -n + 1n]]) {
+      const rows: Row[] = values.map((mixed, id) => ({ id, mixed, when: null, tag: null }));
+      for (const operator of ['aboveAverage', 'belowAverage'] as const) {
+        const filter = { type: 'condition' as const, value: { kind: 'number' as const, conditions: [{ operator }] } };
+        const expected = values[0] === values[1] ? [] : [operator === 'aboveAverage' ? 1 : 0];
+        expect(processClientSideData(rows, columns, { mixed: filter }).map(row => row.id)).toEqual(expected);
+        expect(runWorkerSource({ ...toWorkerRequest(rows, {}), filters: { 0: filter } })).toEqual(expected);
+      }
+    }
+  });
+
   it('preserves bigint keys alongside numbers in an untyped column', () => {
     const rows: Row[] = [9007199254740993n, 9007199254740994].map((mixed, id) => ({ id, mixed, when: null, tag: null }));
     const request = toWorkerRequest(rows, {}, 'mixed', 'asc');

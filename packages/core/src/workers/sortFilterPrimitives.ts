@@ -23,7 +23,7 @@ export function toDateTimestamp(value: unknown): number {
   if (/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(text)) return new Date(text + 'Z').getTime();
   const date = new Date(text);
   // ISO dates without a time are UTC already.
-  if (/^\d{4}(-\d\d){0,2}$|Z$|\b(GMT|UTC?|[ECMP][SD]T)\b|:\d\d.*[+-]\d\d:?\d\d$/i.test(text)) return date.getTime();
+  if (/^(?:\d{4}|[+-]\d{6})(-\d\d){0,2}$|Z$|\b(GMT|UTC?|[ECMP][SD]T)\b|:\d\d.*[+-]\d\d:?\d\d$/i.test(text)) return date.getTime();
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds());
 }
 
@@ -84,7 +84,7 @@ export interface PreparedCondition {
   op: string;
   /** Number operand, date range start, or lowercased text. */
   a: NumericKey | string;
-  /** Upper number bound or date range end. */
+  /** Upper number bound, date range end, or count for an exact average. */
   b: NumericKey;
 }
 
@@ -166,7 +166,16 @@ export function prepareCondition(
     }
     if (op === 'aboveAverage' || op === 'belowAverage') {
       let sum = 0;
-      for (let i = 0; i < nums.length; i++) sum += Number(nums[i]);
+      let large = false;
+      for (const n of nums) {
+        sum += Number(n);
+        if (typeof n === 'bigint' || Math.abs(sum) > Number.MAX_SAFE_INTEGER) large = true;
+      }
+      // Keep the sum and count separate so a fractional average cannot round
+      // to one of the integers being compared.
+      if (large && nums.every(n => typeof n === 'bigint' || Number.isInteger(n))) {
+        return { kind, op, a: nums.reduce<bigint>((total, n) => total + BigInt(n), 0n), b: BigInt(nums.length) };
+      }
       return { kind, op, a: nums.length ? sum / nums.length : NaN, b: NaN };
     }
     const count = Math.floor(Number(toFilterNumber(condition.value)));
@@ -270,8 +279,12 @@ export function matchPreparedCondition(c: PreparedCondition, value: unknown): bo
       case 'between': return n >= a && n <= c.b;
       case 'top': return n >= a;
       case 'bottom': return n <= a;
-      case 'aboveAverage': return n > a;
-      case 'belowAverage': return n < a;
+      case 'aboveAverage':
+      case 'belowAverage': {
+        if (typeof c.b === 'bigint' && typeof n === 'number' && !Number.isInteger(n)) return false;
+        const scaled = typeof c.b === 'bigint' ? BigInt(n) * c.b : n;
+        return op === 'aboveAverage' ? scaled > a : scaled < a;
+      }
       default: return false;
     }
   }

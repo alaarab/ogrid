@@ -25,9 +25,9 @@ function copyRow(row: Row, columns: IColumnDef<Row>[], onto: Row = {}): Row {
 }
 
 describe('copy and paste in the grid', () => {
-  it('keeps the computed value when a formula has a nonempty clipboard formatter', () => {
+  it('keeps the computed value when a formatter returns the formula itself', () => {
     const items: Row[] = [{ a: '=40+2' }, {}];
-    const columns = [column('a', { clipboardFormatter: () => 'formatted' })];
+    const columns = [column('a', { clipboardFormatter: value => String(value) })];
     const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
     const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
     expect(formatSelectionAsTsv(items, columns, range, options)).toBe('=40+2');
@@ -35,6 +35,21 @@ describe('copy and paste in the grid', () => {
     expect(values).toBe('42');
     const cells = copyCells(items, columns, range, options.getFormulaValue);
     expect(applyPastedValues([[values]], 1, 0, items, columns, undefined, undefined, cells)[0]?.newValue).toBe(42);
+    const separate = [column('a', { clipboardFormatter: options.getFormula })];
+    expect(copyCells([{}], separate, range, options.getFormulaValue, undefined, options.getFormula)[0]?.[0]?.value).toBe(42);
+  });
+
+  it.each(['***', 'formatted'])('uses the formula replacement %s in every clipboard format', replacement => {
+    const items: Row[] = [{ a: '=40+2' }, {}];
+    const columns = [column('a', { clipboardFormatter: () => replacement })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
+    expect(formatSelectionAsTsv(items, columns, range, options)).toBe(replacement);
+    const values = formatSelectionAsTsv(items, columns, range, { ...options, valuesOnly: true });
+    expect(parseHtmlClipboard(formatTsvAsHtmlTable(values))).toEqual([[replacement]]);
+    const cells = copyCells(items, columns, range, options.getFormulaValue);
+    expect(cells).toEqual([[undefined]]);
+    expect(applyPastedValues([[values]], 1, 0, items, columns, undefined, undefined, cells)[0]?.newValue).toBe(replacement);
   });
 
   it('pastes a date independently of the matching select option', () => {

@@ -86,21 +86,20 @@ export function formatSelectionAsTsv<T>(
         continue;
       }
       const clipboard = col.clipboardFormatter?.(getCellValue(item, col), item);
-      // Only an empty formatter result hides a formula. A workbook formatter
-      // may return its source text even when copying computed values.
-      if (clipboard === '') {
-        cells.push('');
-        continue;
-      }
       if (formulaOptions?.hasFormula && formulaOptions?.getFormula) {
         const flatColIndex = flatColIndexById?.get(col.columnId) ?? -1;
         if (flatColIndex >= 0 && formulaOptions.hasFormula(flatColIndex, r)) {
+          // A workbook formatter echoes the formula. Any other text replaces it.
+          const formulaStr = clipboard != null || !formulaOptions.valuesOnly ? formulaOptions.getFormula(flatColIndex, r) : undefined;
+          if (clipboard != null && clipboard !== formulaStr) {
+            cells.push(formatCellValueForTsv('', clipboard));
+            continue;
+          }
           if (formulaOptions.valuesOnly) {
             const value = formulaOptions.getFormulaValue?.(flatColIndex, r);
             cells.push(formatCellValueForTsv(value, col.valueFormatter || col.type === 'date' ? formatCellValue(value, item, col) : value));
             continue;
           }
-          const formulaStr = formulaOptions.getFormula(flatColIndex, r);
           if (formulaStr) {
             cells.push(formatCellValueForTsv('', formulaStr));
             continue;
@@ -154,17 +153,22 @@ export function copyCells<T>(
   /** The result of a formula cell, or undefined where there is none. */
   getFormulaValue?: (row: number, column: IColumnDef<T>) => unknown,
   isCoveredCell?: (row: number, col: number) => boolean,
+  /** Formula text when the grid stores it separately from the raw cell. */
+  getFormula?: CutFormula,
 ): (ICopiedCell | undefined)[][] {
   const norm = normalizeSelectionRange(range);
   return items.slice(norm.startRow, norm.endRow + 1).map((item, r) => visibleCols.slice(norm.startCol, norm.endCol + 1).map((column, c) => {
     if (isCoveredCell?.(norm.startRow + r, norm.startCol + c)) return undefined;
     const raw = getCellValue(item, column);
     const text = column.clipboardFormatter?.(raw, item);
+    if (text === '' && raw != null && raw !== '') return undefined;
     const result = getFormulaValue?.(norm.startRow + r, column);
-    if (text === '' && hasContent(raw, result)) return undefined;
     const value = result === undefined ? raw : result;
     if (value instanceof FormulaError) return undefined;
-    if (result === undefined && text != null && text !== typedText(value)) return undefined;
+    if (text != null && result !== undefined) {
+      const formula = getFormula ? getFormula(norm.startRow + r, column.columnId) : raw;
+      if (!text.startsWith('=') || text !== formula) return undefined;
+    } else if (text != null && text !== typedText(raw)) return undefined;
     return { value: cloneDate(value) ?? null, columnId: column.columnId, type: column.type };
   }));
 }
@@ -205,7 +209,7 @@ export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefine
   }
   if (column.cellEditor === 'select') return parseValue(value, oldValue, item, column);
   const to = column.type ?? 'text';
-  const fits = to === 'numeric' ? typeof value === 'number' : to === 'date' ? isDate : to === 'boolean' ? typeof value === 'boolean' : to === type;
+  const fits = to === 'numeric' ? typeof value === 'number' || typeof value === 'bigint' : to === 'date' ? isDate : to === 'boolean' ? typeof value === 'boolean' : to === type;
   return fits ? { valid: true, value } : parseValue(to === type ? value : text, oldValue, item, column);
 }
 
@@ -326,6 +330,29 @@ export function applyPastedValues<T>(
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
   const inputs = pendingCut && isSameClipboardText(pendingCut.text, pendingCut.cut.text) ? cutInputs.get(pendingCut.cut) : undefined;
+  const width = pendingCut?.cut.columnIds.length ?? 0;
+  let blocked: Set<number> | undefined;
+  if (inputs?.hidden.length && pendingCut) {
+    const { rowKeys, columnIds } = pendingCut.cut;
+    const rows = new Map<unknown, number>();
+    const cols = new Map<string, number>();
+    rowKeys.forEach((_, r) => {
+      const item = items[anchorRow + r];
+      if (item !== undefined) rows.set(inputs.rowKeyOf(item), r);
+    });
+    columnIds.forEach((_, c) => {
+      const col = visibleCols[anchorCol + c];
+      if (col) cols.set(col.columnId, c);
+    });
+    // Each blocked source also blocks the move landing on it. Set iteration
+    // visits new entries once, so even a cycle stops within the cut's area.
+    blocked = new Set(inputs.hidden);
+    for (const index of blocked) {
+      const r = rows.get(rowKeys[Math.floor(index / width)]);
+      const c = cols.get(columnIds[index % width]!);
+      if (r !== undefined && c !== undefined) blocked.add(r * width + c);
+    }
+  }
   // Precompute columnId -> flat index once instead of findIndex per pasted cell.
   const flatColIndexById = formulaOptions
     ? new Map(formulaOptions.flatColumns.map((fc, i) => [fc.columnId, i] as const))
@@ -336,14 +363,13 @@ export function applyPastedValues<T>(
     const targetRow = anchorRow + r;
     const item = items[targetRow];
     if (item === undefined) continue;
-    const hidden = inputs?.hiddenColumns?.(item);
     for (let c = 0; c < cells.length; c++) {
-      if (inputs?.cells[r]?.[c]?.suppressed) continue;
+      if (blocked?.has(r * width + c)) continue;
       const targetCol = anchorCol + c;
       if (targetCol >= visibleCols.length) continue;
       if (isCoveredCell?.(targetRow, targetCol)) continue;
       const col = visibleCols[targetCol];
-      if (col === undefined || hidden?.has(col.columnId)) continue;
+      if (col === undefined) continue;
       if (!isColumnEditable(col, item)) continue;
       const cellText = cells[c] ?? '';
       // Detect formula paste  -  route through setFormula instead of normal value path
@@ -434,8 +460,8 @@ export interface ICutSource {
 type CutInput = { suppressed: true } | { suppressed: false; formula: string | undefined; value: unknown };
 const cutInputs = new WeakMap<ICutSource, {
   cells: CutInput[][];
-  /** Hidden sources are protected from overlapping writes, even after sorting. */
-  hiddenColumns?: (item: unknown) => ReadonlySet<string> | undefined;
+  hidden: number[];
+  rowKeyOf: (item: unknown) => unknown;
 }>();
 /** A host can change a date in place, or make a new one of the same moment. */
 const comparable = (value: unknown): unknown => value instanceof Date ? value.getTime() : value;
@@ -467,22 +493,20 @@ export function captureCutSource<T>(
   const columnIds: string[] = [];
   for (let c = norm.startCol; c <= norm.endCol; c++) columnIds.push(visibleCols[c]?.columnId ?? '');
   const cut = { rowKeys, columnIds, text };
-  const hidden = new Map<unknown, Set<string>>();
-  const cells = rowKeys.map((key, r) => columnIds.map<CutInput>((id, c) => {
+  const hidden: number[] = [];
+  const cells = rowKeys.map((_, r) => columnIds.map<CutInput>((id, c) => {
     const row = norm.startRow + r;
     const item = items[row], column = visibleCols[norm.startCol + c];
     const value = item !== undefined && column ? getCellValue(item, column) : undefined;
     const formula = getFormula?.(row, id);
     // Drag moves have no clipboard text and move stored values directly.
     if (text !== '' && item !== undefined && hasContent(value, formula) && column?.clipboardFormatter?.(value, item) === '') {
-      const ids = hidden.get(key) ?? new Set<string>();
-      ids.add(id);
-      hidden.set(key, ids);
+      hidden.push(r * columnIds.length + c);
       return { suppressed: true };
     }
     return { suppressed: false, formula, value: comparable(value) };
   }));
-  cutInputs.set(cut, { cells, hiddenColumns: hidden.size ? item => hidden.get(rowKeyOf(item as T)) : undefined });
+  cutInputs.set(cut, { cells, hidden, rowKeyOf: rowKeyOf as (item: unknown) => unknown });
   return cut;
 }
 

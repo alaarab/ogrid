@@ -120,11 +120,11 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
-- Cutting a range that has a cell whose `clipboardFormatter` hides its value leaves that cell, and the one it would have gone to, as they are. The hidden value used to be deleted.
-- `clipboardFormatter` also applies to cells with a formula, so a column kept off the clipboard no longer shows up as formula text or as a pasted value.
+- When `clipboardFormatter` hides a value with `''`, cutting leaves that cell in place. Its destination stays unchanged unless the same cut moves the destination's own value elsewhere. Overlapping cuts also protect the chain of cells that would overwrite a hidden value.
+- `clipboardFormatter` replacements apply to formulas in plain text, HTML and Paste Values. Returning the formula itself keeps the usual formula and result handling.
 - Dragging a range elsewhere does nothing when one of its cells can't be cleared, instead of overwriting the destination and keeping the original.
 - A validation list that points outside the sheet is empty instead of freezing the page.
-- Whole numbers beyond 9,007,199,254,740,991 sort and filter exactly.
+- Numeric columns keep large `bigint` values exact when cutting and pasting. Sorting and number filters compare large integers supplied as `bigint` or decimal text exactly, including average filters on whole numbers.
 - A pasted date is a copy, so changing it in place no longer changes the cell it came from.
 - Typed dates that don't exist, such as `2026-02-30T10:00:00Z`, are refused instead of becoming a day in March.
 - Changing the array of events passed to or returned by `UndoRedoStack` no longer changes the history.
