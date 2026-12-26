@@ -209,6 +209,8 @@ export class Workbook implements DocumentProperties {
 
   /** @internal Carry a change of rows, columns or sheet names to everything that refers to them. */
   move(move: Move): void {
+    // Even a field omitted by a CSV limit can refer to the cells being moved.
+    for (const sheet of this.sheets) sheet.materializeCsv();
     // Bound the history copied into every subsequent snapshot, even between saves.
     if (this.moves.length >= 100) this.source?.applyMoves?.(this);
     // Opened first: a sheet read afterwards would find the move among those it missed.
@@ -255,6 +257,7 @@ export class Workbook implements DocumentProperties {
       next.fullSize = sheet.fullSize;
       next.restoreCsv = sheet.restoreCsv;
       next.csvCell = sheet.csvCell;
+      if (sheet.csvEdits) next.csvEdits = new Set(sheet.csvEdits);
       next.builtInNames = [...sheet.builtInNames];
       next.opened = sheet.opened?.copyTo(next);
       return next;

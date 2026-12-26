@@ -65,7 +65,7 @@ export default [
   {
     name: 'react-xlsx workbook engine only',
     path: 'packages/react-xlsx/dist/esm/workbook.js',
-    limit: '66.7 kB',
+    limit: '66.9 kB',
   },
   {
     name: 'react-xlsx-browser',
