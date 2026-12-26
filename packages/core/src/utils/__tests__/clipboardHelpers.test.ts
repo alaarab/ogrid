@@ -5,8 +5,10 @@ import {
   applyPastedValues,
   applyCutClear,
   captureCutSource,
+  copyCells,
   resolveCutClear,
   resolveCutMoves,
+  resolveCutSources,
 } from '../clipboardHelpers';
 import type { IColumnDef } from '../../types/columnTypes';
 import type { ISelectionRange } from '../../types/dataGridTypes';
@@ -317,6 +319,24 @@ describe('captureCutSource / resolveCutClear', () => {
   ];
   const rowKeyOf = (item: Item) => item.id;
   const items = (): Item[] => [{ id: 1, a: 'x', b: 'y' }, { id: 2, a: '', b: '' }, { id: 3, a: '', b: '' }];
+
+  it('moves only visible cells of a cut and preserves both hidden positions', () => {
+    const rows = [{ id: 1, a: 'public', b: 'secret' }, { id: 2, a: 'old', b: 'keep' }];
+    const visibleCols = [cols[0], { ...cols[1], clipboardFormatter: () => '' }];
+    const range = makeRange(0, 0, 0, 1);
+    const text = formatSelectionAsTsv(rows, visibleCols, range);
+    const cells = copyCells(rows, visibleCols, range);
+    const cut = captureCutSource(range, rows, visibleCols, rowKeyOf, text);
+    const target = { cut, text, anchorRow: 1, anchorCol: 0, items: rows, visibleCols, rowKeyOf };
+    expect(resolveCutSources(target)).toEqual([{ fromRow: 0, fromCol: 0, toRow: 1, toCol: 0 }]);
+    const pasteEvents = applyPastedValues(parseTsvClipboard(text), 1, 0, rows, visibleCols, undefined, undefined, cells, { cut, text });
+    const params = { ...target, pasteEvents };
+    expect(resolveCutMoves(params)).toEqual([{ fromRow: 0, fromCol: 0, toRow: 1, toCol: 0 }]);
+    for (const event of [...pasteEvents, ...resolveCutClear(params)]) {
+      Object.assign(event.item, { [event.columnId]: event.newValue });
+    }
+    expect(rows).toEqual([{ id: 1, a: '', b: 'secret' }, { id: 2, a: 'public', b: 'keep' }]);
+  });
 
   it('captures rows by key and columns by id, in any corner order', () => {
     const cut = captureCutSource({ startRow: 1, startCol: 1, endRow: 0, endCol: 0 }, items(), cols, rowKeyOf, 'x\ty');

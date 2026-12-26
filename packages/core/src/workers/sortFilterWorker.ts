@@ -17,7 +17,7 @@ import {
   matchConditionFilter,
   compareSortLevels,
 } from './sortFilterPrimitives';
-import type { ConditionFilterInput, PreparedConditionFilter } from './sortFilterPrimitives';
+import type { ConditionFilterInput, PreparedConditionFilter, SortKey } from './sortFilterPrimitives';
 
 // --- Worker message types ---
 
@@ -159,7 +159,7 @@ export function workerBody(): void {
     // compare level by level; Array#sort is stable, so full ties keep data order.
     const sortSpecs = msg.sorts ?? (sort ? [sort] : []);
     if (sortSpecs.length > 0) {
-      const levels: [(string | number | undefined)[], boolean, number][] = [];
+      const levels: [SortKey[], boolean, number][] = [];
       for (let s = 0; s < sortSpecs.length; s++) {
         const spec = sortSpecs[s];
         if (spec === undefined) continue;
@@ -177,7 +177,7 @@ export function workerBody(): void {
         }
         // Date columns sort by timestamp like the sync path (lexical order is
         // wrong for non-ISO date strings); null/invalid stay NaN and group first.
-        const keys: (string | number | undefined)[] = new Array(rowCount);
+        const keys: SortKey[] = new Array(rowCount);
         for (let i = 0; i < indices.length; i++) {
           const r = indices[i];
           if (r === undefined) continue;

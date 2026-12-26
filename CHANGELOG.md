@@ -120,6 +120,14 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Cutting a range that has a cell whose `clipboardFormatter` hides its value leaves that cell, and the one it would have gone to, as they are. The hidden value used to be deleted.
+- `clipboardFormatter` also applies to cells with a formula, so a column kept off the clipboard no longer shows up as formula text or as a pasted value.
+- Dragging a range elsewhere does nothing when one of its cells can't be cleared, instead of overwriting the destination and keeping the original.
+- A validation list that points outside the sheet is empty instead of freezing the page.
+- Whole numbers beyond 9,007,199,254,740,991 sort and filter exactly.
+- A pasted date is a copy, so changing it in place no longer changes the cell it came from.
+- Typed dates that don't exist, such as `2026-02-30T10:00:00Z`, are refused instead of becoming a day in March.
+- Changing the array of events passed to or returned by `UndoRedoStack` no longer changes the history.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.

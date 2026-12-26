@@ -27,12 +27,15 @@ export function toDateTimestamp(value: unknown): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds());
 }
 
+type NumericKey = number | bigint;
+export type SortKey = string | NumericKey | undefined;
+
 /**
  * Default (no custom `compare`, non-date) sort key: numbers as-is, everything
  * else lowercased text, blanks (null, '', NaN) as `undefined`. In a numeric
  * column text such as "12.50" is a number too.
  */
-export function toSortKey(value: unknown, isNumeric?: boolean): string | number | undefined {
+export function toSortKey(value: unknown, isNumeric?: boolean): SortKey {
   if (value == null || value === '') return undefined;
   if (typeof value === 'number') return Number.isNaN(value) ? undefined : value;
   if (isNumeric || typeof value === 'bigint') {
@@ -51,13 +54,11 @@ export function createSortCollator(): Intl.Collator {
  * Ascending total order over sort keys: missing values first, then numbers
  * (numerically), then text (locale-aware, with numeric strings in natural order).
  */
-export function compareSortKeys(a: string | number | undefined, b: string | number | undefined, collator: Intl.Collator): number {
+export function compareSortKeys(a: SortKey, b: SortKey, collator: Intl.Collator): number {
   if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? -1 : 1;
-  const an = typeof a === 'number';
-  const bn = typeof b === 'number';
-  if (an !== bn) return an ? -1 : 1;
-  if (typeof a === 'string' && typeof b === 'string') return collator.compare(a, b);
-  return a === b ? 0 : a > b ? 1 : -1;
+  if (typeof a === 'string') return typeof b === 'string' ? collator.compare(a, b) : 1;
+  if (typeof b === 'string') return -1;
+  return a > b ? 1 : a < b ? -1 : 0;
 }
 
 /** Ascending order over timestamps: invalid/missing (NaN) first. */
@@ -82,9 +83,9 @@ export interface PreparedCondition {
   kind: 'text' | 'number' | 'date';
   op: string;
   /** Number operand, date range start, or lowercased text. */
-  a: number | string;
+  a: NumericKey | string;
   /** Upper number bound or date range end. */
-  b: number;
+  b: NumericKey;
 }
 
 export interface PreparedConditionFilter {
@@ -105,11 +106,17 @@ export function isBlankCellValue(value: unknown): boolean {
  * Number for number condition filters: numbers as-is, numeric text (thousands
  * separators allowed) parsed, everything else (blank, booleans, dates, other text) NaN.
  */
-export function toFilterNumber(value: unknown): number {
+export function toFilterNumber(value: unknown): NumericKey {
   if (typeof value === 'number') return value;
-  if (typeof value === 'bigint') return Number(value);
+  if (typeof value === 'bigint') return value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER ? value : Number(value);
   if (typeof value !== 'string') return NaN;
   const text = value.trim().replace(/,/g, '');
+  // The worker receives BigInts as decimal text. Check the magnitude before
+  // converting so that adjacent integers cannot round to the same key.
+  if (text.length >= 16 && /^[+-]?\d+$/.test(text)) {
+    const digits = text.replace(/^[+-]?0*/, '');
+    if (digits.length > 16 || (digits.length === 16 && digits > '9007199254740991')) return BigInt(text);
+  }
   return text === '' ? NaN : Number(text);
 }
 
@@ -151,21 +158,21 @@ export function prepareCondition(
 
   if (isStatsConditionOperator(op)) {
     if (kind !== 'number') return null;
-    const nums: number[] = [];
+    const nums: NumericKey[] = [];
     const values = columnValues || [];
     for (let i = 0; i < values.length; i++) {
       const n = toFilterNumber(values[i]);
-      if (Number.isFinite(n)) nums.push(n);
+      if (typeof n === 'bigint' || Number.isFinite(n)) nums.push(n);
     }
     if (op === 'aboveAverage' || op === 'belowAverage') {
       let sum = 0;
-      for (let i = 0; i < nums.length; i++) sum += nums[i] as number;
+      for (let i = 0; i < nums.length; i++) sum += Number(nums[i]);
       return { kind, op, a: nums.length ? sum / nums.length : NaN, b: NaN };
     }
-    const count = Math.floor(toFilterNumber(condition.value));
+    const count = Math.floor(Number(toFilterNumber(condition.value)));
     if (!(count >= 1)) return null;
-    nums.sort((x, y) => (op === 'top' ? y - x : x - y));
-    const threshold = nums.length ? (nums[Math.min(count, nums.length) - 1] as number) : NaN;
+    nums.sort((x, y) => (x > y ? 1 : x < y ? -1 : 0) * (op === 'top' ? -1 : 1));
+    const threshold = nums[Math.min(count, nums.length) - 1] ?? NaN;
     return { kind, op, a: threshold, b: NaN };
   }
 
@@ -177,11 +184,11 @@ export function prepareCondition(
 
   if (kind === 'number') {
     let a = toFilterNumber(condition.value);
-    if (!Number.isFinite(a)) return null;
-    let b = NaN;
+    if (typeof a === 'number' && !Number.isFinite(a)) return null;
+    let b: NumericKey = NaN;
     if (op === 'between') {
       b = toFilterNumber(condition.valueTo);
-      if (!Number.isFinite(b)) return null;
+      if (typeof b === 'number' && !Number.isFinite(b)) return null;
       if (b < a) {
         const t = a;
         a = b;
@@ -247,11 +254,15 @@ export function matchPreparedCondition(c: PreparedCondition, value: unknown): bo
 
   if (c.kind === 'number') {
     const n = toFilterNumber(value);
-    const a = c.a as number;
-    if (op === 'notEquals') return !(n === a);
+    const a = c.a as NumericKey;
+    if (op === 'equals' || op === 'notEquals') {
+      // Relational comparison also handles an exactly representable number
+      // paired with the same integer supplied as text.
+      const equal = typeof n === typeof a ? n === a : n >= a && n <= a;
+      return op === 'equals' ? equal : !equal;
+    }
     if (Number.isNaN(n)) return false;
     switch (op) {
-      case 'equals': return n === a;
       case 'greaterThan': return n > a;
       case 'greaterThanOrEqual': return n >= a;
       case 'lessThan': return n < a;
@@ -301,13 +312,13 @@ export function matchConditionFilter(filter: PreparedConditionFilter, value: unk
  * sort key (timestamp for date levels).
  */
 export function compareSortLevels(
-  levels: [(string | number | undefined)[], boolean, number][],
+  levels: [SortKey[], boolean, number][],
   a: number,
   b: number,
   collator: Intl.Collator,
 ): number {
   for (let i = 0; i < levels.length; i++) {
-    const level = levels[i] as [(string | number | undefined)[], boolean, number];
+    const level = levels[i] as [SortKey[], boolean, number];
     const keys = level[0];
     const r = level[1]
       ? compareTimestamps(keys[a] as number, keys[b] as number)

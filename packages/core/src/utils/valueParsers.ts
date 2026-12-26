@@ -137,11 +137,16 @@ function typedDate(typed: string, dateFormat?: string): Date | undefined {
   // The numbers of a date are in the order in which the column shows them.
   const input = dateFormat && !/^\d{4}-/.test(typed) ? typed.replace(DATE_NUMBERS, (_, a, b, c) =>
     a.length > 2 ? `${b}/${c}/${a}` : detectFormatOrder(dateFormat) === 'DMY' ? `${b}/${a}/${c}` : `${a}/${b}/${c}`) : typed;
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
-  if (day || INSTANT.test(input)) {
+  const day = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?=T|$)/.exec(input)?.[0];
+  if (day) {
+    // Check the local calendar day before an offset can move it across midnight.
+    const calendar = new Date(day);
+    if (calendar.getUTCDate() !== Number(day.slice(-2))) return undefined;
+    if (input === day) return calendar;
+  }
+  if (INSTANT.test(input)) {
     const date = new Date(input);
-    // The 30th of February would be a day in March.
-    return Number.isNaN(date.getTime()) || (day && !date.toISOString().startsWith(input)) ? undefined : date;
+    return Number.isNaN(date.getTime()) ? undefined : date;
   }
   const serial = textToDate(DATE_STRING.exec(input)?.[1] ?? input);
   // The serials of Excel have a 29th of February in 1900.

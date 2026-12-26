@@ -20,6 +20,23 @@ const cols: IColumnDef<Row>[] = [
 ];
 
 describe('moveCellRange', () => {
+  it('rejects the whole move before writing a formula if a source cannot be cleared', () => {
+    const setFormula = jest.fn();
+    const visibleCols: IColumnDef<Row>[] = [
+      { ...cols[0], valueParser: ({ newValue, data }) => newValue === '' && data.id === 2 ? undefined : newValue },
+      cols[1],
+    ];
+    const events = moveCellRange({
+      items, visibleCols,
+      source: { startRow: 0, startCol: 0, endRow: 1, endCol: 0 },
+      targetRow: 0, targetCol: 1,
+      formulaOptions: { colOffset: 0, flatColumns: visibleCols, hasFormula: (_col, row) => row === 0,
+        getFormula: () => '=1+2', setFormula },
+    });
+    expect(events).toEqual([]);
+    expect(setFormula).not.toHaveBeenCalled();
+  });
+
   it('moves a single cell and clears the source', () => {
     const events = moveCellRange({
       items,

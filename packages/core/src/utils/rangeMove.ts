@@ -61,8 +61,8 @@ function shownText<T>(item: T, column: IColumnDef<T>): string {
  * The value events a range move/copy produces: paste events at the target,
  * plus clear events for source cells that were not overwritten (move only).
  * Returns an empty array when the range is empty, an unchanged move is a
- * no-op, or any destination cell rejects the write (bounds, editability,
- * merges or parsing). Rejected moves leave source values and formulas intact.
+ * no-op, or a destination write or required source clear is rejected.
+ * Rejected moves leave source values and formulas intact.
  */
 export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChangedEvent<T>[] {
   const {
@@ -130,17 +130,22 @@ export function moveCellRange<T>(params: MoveCellRangeParams<T>): ICellValueChan
 
   const cellCount = parsed.reduce((count, row) => count + row.length, 0);
   if (pasteEvents.length + formulaWrites.length !== cellCount) return [];
+  const clearEvents: ICellValueChangedEvent<T>[] = [];
+  if (!copy) {
+    const destEndRow = targetRow + norm.endRow - norm.startRow;
+    const destEndCol = targetCol + norm.endCol - norm.startCol;
+    for (let row = norm.startRow; row <= norm.endRow; row++) {
+      for (let col = norm.startCol; col <= norm.endCol; col++) {
+        if (row >= targetRow && row <= destEndRow && col >= targetCol && col <= destEndCol) continue;
+        if (isCoveredCell?.(row, col)) continue;
+        const [clear] = applyCutClear({ startRow: row, endRow: row, startCol: col, endCol: col }, items, visibleCols);
+        if (!clear) return [];
+        clearEvents.push(clear);
+      }
+    }
+  }
   for (const write of formulaWrites) {
     formulaOptions?.setFormula?.(write.col, write.row, write.formula);
   }
-  if (copy) return pasteEvents;
-
-  const width = parsed.reduce((w, row) => Math.max(w, row.length), 0);
-  const destEndRow = targetRow + parsed.length - 1;
-  const destEndCol = targetCol + width - 1;
-  const clearEvents = applyCutClear(norm, items, visibleCols).filter(({ rowIndex: row, columnId }) => {
-    const col = visibleCols.findIndex((column) => column.columnId === columnId);
-    return !isCoveredCell?.(row, col) && !(row >= targetRow && row <= destEndRow && col >= targetCol && col <= destEndCol);
-  });
-  return [...pasteEvents, ...clearEvents];
+  return copy ? pasteEvents : [...pasteEvents, ...clearEvents];
 }

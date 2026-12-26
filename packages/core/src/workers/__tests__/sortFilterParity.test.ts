@@ -5,6 +5,7 @@
 import { processClientSideData } from '../../utils/clientSideData';
 import { buildWorkerSource, extractValueMatrix } from '../../utils/workerSortFilter';
 import type { SortFilterRequest, SortFilterResponse } from '../sortFilterWorker';
+import { toFilterNumber, toSortKey } from '../sortFilterPrimitives';
 import type { IColumnDef, IFilters } from '../../types';
 
 type Row = { id: number; mixed: unknown; when: unknown; tag: unknown };
@@ -79,6 +80,29 @@ const FILTERS: IFilters[] = [
 ];
 
 describe('sort/filter parity: main thread vs worker', () => {
+  it('keeps numbers and safe integers on numeric keys', () => {
+    for (const input of [1.25, 1e20, 9007199254740991n, '-009007199254740991']) {
+      expect(toFilterNumber(input)).toBe(Number(input));
+      expect(toSortKey(input, true)).toBe(Number(input));
+    }
+  });
+
+  it('sorts and filters adjacent large integers exactly, including worker text keys', () => {
+    const numeric: IColumnDef<{ n: bigint | string | number }>[] = [{ columnId: 'n', name: 'N', type: 'numeric' }];
+    const filter = { type: 'condition' as const, value: { kind: 'number' as const, conditions: [{ operator: 'equals' as const, value: '9007199254740992' }] } };
+    for (const values of [[9007199254740993n, 9007199254740992n], ['9007199254740993', '9007199254740992'], [9007199254740993n, 2 ** 53]]) {
+      const rows = values.map(n => ({ n }));
+      const request: SortFilterRequest = {
+        type: 'sort-filter', requestId: 1, values: extractValueMatrix(rows, numeric),
+        columnMeta: [{ type: 'numeric', index: 0 }], filters: {},
+      };
+      expect(processClientSideData(rows, numeric, {}, 'n', 'asc')).toEqual([rows[1], rows[0]]);
+      expect(runWorkerSource({ ...request, sort: { columnIndex: 0, direction: 'asc' } })).toEqual([1, 0]);
+      expect(processClientSideData(rows, numeric, { n: filter })).toEqual([rows[1]]);
+      expect(runWorkerSource({ ...request, filters: { 0: filter } })).toEqual([1]);
+    }
+  });
+
   for (let seed = 1; seed <= 25; seed++) {
     it(`matches for random dataset #${seed}`, () => {
       const rand = rng(seed);

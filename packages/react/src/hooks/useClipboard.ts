@@ -424,7 +424,9 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : undefined;
     beginBatch?.();
     try {
-      const pasteEvents = applyPastedValues(parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells);
+      const pasteEvents = applyPastedValues(
+        parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells, cut ? { cut, text } : undefined,
+      );
       const acceptedPasteEvents: ICellValueChangedEvent<T>[] = [];
       for (const evt of pasteEvents) {
         if (valuesOnly && typeof evt.newValue === 'string' && evt.newValue.startsWith('=')) evt.literalText = true;

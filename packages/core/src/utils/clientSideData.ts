@@ -6,7 +6,7 @@ import { formatCellValue } from './cellFormatting';
 import { getFilterField } from './ogridHelpers';
 import { createQuickFilterPredicate } from './quickFilter';
 import { createMultiSelectMatcher } from './multiSelectFilter';
-import { compareSortKeys, compareTimestamps, toDateTimestamp, toSortKey, createSortCollator } from '../workers/sortFilterPrimitives';
+import { compareSortKeys, compareTimestamps, toDateTimestamp, toSortKey, createSortCollator, type SortKey } from '../workers/sortFilterPrimitives';
 
 const sortCollator = /* @__PURE__ */ createSortCollator();
 
@@ -198,7 +198,7 @@ function buildLevelComparator<T>(
   }
 
   // Numbers keep their raw form; text is lowercased once.
-  const keyCache = new Map<T, string | number | undefined>();
+  const keyCache = new Map<T, SortKey>();
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row !== undefined) keyCache.set(row, toSortKey(read(row), sortCol?.type === 'numeric'));

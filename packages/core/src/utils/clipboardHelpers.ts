@@ -85,7 +85,12 @@ export function formatSelectionAsTsv<T>(
         cells.push('');
         continue;
       }
-      // Check formula first  -  copy formula text instead of computed value
+      const clipboard = col.clipboardFormatter?.(getCellValue(item, col), item);
+      if (clipboard != null) {
+        // The formatter has the final say, including for formulas and Paste Values.
+        cells.push(formatCellValueForTsv('', clipboard));
+        continue;
+      }
       if (formulaOptions?.hasFormula && formulaOptions?.getFormula) {
         const flatColIndex = flatColIndexById?.get(col.columnId) ?? -1;
         if (flatColIndex >= 0 && formulaOptions.hasFormula(flatColIndex, r)) {
@@ -102,12 +107,6 @@ export function formatSelectionAsTsv<T>(
         }
       }
       const raw = getCellValue(item, col);
-      const clipboard = col.clipboardFormatter ? col.clipboardFormatter(raw, item) : null;
-      if (clipboard != null) {
-        // clipboardFormatter output is final, even '' (keeps a column's data off the clipboard).
-        cells.push(formatCellValueForTsv('', clipboard));
-        continue;
-      }
       const formatted = col.valueFormatter || col.type === 'date' ? formatCellValue(raw, item, col) : raw;
       cells.push(formatCellValueForTsv(raw, formatted));
     }
@@ -135,6 +134,8 @@ export interface ICopiedCell {
   type?: IColumnDef['type'];
 }
 
+const cloneDate = (value: unknown): unknown => value instanceof Date ? new Date(value.getTime()) : value;
+
 /**
  * The cells of a range as they are stored, for pasting them in the grid without
  * loss: `$79,000` on the clipboard is 79000 here. Undefined for cells that
@@ -151,12 +152,14 @@ export function copyCells<T>(
   const norm = normalizeSelectionRange(range);
   return items.slice(norm.startRow, norm.endRow + 1).map((item, r) => visibleCols.slice(norm.startCol, norm.endCol + 1).map((column, c) => {
     if (isCoveredCell?.(norm.startRow + r, norm.startCol + c)) return undefined;
+    const raw = getCellValue(item, column);
+    const text = column.clipboardFormatter?.(raw, item);
+    if (text === '') return undefined;
     const result = getFormulaValue?.(norm.startRow + r, column);
-    const value = result === undefined ? getCellValue(item, column) : result;
+    const value = result === undefined ? raw : result;
     if (value instanceof FormulaError) return undefined;
-    const text = result === undefined ? column.clipboardFormatter?.(value, item) : undefined;
     if (text != null && text !== typedText(value)) return undefined;
-    return { value: value ?? null, columnId: column.columnId, type: column.type };
+    return { value: cloneDate(value) ?? null, columnId: column.columnId, type: column.type };
   }));
 }
 
@@ -185,7 +188,8 @@ export function parseValueOfCell<T>(value: unknown, shown: unknown, oldValue: un
 /** Parse what is put in a cell: the text on the clipboard, or the copied cell itself where the column can hold it. */
 export function parseCopiedCell<T>(text: unknown, copied: ICopiedCell | undefined, oldValue: unknown, item: T, column: IColumnDef<T>): ParseValueResult {
   if (!copied) return parseValue(text, oldValue, item, column);
-  const { value, type = 'text' } = copied;
+  const { type = 'text' } = copied;
+  const value = cloneDate(copied.value);
   const isDate = value instanceof Date;
   if (value === null || (typeof value === 'object' && !isDate && copied.columnId !== column.columnId)) {
     return parseValue(value === null ? '' : text, oldValue, item, column, value);
@@ -288,6 +292,7 @@ export function parseTsvClipboard(text: string): string[][] {
  *                       its anchor) are skipped; only the anchor takes a value.
  * @param copiedCells  The same block from `copyCells`, when it was copied in the
  *                     grid. A cell repeats with `parsedRows` over a larger selection.
+ * @param pendingCut   A matching cut leaves hidden destinations untouched.
  * @returns Array of cell value changed events to apply.
  */
 export function applyPastedValues<T>(
@@ -311,8 +316,10 @@ export function applyPastedValues<T>(
   },
   isCoveredCell?: (row: number, col: number) => boolean,
   copiedCells?: (ICopiedCell | undefined)[][],
+  pendingCut?: { cut: ICutSource; text: string },
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
+  const inputs = pendingCut && isSameClipboardText(pendingCut.text, pendingCut.cut.text) ? cutInputs.get(pendingCut.cut) : undefined;
   // Precompute columnId -> flat index once instead of findIndex per pasted cell.
   const flatColIndexById = formulaOptions
     ? new Map(formulaOptions.flatColumns.map((fc, i) => [fc.columnId, i] as const))
@@ -321,6 +328,7 @@ export function applyPastedValues<T>(
     const cells = parsedRows[r];
     if (cells === undefined) continue;
     for (let c = 0; c < cells.length; c++) {
+      if (inputs?.[r]?.[c]?.suppressed) continue;
       const targetRow = anchorRow + r;
       const targetCol = anchorCol + c;
       if (targetRow >= items.length || targetCol >= visibleCols.length) continue;
@@ -414,7 +422,8 @@ export interface ICutSource {
 }
 
 // Keep the original inputs private so the public cut descriptor stays serializable.
-const cutInputs = new WeakMap<ICutSource, { formula: string | undefined; value: unknown }[][]>();
+type CutInput = { suppressed: true } | { suppressed: false; formula: string | undefined; value: unknown };
+const cutInputs = new WeakMap<ICutSource, CutInput[][]>();
 /** A host can change a date in place, or make a new one of the same moment. */
 const comparable = (value: unknown): unknown => value instanceof Date ? value.getTime() : value;
 type CutFormula = (row: number, columnId: string) => string | undefined;
@@ -445,11 +454,13 @@ export function captureCutSource<T>(
   const columnIds: string[] = [];
   for (let c = norm.startCol; c <= norm.endCol; c++) columnIds.push(visibleCols[c]?.columnId ?? '');
   const cut = { rowKeys, columnIds, text };
-  cutInputs.set(cut, rowKeys.map((_, r) => columnIds.map((id, c) => {
+  cutInputs.set(cut, rowKeys.map((_, r) => columnIds.map<CutInput>((id, c) => {
     const row = norm.startRow + r;
     const item = items[row], column = visibleCols[norm.startCol + c];
     const value = item !== undefined && column ? getCellValue(item, column) : undefined;
-    return { formula: getFormula?.(row, id), value: comparable(value) };
+    // Drag moves have no clipboard text and move stored values directly.
+    if (text !== '' && item !== undefined && column?.clipboardFormatter?.(value, item) === '') return { suppressed: true };
+    return { suppressed: false, formula: getFormula?.(row, id), value: comparable(value) };
   })));
   return cut;
 }
@@ -512,7 +523,7 @@ export function resolveCutSources<T>(params: Omit<ResolveCutClearParams<T>, 'pas
     const item = items[fromRow], column = visibleCols[fromCol];
     if (!column || item === undefined || params.isCoveredCell?.(fromRow, fromCol) || !isColumnEditable(column, item)) return [];
     const input = cutInputs.get(cut)?.[r]?.[c];
-    if (input && (input.formula !== params.getFormula?.(fromRow, columnId)
+    if (input && (input.suppressed || input.formula !== params.getFormula?.(fromRow, columnId)
       || (input.formula === undefined && !Object.is(input.value, comparable(getCellValue(item, column)))))) return [];
     return [move];
   }));

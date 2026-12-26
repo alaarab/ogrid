@@ -293,7 +293,9 @@ export function useCellClipboard<T>(
     // A copied block repeats over a selection that is an exact multiple of it
     // (Excel); a cut moves its block once.
     const block = cut ? parsed : tilePastedRows(parsed, anchor);
-    const events = applyPastedValues(block, anchor.startRow, anchor.startCol, rows, columns, undefined, undefined, copyOf(text)?.cells);
+    const events = applyPastedValues(
+      block, anchor.startRow, anchor.startCol, rows, columns, undefined, undefined, copyOf(text)?.cells, cut ? { cut, text } : undefined,
+    );
     const cutCells = cutCellsRef.current;
     cutCellsRef.current = null;
     // Cells that are still here are found first; those that aren't come after them.
