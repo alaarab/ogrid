@@ -33,6 +33,35 @@ function source() {
   return wb;
 }
 describe('XLSX data validation', () => {
+  it('checks cycles through an unopened sheet before evaluating the first proposed formula', async () => {
+    const wb = new Workbook();
+    const one = wb.addWorksheet('One');
+    one.getCell('A1').value = 1;
+    one.getCell('A1').dataValidation = { type: 'whole', operator: 'greaterThan', formulae: [0] };
+    wb.addWorksheet('Two').getCell('A1').value = { formula: 'One!A1', result: 1 };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    const { engine, accessor } = doc.formulaEngine('One')!;
+    const cell = { col: 0, row: 0 };
+    const value = '=IF(TRUE,1,Two!A1)';
+    const evaluate = engine.createDetachedEvaluator(accessor, { home: 'One', proposed: { ...cell, value } });
+    expect(evaluate(value, cell, cell)).toMatchObject({ type: '#CIRC!' });
+    expect(doc.isLoaded('Two')).toBe(false);
+  });
+
+  it('loads uncached choices from an unopened sheet on the first dropdown read', async () => {
+    const wb = new Workbook();
+    const one = wb.addWorksheet('One');
+    one.getCell('A1').value = 1;
+    one.getCell('A1').dataValidation = { type: 'list', formulae: ['Two!$A$1:$A$2'] };
+    const two = wb.addWorksheet('Two');
+    two.getCell('A1').value = { formula: '1+1' };
+    two.getCell('A2').value = { formula: 'A1+1' };
+    const doc = new XlsxWorkbookDocument(await reload(wb), { headerRow: 'none' });
+    const resolve = validationSourceResolver(doc.formulaEngine('One')!);
+    expect(resolve('Two!$A$1:$A$2')).toEqual([2, 3]);
+    expect(doc.isLoaded('Two')).toBe(false);
+  });
+
   it('checks the first proposal against formulas on a sheet used only by a validation rule', async () => {
     const wb = new Workbook();
     const one = wb.addWorksheet('One');

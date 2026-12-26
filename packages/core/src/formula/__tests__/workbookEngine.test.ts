@@ -290,6 +290,16 @@ describe('an engine with the formulas of several sheets', () => {
     expect(values()).toEqual([30, 30, 60]);
   });
 
+  it('charges a proposed formula only once when checking its own result', () => {
+    const engine = new FormulaEngine({ limits: { maxWork: 100 } });
+    const grid = { getCellValue: () => null, getRowCount: () => 1, getColumnCount: () => 1 };
+    const cell = { col: 0, row: 0 };
+    const value = '=SUM(SEQUENCE(60))';
+    const evaluate = engine.createDetachedEvaluator(grid, { proposed: { ...cell, value } });
+    expect(evaluate(value, cell, cell)).toBe(1830);
+    expect(engine.getValue(0, 0)).toBeUndefined();
+  });
+
   it('shares one work limit across the rule and all nested payment calculations', () => {
     const engine = new FormulaEngine({ customFunctions: excelFunctions, limits: { maxWork: 100 } });
     const grid = { getCellValue: () => 1, getRowCount: () => 1, getColumnCount: () => 2 };

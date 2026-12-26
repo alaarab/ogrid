@@ -625,19 +625,25 @@ export class FormulaEngine {
       }
       return deps;
     };
-    const graph = changes.size > 1 ? new DependencyGraph() : this.depGraph;
+    const parsed = new Map<string, ASTNode>();
+    const proposals = [...changes].flatMap(([key, change]) => {
+      if (!change.ast) return [];
+      parsed.set(String(change.value), change.ast);
+      const deps = dependencies(change.ast);
+      this.noteSheets(deps);
+      return [{ key, deps }];
+    });
+    // A cycle can pass through a sheet named only by a proposed formula.
+    if (proposals.length) accessor.prepareFormulas?.();
+    const graph = proposals.length && changes.size > 1 ? new DependencyGraph() : this.depGraph;
     if (graph !== this.depGraph) {
-      for (const [key, ast] of new Map([...this.parsedFormulas, ...[...changes].map(([key, change]) => [key, change.ast] as const)])) if (ast) {
+      for (const [key, ast] of this.parsedFormulas) if (!changes.has(key)) {
         const deps = dependencies(ast);
         graph.setDependencies(key, deps.cells, deps.ranges);
       }
+      for (const { key, deps } of proposals) graph.setDependencies(key, deps.cells, deps.ranges);
     }
-    const circular = [...changes].some(([key, change]) => {
-      if (!change.ast) return false;
-      const deps = dependencies(change.ast);
-      this.noteSheets(deps);
-      return graph.wouldCreateCycle(key, deps.cells, deps.ranges);
-    });
+    const circular = proposals.some(({ key, deps }) => graph.wouldCreateCycle(key, deps.cells, deps.ranges));
     const localValues = new Map<string, unknown>();
     const localSpills = new SpillStore();
     const active = new Set<string>();
@@ -713,7 +719,6 @@ export class FormulaEngine {
       getSpillRange: spillRange, getSpillValues: addr => { const range = spillRange(addr); return range instanceof FormulaError ? range : readRange(range, true); },
       getCellFormula: address => { const addr = localAddress(address), key = toCellKey(addr.col, addr.row, addr.sheet); return changes.has(key) ? changes.get(key)?.ast ? String(changes.get(key)?.value) : undefined : baseContext.getCellFormula?.(addr); },
     } : baseContext;
-    const parsed = new Map<string, ASTNode>();
     return (formula, anchor, cell) => {
       if (circular) return new FormulaError('#CIRC!', 'Circular reference detected');
       let ast = parsed.get(formula);
@@ -721,7 +726,7 @@ export class FormulaEngine {
         ast = this.parseFormula(formula, home);
         parsed.set(formula, ast);
         this.noteSheets(extractDependencies(ast));
-        if (changes.size) accessor.prepareFormulas?.();
+        accessor.prepareFormulas?.();
       }
       const shifted = shiftReferences(ast, cell.col - anchor.col, cell.row - anchor.row);
       try {
@@ -729,20 +734,24 @@ export class FormulaEngine {
           // All nested formulas share the rule's work limit and reference resolver.
           budgeted = ctx;
           const read = (key: CellKey) => readCell({ ...fromCellKey(key), absCol: false, absRow: false });
-          for (const [key, change] of changes) if (change.ast) read(key);
+          for (const { key } of proposals) read(key);
           // A spill can reach cells that had no owner before this edit.
           if (this.spills.ranges.size) {
             const plan = this.depGraph.getRecalcPlanBatch([...changes.keys()], this.dynamicReferenceCells);
             for (const key of plan.order) if (this.spills.ranges.has(key)) read(key);
           }
-          for (const [key, change] of changes) if (formula === change.value && cell.col === change.col && cell.row === change.row) active.add(key);
+          // Checking the proposed formula itself uses the value just calculated.
+          if (proposals.length && cell.col === anchor.col && cell.row === anchor.row) {
+            const key = toCellKey(cell.col, cell.row, home);
+            if (changes.get(key)?.value === formula && localValues.has(key)) return { kind: 'value' as const, value: localSpills.arrays.get(key) ?? localValues.get(key) };
+          }
         } : undefined;
         const result = this.evaluator.evaluate(shifted, { ...context, currentCell: { col: cell.col, row: cell.row, absCol: false, absRow: false, sheet: home } }, prepare);
         return Array.isArray(result) && !options?.preserveArrays ? result[0]?.[0] ?? null : result;
       } catch (err) {
         if (err instanceof FormulaError) return err;
         return new FormulaError('#VALUE!', err instanceof Error ? err.message : String(err));
-      } finally { active.clear(); }
+      }
     };
   }
 
@@ -1044,7 +1053,8 @@ export class FormulaEngine {
     return (sheet ? this.sheetAccessors.get(sheet) : this.lastAccessor)?.getCellValue(col, row);
   }
 
-  private createContext(accessor: IGridDataAccessor, cyclic: ReadonlySet<CellKey> = EMPTY_CYCLIC): EngineContext {
+  /** Only a live recalculation supplies a cycle set and can update stored values. */
+  private createContext(accessor: IGridDataAccessor, cyclic?: ReadonlySet<CellKey>): EngineContext {
     // Capture a single Date for all NOW()/TODAY() calls in this recalc cycle
     const contextNow = new Date();
     const evaluated = new Set<CellKey>();
@@ -1088,7 +1098,7 @@ export class FormulaEngine {
     const readCell = (addr: ICellAddress, fresh = false): unknown => {
         const key = toCellKey(addr.col, addr.row, addr.sheet);
         const ast = this.parsedFormulas.get(key);
-        if (ast && !this.fixed.has(key) && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
+        if (cyclic && ast && !this.fixed.has(key) && (fresh || this.dynamicReferenceCells.has(key) || !this.values.has(key)) && !cyclic.has(key) && !this.circularCells.has(key) && !evaluated.has(key)) {
           if (active.has(key)) {
             // Everything since is part of the cycle, also a cell that would make a value of the error.
             let isInCycle = false;
@@ -1144,7 +1154,7 @@ export class FormulaEngine {
         // Formulas are calculated after what they read, so all that read a range find the same values in it.
         // Those that find out later what they read ask for fresh values, and a new spill starts another pass.
         // The ranges of a running total are read once each and aren't kept.
-        const key = !fresh && size >= 100 && !cyclic.size ? `${minCol},${minRow},${maxCol},${maxRow},${sheet ?? ''}` : '';
+        const key = !fresh && size >= 100 && !cyclic?.size ? `${minCol},${minRow},${maxCol},${maxRow},${sheet ?? ''}` : '';
         const kept = key ? shared.get(key) : undefined;
         if (kept) return kept;
         for (let r = minRow; r <= maxRow; r++) {
@@ -1463,7 +1473,7 @@ export class FormulaEngine {
       const { col, row, sheet } = fromCellKey(dep);
       if (sheet === own && col >= anchorCol && col <= endCol && row >= anchorRow && row <= endRow) return true;
     }
-    return this.depGraph.getRangeDependencies(key).some((range) => !range.invalidateOnly && range.sheet === own && range.minCol <= endCol && range.maxCol >= anchorCol && range.minRow <= endRow && range.maxRow >= anchorRow);
+    return this.depGraph.getRangeDependencies(key).some((range) => range.sheet === own && range.minCol <= endCol && range.maxCol >= anchorCol && range.minRow <= endRow && range.maxRow >= anchorRow);
   }
 
   /** Whether the formula at `key` references a cell or range on sheet `name`. */

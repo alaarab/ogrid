@@ -282,7 +282,7 @@ export class FormulaEvaluator implements IEvaluator {
     }
   }
 
-  evaluate(node: ASTNode, context: IFormulaContext, prepare?: (context: IFormulaContext) => void): unknown {
+  evaluate(node: ASTNode, context: IFormulaContext, prepare?: (context: IFormulaContext) => ASTNode | void): unknown {
     const isFirst = this.depth === 0;
     if (isFirst) {
       this.steps = 0;
@@ -344,8 +344,7 @@ export class FormulaEvaluator implements IEvaluator {
     this.depth++;
     if (isFirst) countDaysFrom1904(this.date1904);
     try {
-      prepare?.(context);
-      const result = this.evaluateNode(node, context);
+      const result = this.evaluateNode(prepare?.(context) || node, context);
       if (typeof result === 'number' && !Number.isFinite(result)) return new FormulaError('#NUM!', 'Non-finite result');
       if (typeof result === 'string' && result.length > MAX_TEXT_LENGTH) return new FormulaError('#VALUE!', 'Text result too long');
       return result;

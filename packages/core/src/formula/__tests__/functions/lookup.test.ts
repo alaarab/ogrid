@@ -31,6 +31,25 @@ const tableData: Record<string, unknown> = {
 };
 
 describe('Lookup functions', () => {
+  it('rejects a LOOKUP that feeds a spill child back into its own array', () => {
+    const engine = new FormulaEngine();
+    const accessor = createAccessor({ '0,0': 1, '0,1': 2, '0,2': 3 });
+    engine.setFormula(1, 1, '=SEQUENCE(2)+LOOKUP(3,A1:A3,B1)', accessor);
+    engine.recalcAll(accessor);
+    expect(engine.getValue(1, 1)).toMatchObject({ type: '#CIRC!' });
+    expect(engine.getValue(1, 2)).toBeUndefined();
+  });
+
+  it('reads the cached extended result in a detached rule', () => {
+    let calls = 0;
+    const engine = new FormulaEngine({ customFunctions: { RAND: { minArgs: 0, maxArgs: 0, evaluate: () => ++calls } } });
+    const accessor = createAccessor({ '0,0': 1, '0,1': 2, '0,2': 3 });
+    engine.loadFormulas([{ col: 1, row: 2, formula: '=RAND()' }, { col: 2, row: 0, formula: '=B3' }], accessor);
+    const cell = { col: 3, row: 0 };
+    expect(engine.createDetachedEvaluator(accessor)('=LOOKUP(3,A1:A3,B1:B2)>0', cell, cell)).toBe(true);
+    expect([calls, engine.getValue(1, 2), engine.getValue(2, 0)]).toEqual([1, 1, 1]);
+  });
+
   it('detects a cycle only when LOOKUP selects its own cell beyond the result range', () => {
     const data = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 10, '1,1': 20, '2,0': 1 };
     const engine = new FormulaEngine();

@@ -33,12 +33,13 @@ const formulasOf = (wb: Workbook) => wb.worksheets.map((sheet) => sheet.rowCount
 }));
 
 describe('cells that were cut and pasted', () => {
-  test('a repeated sheet qualifier still describes one range', () => {
-    const formula = "SUM('Data'!A1:'Data'!A3)";
+  test.each(["'Data'!", 'Data!', 'data!'])('a repeated sheet qualifier %s still describes one range', qualifier => {
+    const formula = `SUM('Data'!A1:${qualifier}A3)`;
     const places = new Map([1, 3].map(row => [placeKey(row, 1), { row, col: 2 }] as const));
     expect(followCells(formula, 'Other', 'Data', places)).toBe(formula);
+    expect(followCells("SUM('Data'!A1:Other!A3)", 'Other', 'Data', places)).toBe("SUM('Data'!B1:Other!A3)");
     places.set(placeKey(2, 1), { row: 2, col: 2 });
-    expect(followCells(formula, 'Other', 'Data', places)).toBe("SUM('Data'!B1:'Data'!B3)");
+    expect(followCells(formula, 'Other', 'Data', places)).toBe(`SUM('Data'!B1:${qualifier}B3)`);
   });
 
   test('a saved range follows a complete cut but stays when the middle cell was rejected', async () => {
