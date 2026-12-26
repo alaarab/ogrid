@@ -80,6 +80,14 @@ const FILTERS: IFilters[] = [
 ];
 
 describe('sort/filter parity: main thread vs worker', () => {
+  it('preserves bigint keys alongside numbers in an untyped column', () => {
+    const rows: Row[] = [9007199254740993n, 9007199254740994].map((mixed, id) => ({ id, mixed, when: null, tag: null }));
+    const request = toWorkerRequest(rows, {}, 'mixed', 'asc');
+    expect(request.values[0][0]).toBe(9007199254740993n);
+    expect(processClientSideData(rows, columns, {}, 'mixed', 'asc').map(row => row.id)).toEqual([0, 1]);
+    expect(runWorkerSource(structuredClone(request))).toEqual([0, 1]);
+  });
+
   it('keeps numbers and safe integers on numeric keys', () => {
     for (const input of [1.25, 1e20, 9007199254740991n, '-009007199254740991']) {
       expect(toFilterNumber(input)).toBe(Number(input));

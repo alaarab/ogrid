@@ -99,6 +99,14 @@ describe('parseValue', () => {
   });
 
   describe('built-in column type auto-validation', () => {
+    it('stores the entire date for signed six-digit ISO years', () => {
+      const col: IColumnDef<Row> = { ...baseCol, type: 'date' };
+      for (const date of ['+010000-01-01', '-000001-12-31']) {
+        expect(parseValue(date, '', item, col).value).toBe(date);
+        expect(parseValue(date + 'T12:00:00Z', date + 'T00:00:00Z', item, col).value).toBe(date + 'T12:00:00.000Z');
+      }
+    });
+
     it('checks the calendar date before converting an ISO timestamp to UTC', () => {
       const col: IColumnDef<Row> = { ...baseCol, type: 'date' };
       const parse = (text: string) => parseValue(text, '2024-01-01T00:00:00Z', item, col);

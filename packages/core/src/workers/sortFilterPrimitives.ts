@@ -111,8 +111,8 @@ export function toFilterNumber(value: unknown): NumericKey {
   if (typeof value === 'bigint') return value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER ? value : Number(value);
   if (typeof value !== 'string') return NaN;
   const text = value.trim().replace(/,/g, '');
-  // The worker receives BigInts as decimal text. Check the magnitude before
-  // converting so that adjacent integers cannot round to the same key.
+  // Check the magnitude before converting decimal text so that adjacent
+  // integers cannot round to the same key.
   if (text.length >= 16 && /^[+-]?\d+$/.test(text)) {
     const digits = text.replace(/^[+-]?0*/, '');
     if (digits.length > 16 || (digits.length === 16 && digits > '9007199254740991')) return BigInt(text);

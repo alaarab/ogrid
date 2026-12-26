@@ -25,6 +25,27 @@ function copyRow(row: Row, columns: IColumnDef<Row>[], onto: Row = {}): Row {
 }
 
 describe('copy and paste in the grid', () => {
+  it('keeps the computed value when a formula has a nonempty clipboard formatter', () => {
+    const items: Row[] = [{ a: '=40+2' }, {}];
+    const columns = [column('a', { clipboardFormatter: () => 'formatted' })];
+    const range = { startRow: 0, endRow: 0, startCol: 0, endCol: 0 };
+    const options = { colOffset: 0, flatColumns: columns, hasFormula: () => true, getFormula: () => '=40+2', getFormulaValue: () => 42 };
+    expect(formatSelectionAsTsv(items, columns, range, options)).toBe('=40+2');
+    const values = formatSelectionAsTsv(items, columns, range, { ...options, valuesOnly: true });
+    expect(values).toBe('42');
+    const cells = copyCells(items, columns, range, options.getFormulaValue);
+    expect(applyPastedValues([[values]], 1, 0, items, columns, undefined, undefined, cells)[0]?.newValue).toBe(42);
+  });
+
+  it('pastes a date independently of the matching select option', () => {
+    const option = new Date('2024-01-01T09:30:00Z');
+    const columns = [column('at', { type: 'date', cellEditor: 'select', cellEditorParams: { values: [option] } })];
+    const pasted = copyRow({ at: option }, columns).at as Date;
+    expect(pasted).toEqual(morning);
+    pasted.setUTCDate(9);
+    expect(option).toEqual(morning);
+  });
+
   it('keeps a hidden formula and its result out of text, HTML, stored cells and Paste Values', () => {
     const items: Row[] = [{ a: '=40+2' }, { a: 'keep' }];
     const columns = [column('a', { clipboardFormatter: () => '' })];

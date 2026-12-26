@@ -320,6 +320,40 @@ describe('captureCutSource / resolveCutClear', () => {
   const rowKeyOf = (item: Item) => item.id;
   const items = (): Item[] => [{ id: 1, a: 'x', b: 'y' }, { id: 2, a: '', b: '' }, { id: 3, a: '', b: '' }];
 
+  it('protects a hidden source from an overlapping cut while moving other cells after a sort', () => {
+    const rows = [
+      { id: 1, a: 'public', b: 'secret', c: 'move', d: 'old' },
+      { id: 2, a: '', b: '', c: '', d: '' },
+    ];
+    const visibleCols = [cols[0], { ...cols[1], clipboardFormatter: () => '' },
+      { columnId: 'c', name: 'C', editable: true }, { columnId: 'd', name: 'D', editable: true }];
+    const range = makeRange(0, 0, 0, 2);
+    const text = formatSelectionAsTsv(rows, visibleCols, range);
+    const cells = copyCells(rows, visibleCols, range);
+    const cut = captureCutSource(range, rows, visibleCols, rowKeyOf, text);
+    const sorted = rows.slice().reverse().map(row => ({ ...row }));
+    const pasteEvents = applyPastedValues(parseTsvClipboard(text), 1, 1, sorted, visibleCols, undefined, undefined, cells, { cut, text });
+    const clears = resolveCutClear({ cut, text, pasteEvents, anchorRow: 1, anchorCol: 1, items: sorted, visibleCols, rowKeyOf });
+    for (const event of [...pasteEvents, ...clears]) Object.assign(event.item, { [event.columnId]: event.newValue });
+    expect(sorted[1]).toEqual({ id: 1, a: 'public', b: 'secret', c: '', d: 'move' });
+  });
+
+  it('cuts real blanks but protects formulas with blank backing values', () => {
+    const rows = [{ id: 1, a: '', b: '' }, { id: 2, a: 'old', b: 'keep' }];
+    const visibleCols = cols.map(col => ({ ...col, clipboardFormatter: () => '' }));
+    const range = makeRange(0, 0, 0, 1);
+    const text = formatSelectionAsTsv(rows, visibleCols, range);
+    const getFormula = (_row: number, id: string) => id === 'b' ? '=40+2' : undefined;
+    const cut = captureCutSource(range, rows, visibleCols, rowKeyOf, text, getFormula);
+    const cells = copyCells(rows, visibleCols, range, (_row, col) => col.columnId === 'b' ? 42 : undefined);
+    expect(cells[0]?.[0]?.value).toBe('');
+    expect(cells[0]?.[1]).toBeUndefined();
+    const pasteEvents = applyPastedValues(parseTsvClipboard(text), 1, 0, rows, visibleCols, undefined, undefined, cells, { cut, text });
+    expect(pasteEvents.map(event => [event.columnId, event.newValue])).toEqual([['a', '']]);
+    const target = { cut, text, pasteEvents, anchorRow: 1, anchorCol: 0, items: rows, visibleCols, rowKeyOf, getFormula };
+    expect(resolveCutClear(target).map(event => event.columnId)).toEqual(['a']);
+  });
+
   it('moves only visible cells of a cut and preserves both hidden positions', () => {
     const rows = [{ id: 1, a: 'public', b: 'secret' }, { id: 2, a: 'old', b: 'keep' }];
     const visibleCols = [cols[0], { ...cols[1], clipboardFormatter: () => '' }];

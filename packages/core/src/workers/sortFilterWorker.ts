@@ -25,7 +25,7 @@ export interface SortFilterRequest {
   type: 'sort-filter';
   requestId: number;
   /** Flat value matrix: values[row][col] */
-  values: (string | number | boolean | null)[][];
+  values: (string | number | bigint | boolean | null)[][];
   /** Displayed text for active text filters, matched in addition to the raw value. */
   textValues?: Record<number, string[]>;
   /** Column metadata (only columns that participate in filter/sort). */

@@ -169,7 +169,8 @@ export function dateParser<T>(params: IValueParserParams<T>): unknown {
   if (oldValue instanceof Date || (newValue instanceof Date && oldValue == null)) return date;
   if (typeof oldValue === 'number') return date.getTime();
   const text = date.toISOString();
-  return typeof oldValue === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(oldValue) ? text : text.slice(0, 10);
+  if (typeof oldValue === 'string' && /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T/.test(oldValue)) return text;
+  return text.slice(0, text.indexOf('T'));
 }
 
 /**
