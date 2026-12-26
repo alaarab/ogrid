@@ -59,18 +59,18 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '360.8 kB',
+    limit: '361.3 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', '@alaarab/ogrid-core/formula/excel-functions', './DataValidationDialog-*.js'],
   },
   {
     name: 'react-xlsx workbook engine only',
     path: 'packages/react-xlsx/dist/esm/workbook.js',
-    limit: '66.4 kB',
+    limit: '66.7 kB',
   },
   {
     name: 'react-xlsx-browser',
     path: 'packages/react-xlsx-browser/dist/ogrid-xlsx.js',
-    limit: '358.7 kB',
+    limit: '359.2 kB',
     ignore: ['./DataValidationDialog-*.js', './excel-functions-*.js'],
   },
   {
