@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { FormulaEngine, FormulaError, fromCellKey, type IGridDataAccessor } from '..';
+import { excelFunctions } from '../excel-functions';
 
 type Cells = Record<string, unknown[][]>;
 
@@ -123,6 +124,22 @@ describe('an engine with the formulas of several sheets', () => {
     expect([engine.getValue(1, 0, 'One'), engine.getValue(2, 0, 'One'), String(engine.getValue(3, 0, 'One'))]).toEqual([7, 9, '#NAME?']);
     engine.update([{ sheet: 'One', col: 1, row: 0, formula: '=A1' }]);
     expect(engine.getValue(2, 0, 'One')).toBe(4);
+  });
+
+  it('keeps unsupported results through name changes until a formula can be calculated', () => {
+    const engine = new FormulaEngine();
+    engine.take([
+      { col: 0, row: 0, formula: '=CUBEVALUE("x")', result: 7 },
+      { col: 1, row: 0, formula: '=A1+1', result: 8 },
+      { col: 3, row: 0, formula: '=MissingRate*2', result: 9 },
+    ]);
+    const values = () => [0, 1, 3].map(col => engine.getValue(col, 0));
+    engine.defineNamedRange('Rate', 'C1');
+    expect(values()).toEqual([7, 8, 9]);
+    engine.removeNamedRange('Rate');
+    expect(values()).toEqual([7, 8, 9]);
+    engine.defineNamedRange('MissingRate', 'B1');
+    expect(values()).toEqual([7, 8, 16]);
   });
 
   it('keeps cached results of unsupported formulas when INDIRECT requests a fresh read', () => {
@@ -249,6 +266,75 @@ describe('an engine with the formulas of several sheets', () => {
     engine.loadFormulas([{ sheet: 'One', col: 1, row: 0, formula: '=SUBTOTAL(109,A:A)' }, { sheet: 'One', col: 2, row: 0, formula: '=B1*2' }, { sheet: 'One', col: 3, row: 0, formula: '=SUM(A:A)' }]);
     hidden = 1;
     expect(engine.onRowVisibilityChanged().updatedCells.map(({ col, newValue }) => [col, newValue])).toEqual([[1, 4], [2, 8]]);
+  });
+
+  it('updates indirect subtotal references and their dependents when filtering and restoring rows', () => {
+    let filtered = false;
+    const engine = new FormulaEngine();
+    engine.loadFormulas([
+      { col: 1, row: 0, formula: '=SUBTOTAL(9,A1:A2)' },
+      { col: 2, row: 0, formula: '=INDIRECT("B1")' },
+      { col: 3, row: 0, formula: '=C1*2' },
+    ], {
+      getCellValue: (col, row) => col === 0 ? (row + 1) * 10 : undefined,
+      getRowCount: () => 2, getColumnCount: () => 4,
+      isRowFiltered: row => filtered && row === 1,
+    });
+    const values = () => [1, 2, 3].map(col => engine.getValue(col, 0));
+    expect(values()).toEqual([30, 30, 60]);
+    filtered = true;
+    engine.onRowVisibilityChanged();
+    expect(values()).toEqual([10, 10, 20]);
+    filtered = false;
+    engine.onRowVisibilityChanged();
+    expect(values()).toEqual([30, 30, 60]);
+  });
+
+  it('charges a proposed formula only once when checking its own result', () => {
+    const engine = new FormulaEngine({ limits: { maxWork: 100 } });
+    const grid = { getCellValue: () => null, getRowCount: () => 1, getColumnCount: () => 1 };
+    const cell = { col: 0, row: 0 };
+    const value = '=SUM(SEQUENCE(60))';
+    const evaluate = engine.createDetachedEvaluator(grid, { proposed: { ...cell, value } });
+    expect(evaluate(value, cell, cell)).toBe(1830);
+    expect(engine.getValue(0, 0)).toBeUndefined();
+  });
+
+  it('shares one work limit across the rule and all nested payment calculations', () => {
+    const engine = new FormulaEngine({ customFunctions: excelFunctions, limits: { maxWork: 100 } });
+    const grid = { getCellValue: () => 1, getRowCount: () => 1, getColumnCount: () => 2 };
+    for (const name of ['One', 'Two']) engine.registerSheet(name, grid);
+    engine.take([0, 1].map(col => ({ sheet: 'Two', col, row: 0, formula: '=CUMIPMT(0.01,200,100,1,One!A1,0)', result: -1 })));
+    const cell = { col: 0, row: 0 };
+    const check = (value: number, rule: string) => engine.createDetachedEvaluator(grid, { home: 'One', proposed: { ...cell, value } })(rule, cell, cell);
+    expect(check(60, '=Two!A1<0')).toBe(true);
+    expect(check(120, '=Two!A1<0')).toMatchObject({ type: '#VALUE!' });
+    expect(check(60, '=Two!A1+Two!B1<0')).toMatchObject({ type: '#VALUE!' });
+  });
+
+  it('sees a new spill child during validation without growing the live array', () => {
+    const { engine } = workbook({ One: [[1]], Two: [[null, '=SEQUENCE(One!A1)']] });
+    const grid = { getCellValue: () => undefined, getRowCount: () => 0, getColumnCount: () => 0 };
+    const cell = { row: 0, col: 0 };
+    const evaluate = engine.createDetachedEvaluator(grid, { home: 'One', proposed: { ...cell, value: 2 } });
+    expect(evaluate('=ISBLANK(Two!B2)', cell, cell)).toBe(false);
+    expect(engine.getValue(1, 1, 'Two')).toBeUndefined();
+  });
+
+  it('checks proposals through formulas on another sheet without changing the workbook', () => {
+    const sheets = { One: [[1]], Two: [['=One!A1*2', '=SEQUENCE(2,1,One!A1)']] };
+    const { engine } = workbook(sheets);
+    const grid = { getCellValue: () => undefined, getRowCount: () => 0, getColumnCount: () => 0 };
+    const cell = { col: 0, row: 0 };
+    for (const value of [2, 10]) {
+      const evaluate = engine.createDetachedEvaluator(grid, { home: 'One', proposed: { ...cell, value } });
+      expect(evaluate('=Two!A1<5', cell, cell)).toBe(value === 2);
+      expect(evaluate('=SUM(Two!A1:A2)', cell, cell)).toBe(value * 2);
+      expect(evaluate('=SUM(Two!B1#)', cell, cell)).toBe(value * 2 + 1);
+      expect(sheets.One[0]?.[0]).toBe(1);
+      expect(engine.getValue(0, 0, 'Two')).toBe(2);
+      expect(engine.getValue(1, 1, 'Two')).toBe(2);
+    }
   });
 
   it('evaluates outside of cells with the cells of a sheet around', () => {

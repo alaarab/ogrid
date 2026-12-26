@@ -120,6 +120,13 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- Formulas follow a range that is cut and pasted or dragged only when every cell of it moved. When a destination refused its cell, `=SUM(A1:A3)` could point at the wrong cells.
+- `CUMIPMT` and `CUMPRINC` give `#NUM!` for periods too large to count instead of calculating forever.
+- `LOOKUP` with fewer results than values is recalculated when a cell past the end of the results changes.
+- Filtering rows also recalculates formulas that reach a `SUBTOTAL` through `INDIRECT` or `OFFSET`.
+- A validation formula that goes through another sheet sees the proposed value instead of the current one.
+- `XLOOKUP` with bounded ranges of different lengths gives `#VALUE!`, as in Excel.
+- Defining or changing a name keeps the saved results of formulas that OGrid can't calculate.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.

@@ -1,8 +1,9 @@
-import { define, defineReference, type ITable } from '../arguments';
+import { define, defineReference, type ICellArea, type ITable } from '../arguments';
 import { compareValues, serialValue } from '../evaluator';
 import { areaNode, valueNode } from '../references';
 import { FormulaError, type ASTNode, type IFormulaContext, type IFormulaFunction } from '../types';
 import { lookupKey, positionsOf } from '../valueIndex';
+import { SHEET_COLS, SHEET_ROWS } from '../wholeReferences';
 import { wildcard } from '../wildcard';
 
 /** The row or column a lookup goes through. */
@@ -126,6 +127,12 @@ function part(table: ITable, row: number, col: number, rows: number, cols: numbe
   return valueNode(values.slice(row, row + rows).map((line) => line.slice(col, col + cols)));
 }
 
+/** A short LOOKUP result vector continues in its own direction. A single cell follows the lookup vector. */
+export function lookupResultCell({ start, rows, cols }: ICellArea, isAcross: boolean, index: number) {
+  const across = rows === 1 && (cols > 1 || isAcross);
+  return { ...start, row: start.row + (across ? 0 : index), col: start.col + (across ? index : 0) };
+}
+
 export function registerLookupFunctions(registry: Map<string, IFormulaFunction>): void {
   registry.set('VLOOKUP', tableLookup(false));
   registry.set('HLOOKUP', tableLookup(true));
@@ -142,11 +149,9 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     if (args.count < 3) return (isAcross ? table.values[table.rows - 1]?.[found] : table.values[found]?.[table.cols - 1]) ?? null;
     const results = args.table(2);
     if (results.rows > 1 && results.cols > 1) return new FormulaError('#N/A', 'The results must be one row or column');
+    if (results.area) return args.context.getCellValue(lookupResultCell(results.area, isAcross, found), found >= Math.max(results.rows, results.cols)) ?? null;
     const goesAcross = results.rows === 1 && (results.cols > 1 || isAcross);
-    const { values, area } = results;
-    if (!area) return (goesAcross ? values[0]?.[found] : values[found]?.[0]) ?? null;
-    // A short vector goes on as far as it has to, as in Excel.
-    return args.context.getCellValue({ ...area.start, row: area.start.row + (goesAcross ? 0 : found), col: area.start.col + (goesAcross ? found : 0) }) ?? null;
+    return (goesAcross ? results.values[0]?.[found] : results.values[found]?.[0]) ?? null;
   }));
 
   registry.set('MATCH', define(2, 3, (args) => {
@@ -171,13 +176,19 @@ export function registerLookupFunctions(registry: Map<string, IFormulaFunction>)
     if (table.rows > 1 && table.cols > 1) throw new FormulaError('#VALUE!', 'The range must be one row or column');
     const isAcross = table.rows === 1 && table.cols > 1;
     const results = args.table(2);
-    // A computed array ends with the data, a whole column doesn't.
-    if (!table.area === !results.area && (isAcross ? table.cols !== results.cols : table.rows !== results.rows)) throw new FormulaError('#VALUE!', 'The ranges must have the same length');
+    const axis = isAcross ? 'cols' : 'rows';
+    if (table[axis] !== results[axis]) {
+      // A computed array stops at the used cells of a whole row or column.
+      const whole = isAcross ? SHEET_COLS : SHEET_ROWS;
+      const compatible = (!table.area && results.area?.[axis] === whole) || (!results.area && table.area?.[axis] === whole);
+      if (!compatible) throw new FormulaError('#VALUE!', 'The ranges must have the same length');
+    }
     const found = search(listOf(table, isAcross ? 'row' : 'col'), args.value(0), args.whole(4), args.whole(5, 1), args.context);
     if (found < 0) {
       if (args.given(3)) return args.node(3);
       throw NOT_FOUND;
     }
+    if (found >= results[axis]) throw new FormulaError('#VALUE!', 'The ranges must have the same length');
     return isAcross ? part(results, 0, found, results.rows, 1) : part(results, found, 0, 1, results.cols);
   }));
 

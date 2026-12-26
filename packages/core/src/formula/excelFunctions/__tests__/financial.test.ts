@@ -1,4 +1,29 @@
+import { Worker } from 'node:worker_threads';
+import { excelFunctions } from '../../excel-functions';
+import { FormulaEngine } from '../../formulaEngine';
 import { all, testCases, type Case } from './cases';
+
+it('rejects payment periods too large to advance', async () => {
+  const worker = new Worker(new URL('./cumulative.worker.ts', import.meta.url));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const results = await new Promise<unknown>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Cumulative payments timed out after one second')), 1000);
+      worker.once('error', reject);
+      worker.once('message', resolve);
+    });
+    expect(results).toEqual(['#NUM!', '#NUM!']);
+  } finally {
+    clearTimeout(timer);
+    void worker.terminate();
+  }
+});
+
+it('charges both endpoints of a payment interval against the work limit', () => {
+  const engine = new FormulaEngine({ customFunctions: excelFunctions, limits: { maxWork: 100 } });
+  engine.loadFormulas([{ col: 0, row: 0, formula: '=CUMIPMT(0.01,101,100,1,101,0)' }]);
+  expect(engine.getValue(0, 0)).toMatchObject({ type: '#VALUE!' });
+});
 
 // The examples of Excel's documentation, with the digits it gives.
 testCases('financial functions, from the documentation', [
@@ -54,6 +79,8 @@ testCases('financial functions, from the documentation, rounded', [
 
 // Worked out by hand.
 testCases('financial functions, simple amounts', [
+  ['CUMIPMT(0.01,1,100,1,1,0)', -1],
+  ['CUMPRINC(0.01,1,100,1,1,0)', -100],
   ['DDB(1000,0,10,1)', 200],
   ['DDB(1000,900,10,1)', 100],
   ['RRI(2,100,121)', 0.1],

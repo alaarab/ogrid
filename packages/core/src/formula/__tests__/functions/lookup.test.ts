@@ -31,6 +31,105 @@ const tableData: Record<string, unknown> = {
 };
 
 describe('Lookup functions', () => {
+  it('rejects a LOOKUP that feeds a spill child back into its own array', () => {
+    const engine = new FormulaEngine();
+    const accessor = createAccessor({ '0,0': 1, '0,1': 2, '0,2': 3 });
+    engine.setFormula(1, 1, '=SEQUENCE(2)+LOOKUP(3,A1:A3,B1)', accessor);
+    engine.recalcAll(accessor);
+    expect(engine.getValue(1, 1)).toMatchObject({ type: '#CIRC!' });
+    expect(engine.getValue(1, 2)).toBeUndefined();
+  });
+
+  it('reads the cached extended result in a detached rule', () => {
+    let calls = 0;
+    const engine = new FormulaEngine({ customFunctions: { RAND: { minArgs: 0, maxArgs: 0, evaluate: () => ++calls } } });
+    const accessor = createAccessor({ '0,0': 1, '0,1': 2, '0,2': 3 });
+    engine.loadFormulas([{ col: 1, row: 2, formula: '=RAND()' }, { col: 2, row: 0, formula: '=B3' }], accessor);
+    const cell = { col: 3, row: 0 };
+    expect(engine.createDetachedEvaluator(accessor)('=LOOKUP(3,A1:A3,B1:B2)>0', cell, cell)).toBe(true);
+    expect([calls, engine.getValue(1, 2), engine.getValue(2, 0)]).toEqual([1, 1, 1]);
+  });
+
+  it('detects a cycle only when LOOKUP selects its own cell beyond the result range', () => {
+    const data = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 10, '1,1': 20, '2,0': 1 };
+    const engine = new FormulaEngine();
+    const accessor = createAccessor(data);
+    engine.setFormula(1, 2, '=LOOKUP(C1,A1:A3,B1:B2)', accessor);
+    expect(engine.getValue(1, 2)).toBe(10);
+    data['2,0'] = 3;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(1, 2)).toMatchObject({ type: '#CIRC!' });
+    data['2,0'] = 2;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(1, 2)).toBe(20);
+  });
+
+  it('reads a calculated extension before its dependents even when they are loaded first', () => {
+    const engine = new FormulaEngine();
+    const data = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 10, '2,0': 10 };
+    const accessor = createAccessor(data);
+    engine.loadFormulas([
+      { col: 3, row: 0, formula: '=LOOKUP(3,A1:A3,B1:B2)' },
+      { col: 1, row: 2, formula: '=C1*3' },
+    ], accessor);
+    data['2,0'] = 11;
+    engine.onCellChanged(2, 0, accessor);
+    expect(engine.getValue(3, 0)).toBe(33);
+    engine.setFormula(1, 2, '=D1+1', accessor);
+    expect(engine.getValue(3, 0)).toMatchObject({ type: '#CIRC!' });
+    engine.setFormula(3, 0, '=LOOKUP(1,A1:A3,B1:B2)', accessor);
+    expect(engine.getValue(1, 2)).toBe(11);
+  });
+
+  it.each([
+    '=LOOKUP(2,1/(A1:A10>0),B1:B10)',
+    '=LOOKUP(2,--(ABS(A1:A10)>0),B1:B10)',
+    '=LOOKUP(2,1/({1,2,3}>0),A2:C2)',
+  ])('ignores unrelated edits when the computed vector fits in %s', formula => {
+    const engine = new FormulaEngine();
+    const accessor = createAccessor({ '0,9': 1, '1,9': 30, '2,1': 30 });
+    engine.setFormula(3, 0, formula, accessor);
+    expect(engine.getValue(3, 0)).toBe(30);
+    expect(engine.onCellChanged(4, 0, accessor).updatedCells).toEqual([]);
+  });
+
+  it.each<[string, number, number]>([
+    ['=LOOKUP(3,A1:A3,B1:B2)', 1, 2],
+    ['=LOOKUP(3,A1:C1,A2:B2)', 2, 1],
+    ['=LOOKUP(3,A1:A3,A2:B2)', 2, 1],
+    ['=LOOKUP(3,A1:C1,A2)', 2, 1],
+    ['=LOOKUP(3,{1;2;3},B2:B1)', 1, 2],
+    ['=LOOKUP(2,1/(A1:A3>0),B1:B2)', 1, 2],
+    ['=LOOKUP(3,SEQUENCE(3)+0,B1:B2)', 1, 2],
+    ['=LOOKUP(3,SEQUENCE(3),B1:B2)', 1, 2],
+  ])('tracks the extended result cell for %s', (formula, col, row) => {
+    const data: Record<string, unknown> = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 2, '2,0': 3, '1,1': 20, '1,2': 30, '2,1': 30 };
+    const accessor = createAccessor(data);
+    const engine = new FormulaEngine();
+    engine.setFormula(3, 0, formula, accessor);
+    expect(engine.getValue(3, 0)).toBe(30);
+    data[`${col},${row}`] = 99;
+    engine.onCellChanged(col, row, accessor);
+    const incremental = engine.getValue(3, 0);
+    engine.recalcAll(accessor);
+    expect([incremental, engine.getValue(3, 0)]).toEqual([99, 99]);
+  });
+
+  it('rejects mismatched bounded XLOOKUP arrays and ranges on either axis', () => {
+    const data = { '1,0': 10, '1,1': 20, '1,2': 999, '0,1': 10, '2,1': 999 };
+    for (const formula of ['=XLOOKUP(3,{1;2;3},B1:B2)', '=XLOOKUP(3,{1,2,3},A2:B2)', '=XLOOKUP(1,A1:A3,{10;20})', '=XLOOKUP(1,A1:C1,{10,20})']) {
+      expect(evalFormula(formula, data)).toMatchObject({ type: '#VALUE!' });
+    }
+  });
+
+  it('allows computed XLOOKUP inputs paired with whole columns or rows on the same axis', () => {
+    expect(evalFormula('=XLOOKUP(3,A:A*1,C:C)', tableData)).toBe(30);
+    expect(evalFormula('=XLOOKUP(3,A:A,C:C*1)', tableData)).toBe(30);
+    expect(evalFormula('=XLOOKUP(3,{1,2,3},2:2)', tableData)).toBe(20);
+    expect(evalFormula('=XLOOKUP(3,{1;2;3},2:2)', tableData)).toMatchObject({ type: '#VALUE!' });
+    expect(evalFormula('=XLOOKUP(3,A:A,{10;20})', tableData)).toMatchObject({ type: '#VALUE!' });
+  });
+
   // --- VLOOKUP ---
   describe('VLOOKUP', () => {
     it('should find an exact match (FALSE)', () => {

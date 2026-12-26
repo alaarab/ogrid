@@ -201,6 +201,36 @@ describe('references in formulas', () => {
     expect(moveFormulaReferences(formula, moveOn('Data'))).toBe('=SUM(A2:B3)+$A$2*A1+SUM(A1:A3)+Data!D5+A:A');
   });
 
+  it('follow a cut only when every cell moves by the same offset', () => {
+    const formula = '=SUM(A1:A3)';
+    // B2 rejected the paste. Only A1 and A3 moved.
+    const moves = new Map([[0, { col: 1, row: 0 }], [2, { col: 1, row: 2 }]]);
+    const move = ({ row }: { row: number }) => moves.get(row);
+    expect(moveFormulaReferences(formula, move)).toBe(formula);
+    moves.set(1, { col: 2, row: 1 });
+    expect(moveFormulaReferences(formula, move)).toBe(formula);
+    moves.set(1, { col: 1, row: 1 });
+    expect(moveFormulaReferences(formula, move)).toBe('=SUM(B1:B3)');
+  });
+
+  it('treats matching sheet names on both ends as one range', () => {
+    const formula = "=SUM('Data'!A1:'Data'!A3)";
+    const move = ({ col, row }: { col: number; row: number }) => ({ col: col + 1, row });
+    expect(moveFormulaReferences(formula, cell => cell.row === 1 ? undefined : move(cell))).toBe(formula);
+    expect(moveFormulaReferences(formula, move)).toBe("=SUM('Data'!B1:'Data'!B3)");
+    expect(findReferences("=SUM('Data'!A1:data!A3)")).toMatchObject([{ kind: 'range', sheet: 'Data' }]);
+  });
+
+  it('leaves a rectangle alone when it contains more cells than the cut', () => {
+    const formula = '=SUM(A1:XFC1048576)';
+    let reads = 0;
+    const result = moveFormulaReferences(formula, ({ col, row }) => {
+      if (++reads > 2) throw new Error('Read past the move records');
+      return { col: col + 1, row };
+    }, { moveCount: 2 });
+    expect(result).toBe(formula);
+  });
+
   it('are outlined while typing, on the sheet that is shown', () => {
     const found = (formula: string, sheet?: string) => extractFormulaReferences(formula, sheet).map(({ col, row }) => `${col},${row}`);
     expect(found('=A1+Sheet2!B1+C1')).toEqual(['0,0', '2,0']);

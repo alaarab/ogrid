@@ -28,10 +28,12 @@ function cumulative(args: Args, isInterest: boolean): number {
   const [rate = 0, periods = 0, present = 0, start = 0, end = 0, type = 0] = [0, 1, 2, 3, 4, 5].map((i) => args.strictNumber(i));
   const from = Math.ceil(start), to = Math.floor(end);
   check(rate > 0 && periods > 0 && present > 0 && start >= 1 && end >= start && end <= periods && (type === 0 || type === 1));
-  args.context.consumeWork?.(to - from);
+  check(Number.isSafeInteger(from) && Number.isSafeInteger(to));
+  const count = to - from + 1;
+  args.context.consumeWork?.(count);
   let total = 0;
   for (let period = from; period <= to; period++) total += interest(rate, period, periods, present, 0, type);
-  return isInterest ? total : payment(rate, periods, present, 0, type) * (to - from + 1) - total;
+  return isInterest ? total : payment(rate, periods, present, 0, type) * count - total;
 }
 
 /** Depreciation by the declining balance method in one period. */
