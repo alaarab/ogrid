@@ -49,7 +49,7 @@ import type {
 import type { IColumnDef } from '../types';
 import type { UseRangeSelectionResult } from './useRangeSelection';
 import { useLatestRef } from './useLatestRef';
-import { copyOf, getPastedText, rememberCopy, TEXT_ENTRY_SELECTOR, useClipboardMarks } from './useClipboardMarks';
+import { copyOf, getPastedText, rememberCopy, TEXT_ENTRY_SELECTOR, useClipboardMarks, usePasteRequest } from './useClipboardMarks';
 
 export interface UseCellClipboardParams<T> {
   /** Current range selection. Copy/cut/paste targets resolve from here. */
@@ -251,13 +251,14 @@ export function useCellClipboard<T>(
     const range = rangeSelection.range;
     if (!range) return;
     const text = textOf(range);
+    const copy = copyOf(text);
     try {
       await clipboard.writeText(text);
     } catch (err) {
       onClipboardErrorRef.current?.(err);
       return;
     }
-    markCut(range, text);
+    if (copy === copyOf(text)) markCut(range, text);
   }, [rangeSelection.range, textOf, clipboard, onClipboardErrorRef, markCut]);
 
   const onCopy = useCallback((event: CellClipboardCopyEvent) => {
@@ -305,25 +306,23 @@ export function useCellClipboard<T>(
     if (combined.length > 0) onCellEdit(combined);
   }, [rangeSelection.range, rows, columns, onCellEdit, rowKeyOf, takePendingCut]);
 
+  const { read, cancel } = usePasteRequest(rows, columns, getRowId, rangeSelection.range, pasteText);
   const pasteRange = useCallback(async () => {
     if (!rangeSelection.range) return;
-    let text: string;
-    try {
-      text = await clipboard.readText();
-    } catch (err) {
-      onClipboardErrorRef.current?.(err);
-      return;
-    }
-    pasteText(text);
-  }, [rangeSelection.range, clipboard, onClipboardErrorRef, pasteText]);
+    await read(async () => {
+      try { return await clipboard.readText(); }
+      catch (err) { onClipboardErrorRef.current?.(err); return null; }
+    });
+  }, [rangeSelection.range, clipboard, onClipboardErrorRef, read]);
 
   const onPaste = useCallback((event: CellClipboardPasteEvent) => {
     if (!rangeSelection.range || isTextEntryTarget(event)) return;
     const text = getPastedText(event.clipboardData);
     if (!text) return;
     event.preventDefault();
+    cancel();
     pasteText(text);
-  }, [rangeSelection.range, pasteText]);
+  }, [rangeSelection.range, pasteText, cancel]);
 
   return {
     copyRange,

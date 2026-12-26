@@ -72,6 +72,29 @@ describe('useCellClipboard', () => {
     expect(events[2]?.item).toBe(changed);
   });
 
+  it.each(['selection', 'page', 'order', 'columns', 'newer paste', 'unmount'])('drops a delayed paste after a change to %s', async kind => {
+    let finish!: (text: string) => void;
+    const readText = jest.fn().mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; })).mockResolvedValue('');
+    const onCellEdit = jest.fn();
+    const rows = makeRows();
+    const { result, rerender, unmount } = renderHook((state: string) => {
+      const selection = useRangeSelection({ rowCount: 3, colCount: 3 });
+      const row = state === 'selection' ? 1 : 0;
+      return useCellClipboard({
+        rangeSelection: { ...selection, range: { startRow: row, endRow: row, startCol: 0, endCol: 0 } },
+        rows: state === 'page' ? rows.slice(1) : state === 'order' ? [rows[0]!, rows[2]!, rows[1]!] : rows,
+        columns: state === 'columns' ? [columns[0]!, columns[2]!, columns[1]!] : columns,
+        getRowId: item => item.id, onCellEdit, clipboard: { readText, writeText: jest.fn() },
+      });
+    }, { initialProps: '' });
+    const pending = result.current.pasteRange();
+    if (kind === 'unmount') unmount();
+    else if (kind === 'newer paste') await act(() => result.current.pasteRange());
+    else rerender(kind);
+    await act(async () => { finish('new\t42\nnext'); await pending; });
+    expect(onCellEdit).not.toHaveBeenCalled();
+  });
+
   it('starts with no active ranges', () => {
     const { clipResult } = setup();
     expect(clipResult.current.activeCutRange).toBeNull();
