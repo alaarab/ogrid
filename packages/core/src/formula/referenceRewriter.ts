@@ -27,6 +27,8 @@ export interface ILocatedReference extends IFormulaReference {
   to: number;
   /** Where it starts after the name of the sheet. */
   cells: number;
+  /** Repeated sheet qualifier after the colon, as written. */
+  endSheet?: string;
   isSpill: boolean;
 }
 
@@ -45,11 +47,13 @@ export function findReferences(formula: string, names?: IReferenceOptions['names
     const start = whole ? wholeRange(whole).start : parseCellRef(token.value);
     let last: Token = token;
     let end = whole ? wholeRange(whole).end : start;
-    const next = tokens[i + 2];
+    const qualifier = tokens[i + 2];
+    const repeated = qualifier?.type === 'SHEET_REF' && sheet?.value.toLowerCase() === qualifier.value.toLowerCase();
+    const next = repeated ? tokens[i + 3] : qualifier;
     if (!whole && tokens[i + 1]?.type === 'COLON' && next?.type === 'CELL_REF') {
       end = parseCellRef(next.value);
       last = next;
-      i += 2;
+      i += repeated ? 3 : 2;
     }
     const hash = tokens[i + 1]?.type === 'HASH' ? tokens[i + 1] : undefined;
     if (!start || !end) continue;
@@ -59,6 +63,7 @@ export function findReferences(formula: string, names?: IReferenceOptions['names
       start, end,
       from: (sheet ?? token).position + offset,
       cells: token.position + offset,
+      ...(repeated && last !== token ? { endSheet: formula.slice(qualifier.position + offset, last.position + offset) } : {}),
       to: hash ? hash.position + offset + 1 : last.position + offset + last.value.length,
       isSpill: hash !== undefined,
     });
@@ -70,11 +75,11 @@ function isOnSheet({ col, row }: ICellAddress): boolean {
   return col >= 0 && col < SHEET_COLS && row >= 0 && row < SHEET_ROWS;
 }
 
-function formatCells({ kind, start, end }: IFormulaReference): string {
+function formatCells({ kind, start, end }: IFormulaReference, endSheet = ''): string {
   const column = ({ absCol, col }: ICellAddress) => `${absCol ? '$' : ''}${indexToColumnLetter(col)}`;
   const row = ({ absRow, row: index }: ICellAddress) => `${absRow ? '$' : ''}${index + 1}`;
   const part = (end: ICellAddress) => kind === 'col' ? column(end) : kind === 'row' ? row(end) : column(end) + row(end);
-  return kind === 'cell' ? part(start) : `${part(start)}:${part(end)}`;
+  return kind === 'cell' ? part(start) : `${part(start)}:${endSheet}${part(end)}`;
 }
 
 /**
@@ -99,7 +104,7 @@ export function replaceReferences(formula: string, change: (reference: IFormulaR
     at = reference.to;
     if (!changed || !isOnSheet(changed.start) || !isOnSheet(changed.end)) { result += '#REF!'; continue; }
     const sheet = changed.sheet === reference.sheet ? formula.slice(reference.from, reference.cells) : changed.sheet === undefined ? '' : `${quoteSheetName(changed.sheet)}!`;
-    result += sheet + formatCells(changed) + (reference.isSpill ? '#' : '');
+    result += sheet + formatCells(changed, changed.sheet === reference.sheet ? reference.endSheet : '') + (reference.isSpill ? '#' : '');
   }
   return result + formula.slice(at);
 }
@@ -205,22 +210,42 @@ export function shiftFormulaCells(
   return result;
 }
 
+type Place = { col: number; row: number };
+type CellMove = (cell: Place, sheet: string | undefined) => Place | undefined;
+
+/** The new ends of a rectangle if every cell moved by the same offset. */
+export function movedRange(start: Place, end: Place, move: CellMove, moveCount?: number, sheet?: string) {
+  const first = move(start, sheet);
+  if (!first) return undefined;
+  if (start === end) return { start: first, end: first };
+  const left = Math.min(start.col, end.col), right = Math.max(start.col, end.col);
+  const top = Math.min(start.row, end.row), bottom = Math.max(start.row, end.row);
+  if (moveCount !== undefined && (right - left + 1) * (bottom - top + 1) > moveCount) return undefined;
+  const dx = first.col - start.col, dy = first.row - start.row;
+  for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) {
+    if (col === start.col && row === start.row) continue;
+    const target = move({ col, row }, sheet);
+    if (!target || target.col !== col + dx || target.row !== row + dy) return undefined;
+  }
+  return { start: first, end: { col: end.col + dx, row: end.row + dy } };
+}
+
 /**
  * Rewrites the references to cells that were cut and pasted elsewhere, which
  * formulas follow: `$A$1` and `A1` alike. `move` gives the new place of a cell,
  * or undefined when it stayed; `sheet` is the one the reference names, if any.
- * A range follows when all of it moved.
+ * A range follows when all of it moved. With the number of moves known,
+ * larger ranges can be ruled out without visiting their cells.
  */
 export function moveFormulaReferences(
   formula: string,
-  move: (cell: { col: number; row: number }, sheet: string | undefined) => { col: number; row: number } | undefined,
-  options?: IReferenceOptions,
+  move: CellMove,
+  options?: IReferenceOptions & { moveCount?: number },
 ): string {
   return replaceReferences(formula, (reference) => {
     const { kind, sheet, start, end } = reference;
-    const first = kind === 'cell' || kind === 'range' ? move(start, sheet) : undefined;
-    const last = first && move(end, sheet);
-    if (!first || !last || first.col - start.col !== last.col - end.col || first.row - start.row !== last.row - end.row) return reference;
-    return { ...reference, start: { ...start, ...first }, end: { ...end, ...last } };
+    if (kind !== 'cell' && kind !== 'range') return reference;
+    const moved = movedRange(start, end, move, options?.moveCount, sheet);
+    return moved ? { ...reference, start: { ...start, ...moved.start }, end: { ...end, ...moved.end } } : reference;
   }, options);
 }

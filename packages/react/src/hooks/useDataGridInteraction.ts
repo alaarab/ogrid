@@ -464,7 +464,7 @@ export function useDataGridInteraction<T>(
     itemsRef.current.forEach((_, row) => { displayRows.set(formulaRowRef.current?.(row) ?? row, row); });
     const isThisSheet = (sheet: string | undefined) => sheet === undefined || sheet.toUpperCase() === sheetName?.toUpperCase();
     for (const { col, row, formula } of formulas) {
-      const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names });
+      const next = moveFormulaReferences(formula, (cell, sheet) => isThisSheet(sheet) ? newPlaces.get(`${cell.col},${cell.row}`) : undefined, { names, moveCount: newPlaces.size });
       if (next !== formula) rawFormulaRef.current?.(col, row, next, displayRows.get(row) ?? -1);
     }
   }, [moveStateRef, placeInSheet, formulaRowRef, itemsRef, rawFormulaRef]);

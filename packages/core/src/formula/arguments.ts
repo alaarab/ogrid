@@ -116,7 +116,7 @@ export class Args {
   }
 }
 
-function areaOf(node: ASTNode): ICellArea | undefined {
+export function areaOf(node: ASTNode): ICellArea | undefined {
   if (node.kind === 'cellRef') return { start: node.address, end: node.address, rows: 1, cols: 1 };
   if (node.kind !== 'range') return undefined;
   const { start: a, end: b } = node;
