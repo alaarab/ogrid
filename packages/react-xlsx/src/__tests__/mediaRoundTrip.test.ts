@@ -211,6 +211,34 @@ describe('XLSX images, charts and pivots', () => {
     expect(Object.keys(zip.files).filter((p) => /^xl\/pivotTables\/[^/]+\.xml$/.test(p))).toHaveLength(1);
   });
 
+  test('saving a document compacts the chart moves on its live workbook', async () => {
+    const doc = new XlsxWorkbookDocument(await workbookFromBlob(await mediaWorkbookBlob()));
+    doc.insertRows('Sales', 0);
+    await doc.toBlob();
+    expect(doc.toWorkbook().moves).toHaveLength(0);
+    doc.deleteRows('Sales', 0);
+    const zip = await JSZip.loadAsync(await (await doc.toBlob()).arrayBuffer());
+    expect(nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent)).toEqual(['Sales!$A$2:$A$4', 'Sales!$B$2:$B$4']);
+  });
+
+  test('chart references follow only new moves after a save', async () => {
+    const wb = await workbookFromBlob(await mediaWorkbookBlob());
+    const sales = wb.getWorksheet('Sales')!;
+    const refs = async (book: Workbook) => {
+      const zip = await JSZip.loadAsync(await (await saveXlsx(book)).arrayBuffer());
+      return nodes(await part(zip, 'xl/charts/chart1.xml'), 'f').map(n => n.textContent);
+    };
+    sales.insertRow(2, []);
+    const shifted = ['Sales!$A$3:$A$5', 'Sales!$B$3:$B$5'];
+    expect(await refs(wb)).toEqual(shifted);
+    expect(wb.moves).toHaveLength(0);
+    const copy = wb.clone();
+    sales.deleteRows(2, 1);
+    expect(await refs(wb)).toEqual(['Sales!$A$2:$A$4', 'Sales!$B$2:$B$4']);
+    expect(await refs(copy)).toEqual(shifted);
+    expect(wb.moves).toHaveLength(0);
+  });
+
   test('images, charts and pivots follow structure edits, and come back with undo', async () => {
     const wb = await workbookFromBlob(await mediaWorkbookBlob());
     const doc = new XlsxWorkbookDocument(wb);

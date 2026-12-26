@@ -15,7 +15,7 @@ import { cellInput, formulaResult, isBlank, isFormulaText, isKeptText, withoutMa
 import { FileFormulas, formulaNames, formulaTables } from './fileFormulas';
 import type { SheetState } from './sheetState';
 import { ERROR_CODES, type Workbook, type Worksheet } from './workbook';
-import { encodeRange, parseRanges, type Range } from './workbook/address';
+import { encodeRange, MAX_COLUMN, MAX_ROW, parseRanges, type Range } from './workbook/address';
 import { DateValue, FormulaValue, type Cell, type Stored } from './workbook/cells';
 import { RangeIndex } from './workbook/rangeIndex';
 import { runThrough, type Steps } from './workbook/steps';
@@ -95,6 +95,8 @@ export class Calculator {
   private readonly accessors = new Map<string, IGridDataAccessor>();
   /** Sheets that aren't open, read on the side so that they are saved as they are. */
   private readonly twins = new Map<string, Worksheet>();
+  /** Omitted CSV formulas discovered during an evaluation join the next calculation pass. */
+  private readonly csvFormulas = new Map<string, IFormulaCellChange>();
   private readonly damaged = new Set<string>();
   /** Which rows the filters of the grid hide on each sheet. The file has filters of its own. */
   private readonly rowFilters = new Map<string, (row: number) => boolean>();
@@ -165,7 +167,22 @@ export class Calculator {
     const made = this.accessors.get(name);
     if (made) return made;
     const { stateOf } = this.options;
-    const stored = (col: number, row: number) => this.readable(name).findCell(row + 1, col + 1)?.stored;
+    const csv = this.sheets.get(name);
+    const csvRows = Math.min(MAX_ROW, csv?.fullSize?.rowCount ?? 0);
+    const csvColumns = Math.min(MAX_COLUMN, csv?.fullSize?.columnCount ?? 0);
+    const stored = (col: number, row: number) => {
+      const sheet = this.readable(name);
+      const cell = sheet.findCell(row + 1, col + 1);
+      // A cell that was only looked at is blank here while the CSV has a value for it.
+      if (cell && (cell.stored !== null || !sheet.csvCell || sheet.csvEdits?.has(cell.address))) return cell.stored;
+      const value = sheet.csvCell?.(row, col);
+      if (isCalculated(value) && !this.engine.hasFormula(col, row, name)) {
+        const place = { sheet: name, col, row };
+        const formulas = this.known.get(name)?.formulas ?? new FileFormulas(sheet);
+        this.csvFormulas.set(keyOf(place), { ...place, formula: formulas.read(value, row + 1, col + 1) });
+      }
+      return value;
+    };
     const accessor: IGridDataAccessor = {
       prepareFormulas: () => { runThrough(this.prepare()); },
       getCellValue: (col, row) => {
@@ -181,6 +198,7 @@ export class Calculator {
         return this.isFilled(name, col, row) ? null : cellValueOf(stored(col, row));
       },
       isCellMerged: (col, row) => stateOf(name)?.isMerged(row, col) ?? this.readable(name).content.merges.at(row + 1, col + 1) !== undefined,
+      ...(csv?.csvCell ? { isCellOccupied: (col: number, row: number) => csv.csvCell?.(row, col) instanceof FormulaValue } : {}),
       getFixedArray: (col, row) => {
         const formula = stored(col, row);
         const block = arrayBlock(formula);
@@ -200,8 +218,8 @@ export class Calculator {
         const block = this.known.has(name) ? undefined : arrayBlock(stored(col, row));
         return block && { anchorCol: block.left - 1, anchorRow: block.top - 1, endCol: block.right - 1, endRow: block.bottom - 1 };
       },
-      getRowCount: () => Math.max(this.readable(name).rowCount, stateOf(name)?.lastRow ?? 0),
-      getColumnCount: () => Math.max(this.readable(name).columnCount, stateOf(name)?.columns.length ?? 0),
+      getRowCount: () => Math.max(this.readable(name).rowCount, stateOf(name)?.lastRow ?? 0, csvRows),
+      getColumnCount: () => Math.max(this.readable(name).columnCount, stateOf(name)?.columns.length ?? 0, csvColumns),
       hasEmptyText: true,
       isRowHidden: (row) => this.readable(name).findRow(row + 1)?.hidden === true || this.rowFilters.get(name)?.(row) === true,
       isRowFiltered: (row) => accessor.isRowHidden?.(row) === true && (this.rowFilters.get(name)?.(row) === true || this.readable(name).filteredRanges.some(({ top, bottom }) => row + 1 > top && row < bottom)),
@@ -348,9 +366,14 @@ export class Calculator {
 
   private run(cells: IFormulaCellChange[]): void {
     this.refill(cells);
-    for (const { sheet, col, row, oldValue, newValue } of this.engine.update(cells).updatedCells) {
-      if (oldValue !== undefined && !this.isSame(oldValue, newValue)) this.note({ sheet, col, row });
-    }
+    do {
+      for (const { sheet, col, row, oldValue, newValue } of this.engine.update(cells).updatedCells) {
+        if (oldValue !== undefined && !this.isSame(oldValue, newValue)) this.note({ sheet, col, row });
+      }
+      if (!this.csvFormulas.size) break;
+      cells = [...this.csvFormulas.values()];
+      this.csvFormulas.clear();
+    } while (cells.length);
     this.version++;
   }
 

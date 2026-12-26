@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { saveXlsx, Workbook } from '../workbook';
+import { readCsv, saveXlsx, Workbook } from '../workbook';
 import { workbookFromBlob } from '../loadWorkbook';
 import { XlsxWorkbookDocument } from '../xlsxDocument';
 import { sheetToGridData } from '../sheetMapper';
@@ -111,6 +111,39 @@ describe('workbookFromBlob load limits', () => {
     expect(sheet?.getCell('C2').value).toBe(3);
     expect(sheet?.getCell('C4').value).toBe('nine\nlines');
     expect(input.worksheets[0]?.rowCount).toBe(2);
+  });
+
+  test('a limited CSV wider than Excel can be previewed and checked before export', async () => {
+    const wb = await workbookFromBlob(new Blob(['0,KEEP' + ',x'.repeat(16383)]), { maxCols: 1 });
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    expect(doc.sheet('Sheet1')?.columns).toHaveLength(1);
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: '=B1' }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe('KEEP');
+    expect(() => doc.toWorkbook()).toThrow('CSV data exceeds the Excel worksheet size');
+  });
+
+  test('only requested omitted fields are mapped during calculation and their values survive export', async () => {
+    let calls = 0;
+    const wb = readCsv('0,x,y\n1,z,w', { maxColumns: 1, map: (text, col) => col ? ++calls : Number(text) });
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    doc.sheet('Sheet1');
+    expect(calls).toBe(0);
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: '=B1' }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe(1);
+    expect(calls).toBe(1);
+    const out = (await workbookFromBlob(await doc.toBlob())).worksheets[0]!;
+    expect(out.getCell('A1').result).toBe(1);
+    expect(out.getCell('B1').value).toBe(1);
+    expect(calls).toBe(4);
+  });
+
+  test('omitted CSV formulas and quoted fields can be read out of order', () => {
+    const csv = ['0,=B302+1', '0,"a\nb"', ...Array.from({ length: 300 }, (_, i) => `0,${i}`)].join('\n');
+    const doc = new XlsxWorkbookDocument(readCsv(csv, { maxColumns: 1 }), { headerRow: 'none' });
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: '=B1' }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe(300);
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: '=B2' }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe('a\nb');
   });
 
   test('CSV row, column and cell limits bound the synthesized workbook', async () => {

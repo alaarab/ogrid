@@ -248,8 +248,8 @@ export class DataValidations {
     const entry = at && this.places.at(at.top, at.left)?.entry;
     return entry && ruleAt(entry, at.top, at.left);
   }
-  /** All rules with the cells they cover. Cells that were given the same rule one by one share it. */
-  list(): AppliedValidation[] {
+  /** Group by the rule as it reads at a common origin, including relative formulas. */
+  private groups(): Iterable<ValidationEntry[]> {
     const same = new Map<string, ValidationEntry[]>();
     for (const entry of this.entries) {
       const key = JSON.stringify([ruleAt(entry, 1, 1), entry.extended]);
@@ -257,7 +257,24 @@ export class DataValidations {
       if (group) group.push(entry);
       else same.set(key, [entry]);
     }
-    return [...same.values()].map((group) => {
+    return same.values();
+  }
+  /** Adjacent fragments of one rule must expand together on insertion. */
+  joinedEntries(): ValidationEntry[] {
+    return [...this.groups()].flatMap((group) => {
+      const first = group[0] as ValidationEntry;
+      const ranges = group.flatMap(entry => entry.ranges);
+      if (ranges.length < 2) return group;
+      const joined = joinRanges(ranges);
+      if (joined.length === ranges.length) return group;
+      return joined.map(range => ({
+        ...first, ranges: [range], origin: { row: range.top, col: range.left }, rule: ruleAt(first, range.top, range.left),
+      }));
+    });
+  }
+  /** All rules with the cells they cover. Cells that were given the same rule one by one share it. */
+  list(): AppliedValidation[] {
+    return [...this.groups()].map((group) => {
       const entry = group[0] as ValidationEntry;
       const ranges = group.length === 1 ? entry.ranges : joinRanges(group.flatMap((item) => item.ranges));
       const { top, left } = ranges[0] as Range;

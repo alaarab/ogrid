@@ -30,6 +30,20 @@ const saved = (workbook: Workbook) => readXlsx(writeXlsx(workbook));
 const UNTOUCHED = FORMULAS.slice(8);
 
 describe('table references', () => {
+  test('moves references found only in an unopened table part', () => {
+    const source = new Workbook();
+    source.addWorksheet('Data').addRow([7]);
+    const sheet = source.addWorksheet('Other');
+    sheet.addTable({ name: 'Tab', ref: 'A1', columns: [{ name: 'Amount', formula: 'Data!A1' }], rows: [[7]] });
+    sheet.getCell('A2').value = 7;
+    const workbook = saved(source);
+    workbook.getWorksheet('Data')!.insertRow(1, []);
+    expect(workbook.getWorksheet('Other')!.opened).toBeUndefined();
+    const out = saved(workbook).getWorksheet('Other')!;
+    expect(out.getCell('A2').value).toBe(7);
+    expect(out.getTable('Tab')!.columns[0]?.formula).toBe('Data!A2');
+  });
+
   test('follow a new name in the header', () => {
     const workbook = book();
     workbook.getWorksheet('Data')!.getCell('C2').value = 'net #1';

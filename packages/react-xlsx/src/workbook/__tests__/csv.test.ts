@@ -14,6 +14,21 @@ describe('parseCsv', () => {
 });
 
 describe('readCsv', () => {
+  test.each(['insert row', 'delete row', 'insert column', 'delete column', 'append'])('restores omitted fields before %s', (edit) => {
+    const roundTrip = (limits = {}) => {
+      const book = readCsv('1,2,3\n4,5,6\n7,8,9', limits);
+      const sheet = book.worksheets[0]!;
+      if (edit === 'insert row') sheet.insertRow(1, []);
+      if (edit === 'delete row') sheet.deleteRows(1);
+      if (edit === 'insert column') sheet.insertColumns(1);
+      if (edit === 'delete column') sheet.deleteColumns(1);
+      if (edit === 'append') sheet.addRow([10]);
+      expect(sheet.restoreCsv).toBeUndefined();
+      return readXlsx(writeXlsx(book)).worksheets[0]!.getSheetValues();
+    };
+    expect(roundTrip({ maxRows: 2, maxColumns: 2 })).toEqual(roundTrip());
+  });
+
   test('CSV export restores only the selected sheet and leaves the import limited', () => {
     const book = readCsv('other\nhidden', { sheetName: 'Other', maxRows: 1, map: (text, _col, row) => {
       if (row) throw new Error('Unexpected read of Other');

@@ -41,6 +41,61 @@ function stateOf(document: XlsxWorkbookDocument): string {
 }
 
 describe('undo and redo', () => {
+  test('fresh sheets do not retain processed moves or reuse removed sheet ids', () => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('S').addRow([1]);
+    const removed = workbook.addWorksheet('Old');
+    workbook.removeWorksheet(removed);
+    const doc = new XlsxWorkbookDocument(workbook, { headerRow: 'none' });
+    for (let i = 0; i < 500; i++) {
+      doc.insertRows('S', 0);
+      doc.deleteRows('S', 0);
+    }
+    const saved = doc.toWorkbook();
+    expect(saved.getWorksheet('S')!.getCell('A1').value).toBe(1);
+    expect(saved.moves).toHaveLength(0);
+    expect(saved.addWorksheet('New').id).toBeGreaterThan(removed.id);
+  });
+
+  test('an unopened sheet follows compensating edits before and after saving', () => {
+    const source = new Workbook();
+    source.addWorksheet('Data').addRow([42]);
+    source.addWorksheet('Total').getCell('A1').value = { formula: 'Data!A1', result: 42 };
+    const workbook = readXlsx(writeXlsx(source));
+    const data = workbook.getWorksheet('Data')!;
+    data.insertRow(1, []);
+    data.deleteRows(1, 1);
+    data.insertRow(1, []);
+    expect(workbook.getWorksheet('Total')!.opened).toBeUndefined();
+    const copy = workbook.clone();
+    expect(copy.getWorksheet('Total')!.getCell('A1').formula).toBe('Data!A2');
+    expect(copy.moves).toHaveLength(0);
+    const formula = () => readXlsx(writeXlsx(workbook)).getWorksheet('Total')!.getCell('A1').formula;
+    expect(formula()).toBe('Data!A2');
+    expect(workbook.moves).toHaveLength(0);
+    data.deleteRows(1, 1);
+    expect(formula()).toBe('Data!A1');
+    expect(workbook.moves).toHaveLength(0);
+  });
+
+  test('unsaved moves stay bounded while imported sheets catch up', () => {
+    const source = new Workbook();
+    source.addWorksheet('Data').addRow([1]);
+    source.addWorksheet('Summary').getCell('A1').value = { formula: 'Data!A1', result: 1 };
+    const workbook = readXlsx(writeXlsx(source));
+    const data = workbook.getWorksheet('Data')!;
+    data.insertRow(1, []);
+    for (let i = 0; i < 60; i++) {
+      data.insertRow(1, []);
+      data.deleteRows(1, 1);
+    }
+    expect(workbook.moves.length).toBeLessThanOrEqual(100);
+    expect(workbook.getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A2');
+    expect(readXlsx(writeXlsx(workbook)).getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A2');
+    data.deleteRows(1, 1);
+    expect(workbook.getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A1');
+  });
+
   for (const seed of [1, 2, 3, 4, 5, 6]) test(`give back every state, seed ${seed}`, async () => {
     let random = seed;
     const pick = (count: number) => { random = (random * 1103515245 + 12345) % 2147483648; return Math.floor(random / 65536) % count; };

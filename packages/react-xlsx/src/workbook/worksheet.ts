@@ -3,8 +3,8 @@
 
 import { absoluteReference } from './definedNames';
 import { columnNumber, contains, decodeRange, encodeRange, MAX_ROW, parseAddress, toRange, type Range, type RangeInput } from './address';
-import { Column, FormulaValue, setOwnValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
-import { placeKey } from './references';
+import { Column, FormulaValue, setOwnValue, type Cell, type ColumnDefinition, type Row, type SharedFormula, type Stored } from './cells';
+import { placeKey, } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { applyMove, hasRoom, type Move } from './structure';
@@ -31,8 +31,12 @@ export class Worksheet {
   state: WorksheetState = 'visible';
   /** Size of the CSV file this sheet has only a part of, because of the limits given to `readCsv`. */
   fullSize: { rowCount: number; columnCount: number } | undefined;
-  /** @internal Fill the part omitted by CSV load limits. */
+  /** @internal Fill fields omitted by CSV load limits. */
   restoreCsv?: (copy: Worksheet) => void;
+  /** @internal Read an omitted field at zero-based coordinates for calculation. */
+  csvCell?: (row: number, column: number) => Stored | undefined;
+  /** @internal Only shared masters need to outlive their streamed rows. */
+  flushedMasters?: Map<number, SharedFormula>;
   /** @internal Explicit assignments, including clears, made before the rest of a CSV is read. */
   csvEdits?: Set<string>;
   /** @internal Omitted fields still have their original coordinates until the first edit that moves them. */
@@ -40,6 +44,7 @@ export class Worksheet {
     if (!this.restoreCsv) return;
     this.restoreCsv(this);
     this.restoreCsv = undefined;
+    this.csvCell = undefined;
     this.csvEdits = undefined;
     this.fullSize = undefined;
   }
@@ -84,8 +89,8 @@ export class Worksheet {
   openAs(twin: Worksheet): void {
     if (this.opened || !twin.opened) return;
     this.opened = twin.opened.copyTo(this);
-    this.movesSeen = twin.movesSeen;
     this.reading = undefined;
+    this.caughtUp(twin.movesSeen);
   }
   /** Read some more. `opened` is only set once all of it is in. */
   private readOn(): void {
@@ -109,7 +114,13 @@ export class Worksheet {
     }
     if (more) { this.opened = undefined; return; }
     this.reading = undefined;
-    this.movesSeen = this.workbook.moves.length;
+    this.caughtUp(this.workbook.moves.length);
+  }
+  private caughtUp(count: number): void {
+    this.movesSeen = count;
+    if (count && !this.workbook.source?.hasMoveParts && this.workbook.worksheets.every(sheet => sheet.opened)) {
+      this.workbook.clearMoves();
+    }
   }
 
   get name(): string { return this.title; }
@@ -243,8 +254,8 @@ export class Worksheet {
   deleteRows(start: number, count = 1): void { this.shift('row', start, -count); }
   /** Replace `count` rows by others. What is below moves up or down to fit. */
   spliceRows(start: number, count: number, ...insert: RowInput[]): void {
+    this.materializeCsv();
     const reused = Math.min(count, insert.length);
-    if (reused) this.materializeCsv();
     if (count > reused) this.shift('row', start + reused, reused - count);
     else if (insert.length > reused) this.shift('row', start + reused, insert.length - reused);
     insert.forEach((values, i) => { this.getRow(start + i).values = values; });
@@ -310,8 +321,8 @@ export class Worksheet {
   deleteColumns(start: number, count = 1): void { this.shift('col', start, -count); }
   /** Replace `count` columns by others, each a list of values from row 1 on. */
   spliceColumns(start: number, count: number, ...insert: Array<readonly CellInput[]>): void {
+    this.materializeCsv();
     const reused = Math.min(count, insert.length);
-    if (reused) this.materializeCsv();
     if (count > reused) this.shift('col', start + reused, reused - count);
     else if (insert.length > reused) this.shift('col', start + reused, insert.length - reused);
     insert.forEach((values, i) => {

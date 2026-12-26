@@ -10,7 +10,7 @@ const MAX_DATA_CHARS = 50_000;
 
 /** Per-command payload schemas for send_grid_command, so malformed payloads never reach the app. */
 const COMMAND_PAYLOADS: Record<GridCommandType, z.ZodType<Record<string, unknown>>> = {
-  update_cell: z.object({ rowIndex: z.number().int().min(0), columnId: z.string(), value: z.unknown() }),
+  update_cell: z.object({ rowIndex: z.number().int().min(0), expectedRowId: z.union([z.string(), z.number()]).optional(), columnId: z.string(), value: z.unknown() }),
   set_filter: z.object({ columnId: z.string(), value: z.union([z.string(), z.array(z.string())]) }),
   clear_filters: z.object({}),
   set_sort: z.object({
@@ -804,12 +804,13 @@ Categories: ${[...new Set(index.entries.map((e) => e.category))].join(', ')}.${l
           let size = 0;
           for (const row of wanted) {
             const json = JSON.stringify(row, null, 2);
-            size += json.length;
+            size += json.length + (state.rowIds ? JSON.stringify(state.rowIds[rows.length]).length + 1 : 0);
             if (size > MAX_DATA_CHARS) break;
             rows.push(json);
           }
           sections.push('', `## Data (first ${rows.length} of ${state.rowCount} rows)`);
           sections.push('```json', `[${rows.join(',\n')}]`, '```');
+          if (state.rowIds) sections.push(`Row IDs in order: ${JSON.stringify(state.rowIds.slice(0, rows.length))}`);
           const left = state.rowCount - rows.length;
           if (left > 0) {
             const why = rows.length < wanted.length
@@ -836,7 +837,8 @@ Categories: ${[...new Set(index.entries.map((e) => e.category))].join(', ')}.${l
         'Send a command to a connected OGrid instance and wait for the result.',
         '',
         'Command types:',
-        '  update_cell    -  { rowIndex: number, columnId: string, value: unknown }  (rowIndex counts the rows of get_grid_state, from 0)',
+        '  update_cell    -  { rowIndex: number, expectedRowId?: string | number, columnId: string, value: unknown }',
+        '    Count from 0. Pass the matching row ID from get_grid_state as expectedRowId when available.',
         '  set_filter     -  { columnId: string, value: string | string[] }',
         '  clear_filters  -  {}',
         '  set_sort       -  { sortModel: [{ columnId, direction: "asc"|"desc" }] }  (first level is the primary sort; [] removes the sort)',
@@ -890,6 +892,12 @@ Categories: ${[...new Set(index.entries.map((e) => e.category))].join(', ')}.${l
 
         const cmd = bridge.enqueueCommand(gridId, type, parsed.data);
         if (!cmd) {
+          if (type === 'update_cell' && state.rowIds) {
+            const index = parsed.data.rowIndex as number;
+            const message = index >= state.rowCount ? `The grid has no row ${index}.`
+              : `Row ${index} is outside the sample. Filter or sort the grid and read it again.`;
+            return { content: [{ type: 'text' as const, text: message }], isError: true };
+          }
           return {
             content: [{ type: 'text' as const, text: `Failed to enqueue command for grid "${gridId}".` }],
           };
