@@ -465,6 +465,7 @@ export function useOGrid<T>(
 
   const dataGridProps = useMemo<IOGridDataGridProps<T>>(() => ({
     scrollToRowRef, viewSlot, items: displayItems, windowed, getRowsBelow, columns: columnsProp, getRowId,
+    clipboardRows: mergedCells?.length && getRowsBelow && !isServerSide ? allFilteredItems : undefined,
     sortBy: sortingState.sort.field, sortDirection: sortingState.sort.direction, sortModel: sortingState.sortModel,
     onColumnSort: sortingState.handleSort,
     visibleColumns, columnOrder: effectiveColumnOrder, onColumnOrderChange: handleColumnOrderChange,
@@ -495,7 +496,7 @@ export function useOGrid<T>(
     emptyState: dgEmptyState,
     ...dgFormulaProps,
   }), [
-    displayItems, windowed, getRowsBelow, columnsProp, getRowId, displayData, isServerSide,
+    displayItems, windowed, getRowsBelow, allFilteredItems, columnsProp, getRowId, displayData, isServerSide,
     sortingState.sort.field, sortingState.sort.direction, sortingState.sortModel, sortingState.handleSort,
     visibleColumns, effectiveColumnOrder, handleColumnOrderChange, handleColumnResized,
     handleColumnPinned, columnWidthOverrides,

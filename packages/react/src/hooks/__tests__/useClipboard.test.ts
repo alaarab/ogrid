@@ -44,6 +44,90 @@ describe('useClipboard', () => {
     expect(result.current.cutRange).toBeNull();
   });
 
+  it.each(['name', 'score'] as const)('a matching copy in another grid cancels the first cut of %s', async columnId => {
+    const change = jest.fn();
+    const columns: typeof visibleCols = [{ columnId, name: columnId, editable: true,
+      ...(columnId === 'score' ? { type: 'numeric' as const, valueFormatter: () => '10' } : {}),
+    }];
+    const grid = (rows: typeof items) => renderHook((rowIndex: number) => useClipboard({
+      items: rows, visibleCols: columns, colOffset: 0, selectionRange: null,
+      activeCell: { rowIndex, columnIndex: 0 }, onCellValueChanged: change,
+    }), { initialProps: 0 });
+    const first = grid(items);
+    const other = grid(items.map(row => ({ ...row, score: 10.4 })));
+    act(() => first.result.current.handleCut());
+    act(() => other.result.current.handleCopy());
+    const text = columnId === 'score' ? '10' : 'Alice';
+    expect(writeTextMock.mock.calls).toEqual([[text], [text]]);
+    first.rerender(1);
+    readTextMock.mockResolvedValue(text);
+    await act(async () => { await first.result.current.handlePaste(); });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ rowIndex: 1, newValue: columnId === 'score' ? 10.4 : 'Alice' }));
+  });
+
+  describe.each(['handlePaste', 'handlePasteValues'] as const)('%s during a clipboard read', method => {
+    it.each(['selection', 'range', 'sort', 'page', 'column', 'editable'])('cancels after a change to %s', async kind => {
+      let finish!: (text: string) => void;
+      readTextMock.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
+      const change = jest.fn();
+      const columns = visibleCols.map(column => ({ ...column, editable: true }));
+      const { result, rerender } = renderHook((state: string) => useClipboard({
+        items: state === 'sort' ? [...items].reverse() : items, currentPage: state === 'page' ? 2 : 1,
+        getRowId: row => row.id, visibleCols: state === 'column' ? [...columns].reverse() : columns,
+        colOffset: 0, activeCell: { rowIndex: state === 'selection' ? 1 : 0, columnIndex: 0 },
+        selectionRange: state === 'range' ? { startRow: 0, endRow: 1, startCol: 0, endCol: 1 } : null,
+        editable: state !== 'editable', onCellValueChanged: change,
+      }), { initialProps: '' });
+      const paste = result.current[method]();
+      rerender(kind);
+      await act(async () => { finish('42'); await paste; });
+      expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  it('visits only loaded cells and tiles by absolute offset across a million sparse rows', () => {
+    const sparse = new Array<(typeof items)[number]>(1_000_000);
+    const loadedRowIndexes = [10, 900000, 999999];
+    for (const row of loadedRowIndexes) sparse[row] = items[0]!;
+    const change = jest.fn();
+    let visits = 0;
+    const { result } = renderHook(() => useClipboard({
+      items: sparse, loadedRowIndexes, visibleCols: visibleCols.map(column => ({ ...column, editable: true })),
+      colOffset: 0, activeCell: null, selectionRange: { startRow: 0, endRow: 999999, startCol: 0, endCol: 1 },
+      onCellValueChanged: change, isCoveredCell: () => {
+        if (++visits > 6) throw new Error('Visited an unloaded cell');
+        return false;
+      },
+    }));
+    act(() => result.current.handlePasteEvent({ clipboardData: { getData: () => 'even\nodd' }, preventDefault: jest.fn() }));
+    expect(visits).toBe(6);
+    expect(change.mock.calls.map(([event]) => [event.rowIndex, event.columnId, event.newValue])).toEqual([
+      [10, 'name', 'even'], [10, 'score', 'even'], [900000, 'name', 'even'], [900000, 'score', 'even'],
+      [999999, 'name', 'odd'], [999999, 'score', 'odd'],
+    ]);
+  });
+
+  it('uses the original formula and stored value at each sparse repeat offset', () => {
+    const sparse = new Array<(typeof items)[number]>(1_000_000);
+    const loadedRowIndexes = [0, 1, 10, 900000, 999999];
+    for (const row of loadedRowIndexes) sparse[row] = items[row % 2]!;
+    const change = jest.fn(), setFormula = jest.fn(), copied = jest.fn();
+    const columns = visibleCols.map(column => ({ ...column, editable: true }));
+    const { result, rerender } = renderHook((copying: boolean) => useClipboard({
+      items: sparse, loadedRowIndexes, visibleCols: columns, flatColumns: columns,
+      colOffset: 0, activeCell: null, selectionRange: { startRow: copying ? 0 : 10, endRow: copying ? 1 : 999999, startCol: 0, endCol: 1 },
+      onCellValueChanged: change, onCellsCopied: copied, formulas: true, setFormula,
+      hasFormula: col => col === 0, getFormula: (_, row) => row === 0 ? '=B1' : '=B2*2',
+    }), { initialProps: true });
+    act(() => result.current.handleCopy());
+    rerender(false);
+    act(() => result.current.handlePasteEvent({ clipboardData: { getData: () => writeTextMock.mock.calls[0]![0] }, preventDefault: jest.fn() }));
+    expect(setFormula.mock.calls.map(call => call.slice(0, 3))).toEqual([[0, 10, '=B11'], [0, 900000, '=B900001'], [0, 999999, '=B1000000*2']]);
+    expect(change.mock.calls.map(([event]) => event.newValue)).toEqual([10, 10, 20]);
+    expect(copied.mock.calls[0]?.[0]).toContainEqual({ from: { col: 0, row: 0 }, toRow: 900000, toCol: 0 });
+  });
+
   it('discards a clipboard read across a round trip to another sheet', async () => {
     let finish!: (text: string) => void;
     readTextMock.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));

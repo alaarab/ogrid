@@ -4,13 +4,15 @@ import type { IDataValidationContext, IDataValidationRule, IDataValidationFailur
 import type { ICellValueChangedEvent } from '../types';
 import { useLatestRef } from './useLatestRef';
 
+type PreviewClears<T> = (accepted: (row: number, columnId: string) => boolean, deferred?: boolean) => ICellValueChangedEvent<T>[];
+
 export interface DataValidationState<T> {
   validator: ReturnType<typeof createDataValidator<T>>;
   guard: (event: ICellValueChangedEvent<T>, apply: () => void, api?: boolean, sheetRow?: number) => boolean;
   beginBatch: (begin: () => void, end: () => void, atomic?: boolean) => void;
   endBatch: () => void;
   afterBatch: (action: () => void) => void;
-  previewClears: (read: (accepted: (row: number, columnId: string) => boolean) => ICellValueChangedEvent<T>[]) => void;
+  previewClears: (read: PreviewClears<T>) => void;
   stage: (action: () => void, event?: ICellValueChangedEvent<T>) => void;
   alert: IDataValidationFailure<T> | null;
   respond: (accept: boolean) => void;
@@ -37,8 +39,9 @@ interface ValidationBatch<T> {
   end: () => void;
   changes: ValidationChange<T>[];
   after: (() => void)[];
-  clears: ((accepted: (row: number, columnId: string) => boolean) => ICellValueChangedEvent<T>[])[];
+  clears: PreviewClears<T>[];
   pending: number;
+  deferred?: boolean;
   closed: boolean;
   depth: number;
   failed: boolean;
@@ -133,7 +136,10 @@ export function useDataValidation<T>(params: {
     if (operation && (api || style !== 'warning' || operation.cancelWarnings)) operation.failed = true;
     if (operation?.cancelWarnings && style === 'warning') return false;
     if (!api) {
-      if (operation && style === 'warning') operation.pending++;
+      if (operation && style === 'warning') {
+        operation.pending++;
+        operation.deferred = true;
+      }
       notify(style === 'warning' ? (accept) => {
         if (operation) {
           if (accept) { change.apply = apply; change.approved = true; }
@@ -147,13 +153,19 @@ export function useDataValidation<T>(params: {
   }, [latest, finish]);
   checkRef.current = operation => {
     const st = latest.current;
-    if (!st.rules?.length) return;
+    // A rule may have disappeared while a warning was open. Still refresh
+    // the cut sources before committing its approved destinations.
+    if (!st.rules?.length && !operation.deferred) return;
     // Recheck survivors after a rejection: their dependencies now see the
     // original value of the rejected cell. Each pass removes at least one write.
     let removed: boolean;
     do {
       const entries = operation.changes.filter(change => change.apply && change.event);
-      const clears = operation.clears.flatMap(read => read((row, id) => entries.some(change => change.row === row && change.event?.columnId === id)));
+      const clears = operation.clears.flatMap(read => read(
+        (row, id) => entries.some(change => change.row === row && change.event?.columnId === id),
+        operation.deferred,
+      ));
+      if (!st.rules?.length) return;
       const changes = [...entries, ...clears.map(event => ({ event, row: st.sheetRow(event.item, event.rowIndex) }))].map(change => ({
         col: st.context.columns.findIndex(col => col.columnId === change.event?.columnId), row: change.row ?? 0, value: change.event?.newValue,
       }));

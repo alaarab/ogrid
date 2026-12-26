@@ -22,9 +22,11 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
   function setup(overrides: Partial<IOGridProps<Row>> = {}, initial = rows) {
     const changes = jest.fn();
     const ref = React.createRef<IOGridApi<Row>>();
-    function Host() {
+    let refresh!: (rows: Row[]) => void;
+    function Host({ sort = overrides.sort }: Pick<IOGridProps<Row>, 'sort'>) {
       const [data, setData] = React.useState(initial);
-      return <OGrid ref={ref} {...({ columns, data, getRowId: (r: Row) => r.id, editable: true, defaultSortBy: '', cellReferences: true, dataValidations: [whole], onCellValueChanged: (e: ICellValueChangedEvent<Row>) => { changes(e); setData((old) => old.map((r) => r.id === e.item.id ? { ...r, [e.columnId]: e.newValue } : r)); }, ...overrides } as IOGridProps<Row>)} />;
+      refresh = setData;
+      return <OGrid ref={ref} {...({ columns, data, getRowId: (r: Row) => r.id, editable: true, defaultSortBy: '', cellReferences: true, dataValidations: [whole], onCellValueChanged: (e: ICellValueChangedEvent<Row>) => { changes(e); setData((old) => old.map((r) => r.id === e.item.id ? { ...r, [e.columnId]: e.newValue } : r)); }, ...overrides, sort } as IOGridProps<Row>)} />;
     }
     const view = render(<Host />);
     const grid = view.container.querySelector('[role="region"]') as HTMLElement;
@@ -35,7 +37,9 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
       const input = await waitFor(() => { const el = grid.querySelector('[data-ogrid-cell-editor] input'); expect(el).toBeInTheDocument(); return el as HTMLInputElement; });
       fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key: 'Enter' });
     };
-    return { ...view, get grid() { return view.container.querySelector('[role="region"]') as HTMLElement; }, cell, select, edit, changes, api: () => ref.current as IOGridApi<Row> };
+    return { ...view, refresh: (next: Row[]) => act(() => refresh(next)),
+      sortDescending: () => view.rerender(<Host sort={{ field: 'qty', direction: 'desc' }} />),
+      get grid() { return view.container.querySelector('[role="region"]') as HTMLElement; }, cell, select, edit, changes, api: () => ref.current as IOGridApi<Row> };
   }
   describe('data validation', () => {
     it('stop rejects an edit before an event or undo entry is recorded', async () => {
@@ -120,6 +124,43 @@ export function createDataValidationTests(OGrid: React.ComponentType<IOGridProps
       fireEvent.keyDown(g.grid, { key: 'y', ctrlKey: true });
       expect(g.api().getCellValue('r0', 'qty')).toBeNull();
       expect(g.api().getCellValue('r1', 'qty')).toBe(2);
+    });
+    it('keeps a refreshed cut source when accepting and undoing a warned paste', async () => {
+      const g = setup({ dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }] });
+      g.select('r0');
+      const text = cut(g.grid);
+      g.select('r1');
+      paste(g.grid, text);
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      g.refresh(rows.map(row => row.id === 'r0' ? { ...row, qty: 9 } : row));
+      fireEvent.click(accept);
+      expect(g.changes).toHaveBeenCalledTimes(1);
+      expect(g.api().getCellValue('r0', 'qty')).toBe(9);
+      expect(g.api().getCellValue('r1', 'qty')).toBe(2);
+      fireEvent.keyDown(g.grid, { key: 'z', ctrlKey: true });
+      expect(g.api().getCellValue('r0', 'qty')).toBe(9);
+      expect(g.api().getCellValue('r1', 'qty')).toBe(3);
+    });
+    it('keeps a warned edit on its record through sorting, undo and redo', async () => {
+      const g = setup({
+        formulas: true, initialFormulas: [{ col: 0, row: 1, formula: '=40+2' }],
+        dataValidations: [{ ...whole, errorAlert: { style: 'warning' } }],
+      }, rows.slice(0, 2));
+      await g.edit('r0', '11');
+      const accept = await screen.findByRole('button', { name: 'Accept value' });
+      g.sortDescending();
+      expect(g.cell('r1').querySelector('[data-row-index]')).toHaveAttribute('data-row-index', '0');
+      fireEvent.click(accept);
+      const check = (qty: number) => {
+        expect(g.changes).toHaveBeenLastCalledWith(expect.objectContaining({ item: expect.objectContaining({ id: 'r0' }), rowIndex: 1, newValue: qty }));
+        expect(g.api().getCellValue('r0', 'qty')).toBe(qty);
+        expect(g.api().getCellValue('r1', 'qty')).toBe(42);
+      };
+      check(11);
+      fireEvent.keyDown(g.grid, { key: 'z', ctrlKey: true });
+      check(2);
+      fireEvent.keyDown(g.grid, { key: 'y', ctrlKey: true });
+      check(11);
     });
     it('preserves warned formula cut clearing and undo as one transaction', async () => {
       const g = setup({ formulas: true, initialFormulas: [{ col: 0, row: 0, formula: '=1+1' }], dataValidations: [{ ...whole, rows: { start: 1, end: 1 }, operator: 'greaterThan', value: 5, errorAlert: { style: 'warning' } }] });

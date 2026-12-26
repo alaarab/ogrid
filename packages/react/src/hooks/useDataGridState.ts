@@ -448,6 +448,25 @@ export function useDataGridState<T>(
   }, [mergedCells, isWindowed, visibleCols, livePinned, props.frozenRows]);
   const mergeLayout = useMemo(() => pageMerges?.(rowIndexByRowId, items.length) ?? null,
     [pageMerges, rowIndexByRowId, items.length]);
+  const { clipboardRows, pageSize } = props;
+  const isCoveredOffPage = useMemo(() => {
+    if (!pageMerges || !clipboardRows || typeof pageSize !== 'number' || pageSize <= 0) return undefined;
+    // Cut sources may precede the page or follow it in sheet order. Locate
+    // their displayed page by id, then resolve only the pages touched.
+    let positions: Map<RowId, number> | undefined;
+    const layouts = new Map<number, typeof mergeLayout>();
+    return (item: T, col: number) => {
+      positions ??= buildSheetRowIndex(clipboardRows, getRowId);
+      const index = positions.get(getRowId(item));
+      if (index === undefined) return false;
+      const start = index - index % pageSize;
+      if (!layouts.has(start)) {
+        const page = clipboardRows.slice(start, start + pageSize);
+        layouts.set(start, pageMerges(buildSheetRowIndex(page, getRowId), page.length));
+      }
+      return isCoveredCell(layouts.get(start) ?? null, index - start, col);
+    };
+  }, [pageMerges, clipboardRows, pageSize, getRowId]);
   const mergeLayoutRef = useLatestRef(mergeLayout);
   const colOffsetRef = useLatestRef(colOffset);
   // The active cell of a merged block is always its anchor (top-left) cell.
@@ -548,7 +567,7 @@ export function useDataGridState<T>(
 
   // --- 4. Interaction (selection, keyboard, clipboard, fill handle, undo/redo) ---
   const interactionResult = useDataGridInteraction<T>({
-    items: rowItems, loadedRowIndexes,
+    items: rowItems, loadedRowIndexes, currentPage: props.currentPage, rowIndexByRowId: rowPlaces,
     visibleCols,
     colOffset,
     hasCheckboxCol,
@@ -587,6 +606,7 @@ export function useDataGridState<T>(
     getAllFormulas: props.getAllFormulas,
     getSheetItems: props.windowed ? undefined : props.getSheetItems,
     getRowsBelow: props.getRowsBelow,
+    isCoveredOffPage,
     rowInSheet,
     formulaNames: props.formulaNames,
     onCellsMoved: props.onCellsMoved,

@@ -371,6 +371,33 @@ export function createSheetEditingTests(OGrid: OGridComponent): void {
       expect(onPasteOverflow.mock.calls.map(([event]) => event.rows)).toEqual([2]);
     });
 
+    it('skips a covered destination when a paste crosses a page boundary', () => {
+      const paging = { defaultPageSize: 2, pageSizeOptions: [2, 10], defaultSortBy: '' };
+      const { container, host, update } = renderBook({ ...paging, mergedCells: [{ rowId: 'r3', columnId: 'a', colSpan: 2 }] });
+      select(container, ['r2', 'b']);
+      clipboardEvent(container, 'paste', { 'text/plain': 'first\nsecond' });
+      expect(host.rows()[1]?.b).toBe('first');
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+      update(paging);
+      expect(text(container, 'r3', 'b')).toBe('z');
+    });
+
+    it('keeps a covered cut source when pasting on another page', () => {
+      const paging = { defaultPageSize: 2, pageSizeOptions: [2, 10], defaultSortBy: '' };
+      const { container, host, update } = renderBook({ ...paging, mergedCells: [{ rowId: 'r1', columnId: 'a', colSpan: 2 }] });
+      select(container, ['r1', 'a']);
+      const data = clipboardEvent(container, 'cut');
+      expect(data['text/plain']).toBe('5\t');
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+      select(container, ['r3', 'a']);
+      clipboardEvent(container, 'paste', data);
+      expect(host.rows()[2]?.a).toBe(5);
+      expect(host.rows()[0]?.a ?? '').toBe('');
+      fireEvent.click(screen.getByRole('button', { name: /previous page/i }));
+      update(paging);
+      expect(text(container, 'r1', 'b')).toBe('x');
+    });
+
     it('validates formulas pasted onto the next page before committing them', async () => {
       const fail = jest.fn();
       const { container, host } = renderBook({

@@ -31,6 +31,8 @@ const NOOP_MOVE_RANGE = (_row: number, _col: number, _copy: boolean) => {};
 
 export interface UseDataGridInteractionParams<T> {
   loadedRowIndexes?: readonly number[];
+  currentPage?: number;
+  rowIndexByRowId?: ReadonlyMap<RowId, number>;
   items: T[];
   visibleCols: IColumnDef<T>[];
   colOffset: number;
@@ -102,6 +104,7 @@ export interface UseDataGridInteractionParams<T> {
   getAllFormulas?: IOGridDataGridProps<T>['getAllFormulas'];
   getSheetItems?: IOGridDataGridProps<T>['getSheetItems'];
   getRowsBelow?: IOGridDataGridProps<T>['getRowsBelow'];
+  isCoveredOffPage?: (item: T, col: number) => boolean;
   /** The sheet row of an item that isn't on screen, or -1. */
   rowInSheet?: (item: T) => number;
   formulaNames?: IOGridDataGridProps<T>['formulaNames'];
@@ -325,11 +328,32 @@ export function useDataGridInteraction<T>(
   const rawOnCellValueChanged = hostValueChanged ?? undoRedo.onCellValueChanged;
   const validationGuardRef = useLatestRef(params.validationGuard);
   const rawValueRef = useLatestRef(rawOnCellValueChanged);
+  const itemsRef = useLatestRef(items);
+  const rowIndexRef = useLatestRef(params.rowIndexByRowId);
+  const getRowIdRef = useLatestRef(params.getRowId);
+  // A warning may outlive the display order in which the edit was proposed.
+  // Rows of other pages, as Replace all edits them, have no place here to follow.
+  const currentTarget = useCallback((id: RowId, item: T, displayRow: number) => {
+    const fixed = displayRow < 0 || !rowIndexRef.current?.has(id);
+    return () => {
+      if (fixed) return { item, rowIndex: displayRow };
+      const rowIndex = rowIndexRef.current?.get(id);
+      const current = rowIndex === undefined ? undefined : itemsRef.current[rowIndex];
+      return rowIndex === undefined || current === undefined ? null : { item: current, rowIndex };
+    };
+  }, [rowIndexRef, itemsRef]);
   const onCellValueChanged = useMemo(() => rawOnCellValueChanged ? (event: ICellValueChangedEvent<T>, onAccepted?: () => void) => {
-    const apply = () => { rawValueRef.current?.(event); onAccepted?.(); };
+    const id = getRowIdRef.current(event.item);
+    const targetNow = currentTarget(id, event.item, event.rowIndex);
+    const apply = () => {
+      const target = targetNow();
+      if (!target || !rawValueRef.current) return;
+      rawValueRef.current(target.item === event.item && target.rowIndex === event.rowIndex ? event : { ...event, ...target });
+      onAccepted?.();
+    };
     if (validationGuardRef.current) return validationGuardRef.current(event, apply);
     apply(); return true;
-  } : undefined, [rawOnCellValueChanged, rawValueRef, validationGuardRef]);
+  } : undefined, [rawOnCellValueChanged, rawValueRef, validationGuardRef, currentTarget, getRowIdRef]);
   const internalUndo = undoRedo.undo;
   const internalRedo = undoRedo.redo;
   const undo = useCallback(
@@ -348,7 +372,6 @@ export function useDataGridInteraction<T>(
   // and writes are recorded for undo.
   const hasFormulaCells = formulaCells != null;
   const undoSetFormula = undoRedo.setFormula;
-  const itemsRef = useLatestRef(items);
   const flatColumnsRef = useLatestRef(flatColumns);
   // Host-owned history: write the formula and emit it as a value change (see above).
   const hostSetFormula = useCallback((col: number, row: number, formula: string | null, displayRow: number) => {
@@ -384,16 +407,25 @@ export function useDataGridInteraction<T>(
   }, [formulas, hostFormulaHistory, hostSetFormula, hasFormulaCells, undoSetFormula, setFormula]);
   const rawFormulaRef = useLatestRef(rawWriteSheetFormula);
   const writeSheetFormula = useMemo(() => rawWriteSheetFormula ? (col: number, row: number, formula: string | null, displayRow: number, onAccepted?: () => void) => {
-    const apply = () => { rawFormulaRef.current?.(col, row, formula, displayRow); onAccepted?.(); };
     const item = displayRow < 0 ? getSheetItemsRef.current?.()[row] : itemsRef.current[displayRow];
     const column = flatColumnsRef.current?.[col];
     if (item === undefined || !column) return false;
+    const id = getRowIdRef.current(item);
+    const targetNow = currentTarget(id, item, displayRow);
+    const apply = () => {
+      const target = targetNow();
+      if (!target || !rawFormulaRef.current) return;
+      const sheetRow = target.rowIndex < 0 ? row : formulaRowRef.current?.(target.rowIndex) ?? target.rowIndex;
+      if (sheetRow < 0) return;
+      rawFormulaRef.current(col, sheetRow, formula, target.rowIndex);
+      onAccepted?.();
+    };
     if (formula !== null && validationGuardRef.current) {
       return validationGuardRef.current({ item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula }, apply, false, row);
     }
     stage(apply, { item, columnId: column.columnId, rowIndex: displayRow, oldValue: getCellValue<T>(item, column), newValue: formula });
     return true;
-  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage]);
+  } : undefined, [rawWriteSheetFormula, rawFormulaRef, itemsRef, getSheetItemsRef, flatColumnsRef, validationGuardRef, stage, currentTarget, formulaRowRef, getRowIdRef]);
   const internalRecordAction = undoRedo.recordAction;
   const recordAction = useCallback(
     (action: UndoableAction) => {
@@ -496,7 +528,7 @@ export function useDataGridInteraction<T>(
     handleCopy, handleCut, handleCopyEvent, handleCutEvent, handlePaste, handlePasteEvent,
     handlePasteValues: handlePasteValuesAsync, armPasteValues, cutRange, copyRange, clearClipboardRanges,
   } = useClipboard({
-    items, loadedRowIndexes: params.loadedRowIndexes,
+    items, loadedRowIndexes: params.loadedRowIndexes, currentPage: params.currentPage,
     getRowId,
     onClipboardError,
     afterBatch,
@@ -507,6 +539,7 @@ export function useDataGridInteraction<T>(
     },
     getSheetItems: params.getSheetItems,
     getRowsBelow: params.getRowsBelow,
+    isCoveredOffPage: params.isCoveredOffPage,
     rowInSheet: params.rowInSheet,
     getSheetFormula: getFormula,
     setSheetFormula: writeSheetFormula,

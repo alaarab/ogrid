@@ -89,7 +89,7 @@ export interface ClipboardMarks {
 export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
   const [cutRange, setCutRange] = useState<ISelectionRange | null>(null);
   const [copyRange, setCopyRange] = useState<ISelectionRange | null>(null);
-  const pendingCutRef = useRef<ICutSource | null>(null);
+  const pendingCutRef = useRef<{ source: ICutSource; copy: GridClipboard } | null>(null);
 
   const markCopied = useCallback((range: ISelectionRange) => {
     pendingCutRef.current = null;
@@ -98,7 +98,8 @@ export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
   }, []);
 
   const markCut = useCallback((range: ISelectionRange, source: ICutSource) => {
-    pendingCutRef.current = source;
+    if (!lastCopy) return;
+    pendingCutRef.current = { source, copy: lastCopy };
     setCutRange(range);
     setCopyRange(null);
   }, []);
@@ -108,7 +109,7 @@ export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
     pendingCutRef.current = null;
     setCutRange(null);
     setCopyRange(null);
-    return cut;
+    return cut && cut.copy === lastCopy ? cut.source : null;
   }, []);
 
   const clearMarks = useCallback(() => {
@@ -118,5 +119,5 @@ export function useClipboardMarks(sheetKey?: string): ClipboardMarks {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another sheet is what clears the marks
   useLayoutEffect(() => clearMarks(), [clearMarks, sheetKey]);
 
-  return { cutRange, copyRange, markCopied, markCut, takePendingCut, clearMarks };
+  return { cutRange: pendingCutRef.current?.copy === lastCopy ? cutRange : null, copyRange, markCopied, markCut, takePendingCut, clearMarks };
 }

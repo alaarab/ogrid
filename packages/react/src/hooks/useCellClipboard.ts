@@ -251,13 +251,14 @@ export function useCellClipboard<T>(
     const range = rangeSelection.range;
     if (!range) return;
     const text = textOf(range);
+    const copy = copyOf(text);
     try {
       await clipboard.writeText(text);
     } catch (err) {
       onClipboardErrorRef.current?.(err);
       return;
     }
-    markCut(range, text);
+    if (copy === copyOf(text)) markCut(range, text);
   }, [rangeSelection.range, textOf, clipboard, onClipboardErrorRef, markCut]);
 
   const onCopy = useCallback((event: CellClipboardCopyEvent) => {
