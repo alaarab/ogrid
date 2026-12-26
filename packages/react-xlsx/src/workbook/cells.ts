@@ -5,7 +5,7 @@
 import { dateToSerial, formatWithNumFmt, serialToDate } from '@alaarab/ogrid-core/number-format';
 import { toFileFormula } from '../formulaReferences';
 import { columnLetter, columnNumber, decodeAddress, encodeAddress, MAX_COLUMN, type Range } from './address';
-import { translateFormula } from './references';
+import { placeKey, translateFormula } from './references';
 import type { SheetContent } from './sheetContent';
 import {
   freeze, ValueType, type CellErrorValue, type CellInput, type CellNote, type CellRichTextValue, type CellStyle, type CellValue,
@@ -166,6 +166,8 @@ export class Cell {
     if (!(master?.stored instanceof FormulaValue)) {
       // A streaming writer may already have flushed the master's row.
       if (expanded !== undefined) return toFileFormula(expanded);
+      const shared = this.worksheet.flushedMasters?.get(placeKey(row, col));
+      if (shared) return translateFormula(shared.text, this.row - row, this.col - col);
       throw new Error(`Shared formula at ${this.address} refers to ${address}, which has no formula`);
     }
     const { source } = master.stored;

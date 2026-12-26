@@ -215,9 +215,10 @@ export class BridgeStore {
   ): GridCommand | null {
     const state = this.grids.get(gridId);
     if (!state) return null;
-    if (type === 'update_cell' && typeof payload.rowIndex === 'number') {
-      const expectedRowId = state.rowIds?.[payload.rowIndex];
-      if (expectedRowId !== undefined) payload = { ...payload, expectedRowId };
+    if (type === 'update_cell' && state.rowIds && typeof payload.rowIndex === 'number') {
+      const sampled = state.rowIds[payload.rowIndex];
+      if (sampled === undefined) return null;
+      payload = { ...payload, expectedRowId: payload.expectedRowId ?? sampled };
     }
     const cmd: GridCommand = {
       id: `cmd-${++this.cmdSeq}-${Date.now()}`,

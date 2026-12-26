@@ -254,6 +254,7 @@ export class Workbook implements DocumentProperties {
       next.state = sheet.state;
       next.fullSize = sheet.fullSize;
       next.restoreCsv = sheet.restoreCsv;
+      next.csvCell = sheet.csvCell;
       next.builtInNames = [...sheet.builtInNames];
       next.opened = sheet.opened?.copyTo(next);
       return next;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCsv, readCsv, Workbook, writeCsv } from '../index';
+import { parseCsv, readCsv, readXlsx, Workbook, writeCsv, writeXlsx } from '../index';
 
 describe('parseCsv', () => {
   const cases: Array<[string, string, string[][]]> = [
@@ -14,6 +14,21 @@ describe('parseCsv', () => {
 });
 
 describe('readCsv', () => {
+  test.each(['insert row', 'delete row', 'insert column', 'delete column', 'append'])('restores omitted fields before %s', (edit) => {
+    const roundTrip = (limits = {}) => {
+      const book = readCsv('1,2,3\n4,5,6\n7,8,9', limits);
+      const sheet = book.worksheets[0]!;
+      if (edit === 'insert row') sheet.insertRow(1, []);
+      if (edit === 'delete row') sheet.deleteRows(1);
+      if (edit === 'insert column') sheet.insertColumns(1);
+      if (edit === 'delete column') sheet.deleteColumns(1);
+      if (edit === 'append') sheet.addRow([10]);
+      expect(sheet.restoreCsv).toBeUndefined();
+      return readXlsx(writeXlsx(book)).worksheets[0]!.getSheetValues();
+    };
+    expect(roundTrip({ maxRows: 2, maxColumns: 2 })).toEqual(roundTrip());
+  });
+
   const values = (text: string, options = {}) => readCsv(text, options).worksheets[0]?.getRow(1).values.slice(1);
   test('numbers, truth values, errors and dates', () => {
     expect(values('1.5,-2e3,TRUE,false,#N/A,2024-02-29,2024-02-29T10:30:00Z,2024-02-29T10:30:00+02:00')).toEqual([

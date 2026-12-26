@@ -385,6 +385,26 @@ describe('live tools with a connected grid', () => {
     expect(grid.rows.map((r) => [r.name, r.salary])).toEqual([['Zoe', 10], ['Adam', 999], ['Mia', 30]]);
   });
 
+  test('update_cell honors the row id the editor read before a later push', async () => {
+    const initial = await state();
+    expect(initial).toContain('Row IDs in order: ["a","m","z"]');
+    grid.api.applyColumnState({ sortModel: [{ field: 'name', direction: 'desc' }] });
+    expect(await state()).toContain('Row IDs in order: ["z","m","a"]');
+    const result = await send('update_cell', { rowIndex: 0, expectedRowId: 'a', columnId: 'salary', value: 999 });
+    expect(result.isError).toBe(true);
+    expect(grid.rows.map((r) => r.salary)).toEqual([10, 20, 30]);
+  });
+
+  test('update_cell refuses an index outside the transmitted sample', async () => {
+    for (let i = 0; i < 198; i++) grid.rows.push({ id: String(i), name: `Sample ${i}`, dept: 'Ops', salary: 40 });
+    await connection.push();
+    expect(store.getState('staff')?.rowIds).toHaveLength(200);
+    const result = await send('update_cell', { rowIndex: 200, columnId: 'salary', value: 999 });
+    expect(result.isError).toBe(true);
+    expect(result.out).toContain('sample');
+    expect(grid.rows.some(r => r.salary === 999)).toBe(false);
+  });
+
   test('update_cell rejects a row reordered between the snapshot and delivery', async () => {
     const snapshot = await state();
     expect(snapshot.indexOf('Adam')).toBeLessThan(snapshot.indexOf('Zoe'));

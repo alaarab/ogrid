@@ -132,6 +132,22 @@ async function saved(doc: XlsxWorkbookDocument) {
 const withHeader = (rows: SheetRow[]): SheetRow[] => [{ __rowIdx: -1 }, ...rows];
 const resolverOf = (workbook: Workbook) => validationSourceResolver(new XlsxWorkbookDocument(workbook).formulaEngine('Data')!);
 describe('validation review regressions', () => {
+  it('inserts inside a continuous validation across the old display boundary', async () => {
+    const wb = new Workbook(), sheet = wb.addWorksheet('S');
+    sheet.getCell('A1').value = 1;
+    sheet.dataValidations.add('A1:A200', { type: 'whole', operator: 'between', formulae: [1, 10] });
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    doc.keepRoom();
+    doc.setDataValidations('S', [...doc.sheet('S')!.dataValidations,
+      { type: 'list', columnIds: ['B'], rows: { start: 0, end: 0 }, values: ['Yes', 'No'] },
+    ]);
+    doc.makeRoom('S', { rowCount: 120 });
+    doc.insertRows('S', 100);
+    const out = (await reload(doc.toWorkbook())).getWorksheet('S')!;
+    for (const row of [100, 101, 102, 201]) expect(out.getCell(row, 1).dataValidation?.type).toBe('whole');
+    expect(out.getCell('B1').dataValidation?.type).toBe('list');
+  });
+
   it('keeps original validations in new rows and columns through undo and redo', async () => {
     const wb = new Workbook(), sheet = wb.addWorksheet('S');
     sheet.getCell('A1').value = 1;

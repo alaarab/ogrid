@@ -32,7 +32,7 @@ type Op =
   | { t: 'cell'; rowId: number; columnId: string; before: unknown; after: unknown }
   | { t: 'styles'; cells: StyleChange[] }
   | { t: 'merges'; before: IMergedCell[]; after: IMergedCell[] }
-  | { t: 'notes'; before: ICellNote[]; after: ICellNote[] }
+  | { t: 'notes'; size: SheetSize; before: ICellNote[]; after: ICellNote[] }
   | { t: 'validations'; size: SheetSize; before: IDataValidationRule<SheetRow>[] | undefined; after: IDataValidationRule<SheetRow>[] }
   | { t: 'structure'; step: StructureStep };
 
@@ -324,12 +324,16 @@ export class XlsxWorkbookDocument {
     if (now.rowCount >= needed.rowCount + 5 && now.columnCount > needed.columnCount) return false;
     const size = sizeWithRoom(needed, this.options);
     if (!size || (size.rowCount <= now.rowCount && size.columnCount <= now.columnCount)) return false;
-    this.extents.set(sheetName, { rowCount: Math.max(size.rowCount, now.rowCount), columnCount: Math.max(size.columnCount, now.columnCount) });
+    this.extendSheet(sheetName, state, size);
+    this.emit();
+    return true;
+  }
+
+  private extendSheet(sheetName: string, state: SheetState, size: SheetSize): void {
+    this.extents.set(sheetName, { rowCount: Math.max(size.rowCount, state.lastRow), columnCount: Math.max(size.columnCount, state.columns.length) });
     const next = this.reopen(sheetName, state.source.formatting.headerPromoted);
     next.extend(state);
     this.sheets.set(sheetName, next);
-    this.emit();
-    return true;
   }
 
   // ---- Edits ------------------------------------------------------------------
@@ -488,7 +492,7 @@ export class XlsxWorkbookDocument {
       const to = newPlaces.get(key);
       return to ? [{ ...note, rowId: to.row - state.offset, columnId: state.columns[to.col]?.columnId ?? note.columnId }] : covered.has(key) ? [] : [note];
     });
-    this.restyle(state, looks, state.notes.some((note, i) => note !== notes[i]) ? [{ t: 'notes', before: state.notes, after: notes }] : []);
+    this.restyle(state, looks, state.notes.some((note, i) => note !== notes[i]) ? [{ t: 'notes', size: { rowCount: state.lastRow, columnCount: state.columns.length }, before: state.notes, after: notes }] : []);
     this.openBatch();
     this.changeWorkbook(sheetName, { kind: 'cells', cells });
   }
@@ -580,7 +584,8 @@ export class XlsxWorkbookDocument {
   setNotes(sheetName: string, notes: ICellNote[]): void {
     const state = this.state(sheetName);
     if (!state || notes === state.notes) return;
-    this.commit(state, [{ t: 'notes', before: state.notes, after: notes }]);
+    const size = { rowCount: state.lastRow, columnCount: state.columns.length };
+    this.commit(state, [{ t: 'notes', size, before: state.notes, after: notes }]);
   }
 
   /** Insert blank data rows before a zero-based grid index (below any promoted header). */
@@ -824,8 +829,12 @@ export class XlsxWorkbookDocument {
     const copied = new Set<SheetState>();
     for (const { sheetName, op } of entries) {
       // A structure snapshot predates sheets first opened after that edit.
-      if (!this.state(sheetName)) continue;
+      const current = this.state(sheetName);
+      if (!current) continue;
       if (op.t === 'cell') this.makeRoomFor(sheetName, op.rowId, op.columnId);
+      if ((op.t === 'notes' || op.t === 'validations') && (op.size.rowCount > current.lastRow || op.size.columnCount > current.columns.length)) {
+        this.extendSheet(sheetName, current, op.size);
+      }
       const state = this.sheets.get(sheetName);
       if (!state) continue;
       if (!copied.has(state)) {

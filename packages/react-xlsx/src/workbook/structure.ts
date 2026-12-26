@@ -142,7 +142,8 @@ function followRules(content: SheetContent, move: Move): void {
   const { id } = content.worksheet;
   const own = move.kind === 'shift' && move.sheetId === id;
   const follow = (formula: string) => followMove(formula, id, move);
-  content.validations.entries = content.validations.entries.flatMap((entry) => {
+  const entries = own && move.count > 0 ? content.validations.joinedEntries() : content.validations.entries;
+  content.validations.entries = entries.flatMap((entry) => {
     const ranges = own ? entry.ranges.flatMap((range) => moveRange(range, move) ?? []) : entry.ranges;
     const first = ranges[0];
     if (!first) return [];

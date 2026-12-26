@@ -148,8 +148,10 @@ export class WorkbookFile implements WorkbookSource {
 function openStaleSheets(workbook: Workbook, source: SourcePackage): void {
   for (const sheet of workbook.worksheets) {
     if (sheet.opened || sheet.movesSeen >= workbook.moves.length) continue;
-    if (!isAffected(source.text(sheet.part as string) ?? '', workbook.moves.slice(sheet.movesSeen))) continue;
     try {
+      const moves = workbook.moves.slice(sheet.movesSeen);
+      const affected = (part: string) => isAffected(source.text(part) ?? '', moves);
+      if (!sheet.part || (!affected(sheet.part) && !source.targets(sheet.part, 'table').some(affected))) continue;
       void sheet.content;
     } catch {
       // A damaged sheet is copied as it is, so that work on the others can be saved.

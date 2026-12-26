@@ -84,11 +84,15 @@ describe('undo and redo', () => {
     source.addWorksheet('Summary').getCell('A1').value = { formula: 'Data!A1', result: 1 };
     const workbook = readXlsx(writeXlsx(source));
     const data = workbook.getWorksheet('Data')!;
+    data.insertRow(1, []);
     for (let i = 0; i < 60; i++) {
       data.insertRow(1, []);
       data.deleteRows(1, 1);
     }
     expect(workbook.moves.length).toBeLessThanOrEqual(100);
+    expect(workbook.getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A2');
+    expect(readXlsx(writeXlsx(workbook)).getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A2');
+    data.deleteRows(1, 1);
     expect(workbook.getWorksheet('Summary')!.getCell('A1').formula).toBe('Data!A1');
   });
 

@@ -44,6 +44,23 @@ describe('reading a file bit by bit', () => {
     }
   });
 
+  test('a checksum error in an unopened sheet does not stop move compaction', () => {
+    const source = new Workbook();
+    source.addWorksheet('Healthy').addRow([1]);
+    source.addWorksheet('Damaged').addRow([1234567]);
+    const bytes = zipSync(unzipSync(writeXlsx(source)), { level: 0 });
+    const part = 'xl/worksheets/sheet2.xml';
+    const data = ZipReader.from(bytes).raw(part)!.data;
+    const at = new TextDecoder().decode(data).indexOf('1234567');
+    expect(at).toBeGreaterThan(0);
+    data[at] = 57;
+    const book = readXlsx(bytes);
+    const healthy = book.getWorksheet('Healthy')!;
+    for (let i = 0; i < 101; i++) healthy.insertRow(1, []);
+    expect(healthy.getCell('A102').value).toBe(1);
+    expect(() => book.getWorksheet('Damaged')!.getCell('A1')).toThrow('Damaged XLSX entry');
+  });
+
   test('reports the worksheet when a digit changes in a stored ZIP entry', async () => {
     const workbook = new Workbook();
     workbook.addWorksheet('Data').addRow([1234567]);
@@ -223,6 +240,22 @@ describe('writing a file bit by bit', () => {
       expect(sheet?.getColumn(1).width).toBe(12);
       expect(sheet?.getCell('F1').isMerged).toBe(true);
       expect(workbook.getWorksheet('Second')?.getCell('A1').note).toBeDefined();
+    }
+  });
+
+  test('shared dependents need no expanded formula after the master is flushed', async () => {
+    const bytes = await written(async writer => {
+      const sheet = writer.addWorksheet('S');
+      sheet.addRow([1, { formula: 'A1*2', shareType: 'shared', result: 2 }]);
+      await writer.flush(sheet);
+      sheet.addRow([2, { sharedFormula: 'B1', result: 4 }]);
+      await writer.flush(sheet);
+      sheet.addRow([3, { sharedFormula: 'B1', result: 6 }]);
+    });
+    const sheet = readXlsx(bytes).getWorksheet('S')!;
+    for (const row of [1, 2, 3]) {
+      expect(sheet.getCell(row, 2).formula).toBe(`A${row}*2`);
+      expect(sheet.getCell(row, 2).result).toBe(row * 2);
     }
   });
 
