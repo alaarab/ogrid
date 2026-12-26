@@ -292,6 +292,7 @@ describe('live tools with a connected grid', () => {
   let client: Client;
   let connection: BridgeConnection;
   let grid: ReturnType<typeof makeGrid>;
+  const store = new BridgeStore();
 
   /** Stands in for a mounted grid: the parts of IOGridApi the bridge uses, with sorting and text filters. */
   function makeGrid() {
@@ -346,7 +347,6 @@ describe('live tools with a connected grid', () => {
     dir = makeTmpDocs({ 'features/sorting.mdx': '---\ntitle: Sorting\n---\nContent.' });
     // The grid's page is a dev server on localhost, so its requests go through the browser's CORS checks.
     setPageUrl('http://localhost:3000/');
-    const store = new BridgeStore();
     stopBridge = await startBridgeServer(store, PORT);
     client = await connect(createOGridMcpServer(loadDocsIndex(dir), store));
   });
@@ -383,6 +383,46 @@ describe('live tools with a connected grid', () => {
   test('update_cell changes the row the editor saw at that index', async () => {
     expect((await send('update_cell', { rowIndex: 0, columnId: 'salary', value: 999 })).out).toContain('✅');
     expect(grid.rows.map((r) => [r.name, r.salary])).toEqual([['Zoe', 10], ['Adam', 999], ['Mia', 30]]);
+  });
+
+  test('update_cell honors the row id the editor read before a later push', async () => {
+    const initial = await state();
+    expect(initial).toContain('Row IDs in order: ["a","m","z"]');
+    grid.api.applyColumnState({ sortModel: [{ field: 'name', direction: 'desc' }] });
+    expect(await state()).toContain('Row IDs in order: ["z","m","a"]');
+    const result = await send('update_cell', { rowIndex: 0, expectedRowId: 'a', columnId: 'salary', value: 999 });
+    expect(result.isError).toBe(true);
+    expect(grid.rows.map((r) => r.salary)).toEqual([10, 20, 30]);
+  });
+
+  test('update_cell refuses an index outside the transmitted sample', async () => {
+    for (let i = 0; i < 198; i++) grid.rows.push({ id: String(i), name: `Sample ${i}`, dept: 'Ops', salary: 40 });
+    await connection.push();
+    expect(store.getState('staff')?.rowIds).toHaveLength(200);
+    const result = await send('update_cell', { rowIndex: 200, columnId: 'salary', value: 999 });
+    expect(result.isError).toBe(true);
+    expect(result.out).toContain('sample');
+    expect(grid.rows.some(r => r.salary === 999)).toBe(false);
+  });
+
+  test('update_cell rejects a row reordered between the snapshot and delivery', async () => {
+    const snapshot = await state();
+    expect(snapshot.indexOf('Adam')).toBeLessThan(snapshot.indexOf('Zoe'));
+    const pop = store.popPendingCommands;
+    store.popPendingCommands = (id) => {
+      const commands = pop.call(store, id);
+      if (commands.length) grid.api.applyColumnState({ sortModel: [{ field: 'name', direction: 'desc' }] });
+      return commands;
+    };
+    try {
+      const result = await send('update_cell', { rowIndex: 0, columnId: 'salary', value: 999 });
+      expect(grid.api.getDisplayedRows()[0].name).toBe('Zoe');
+      expect(grid.rows.map((r) => r.salary)).toEqual([10, 20, 30]);
+      expect(result.isError).toBe(true);
+      expect(result.out).toContain('row 0 changed');
+    } finally {
+      store.popPendingCommands = pop;
+    }
   });
 
   test('a command for a row or column that is not there fails, and changes nothing', async () => {

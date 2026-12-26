@@ -51,6 +51,22 @@ async function dynamicIdentity(blob: Blob, address: string, sheet = 'sheet1.xml'
 }
 
 describe('dynamic arrays in real XLSX files', () => {
+  test.each([
+    { csv: '0,KEEP', limits: { maxCols: 1 }, address: 'B1', formula: '=SEQUENCE(1,2)' },
+    { csv: '0\nKEEP', limits: { maxRows: 1 }, address: 'A2', formula: '=SEQUENCE(2)' },
+  ])('reads and protects omitted CSV fields at $address', async ({ csv, limits, address, formula }) => {
+    const wb = await workbookFromBlob(new Blob([csv]), limits);
+    const doc = new XlsxWorkbookDocument(wb, { headerRow: 'none' });
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: formula }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe('#SPILL!');
+    const saved = (await workbookFromBlob(await doc.toBlob())).worksheets[0]!;
+    expect(saved.getCell('A1').result).toEqual({ error: '#SPILL!' });
+    expect(saved.getCell(address).value).toBe('KEEP');
+    doc.setCellValues('Sheet1', [{ rowId: 0, columnId: 'A', value: `=${address}` }]);
+    expect(doc.getValue('Sheet1', 0, 'A')).toBe('KEEP');
+    expect(wb.worksheets[0]!.findCell(address)).toBeUndefined();
+  });
+
   test.each(['row', 'column'].flatMap(axis => ['text', 'formula', 'merge'].map(kind => ({ axis, kind }))))('blocks spills on unloaded %j cells without damaging the source', async ({ axis, kind }) => {
     const source = new Workbook();
     const ws = source.addWorksheet('Arrays');

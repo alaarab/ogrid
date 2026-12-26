@@ -1,12 +1,12 @@
 // Excel tables: a named range with columns, filter buttons and a total row.
 // The rows are the sheet's own cells, so a table never disagrees with them.
 
-import { decodeAddress, encodeRange, type Range } from './address';
+import { decodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './address';
 import { FormulaValue, type Cell, type Stored } from './cells';
-import { translateFormula } from './references';
+import type { Link } from './sheetContent';
 import { moveFilter, moveRange, type ShiftMove } from './structure';
 import { columnReference, type TableMove } from './tableReferences';
-import type { CellInput, CellStyle, CellValue, TableColumn, TableStyle, TotalsRowFunction } from './types';
+import type { CellInput, CellNote, CellStyle, CellValue, TableColumn, TableStyle, TotalsRowFunction } from './types';
 import type { Worksheet } from './worksheet';
 import type { XmlElement } from './xml';
 
@@ -32,7 +32,25 @@ export function totalsFormula(table: string, column: TableColumn): string | unde
   return use === 'custom' ? totalsRowFormula : `SUBTOTAL(${SUBTOTALS[use]},${table}${columnReference(column.name)})`;
 }
 
-interface Snapshot { stored: Stored; styleId: number; row: number; col: number }
+interface Snapshot {
+  stored: Stored;
+  styleId: number;
+  row: number;
+  col: number;
+  link?: Link;
+  note?: CellNote;
+  thread?: XmlElement[];
+  metadata?: Record<string, string>;
+}
+
+function restoreStyleAndAnnotations(cell: Cell, { styleId, link, note, thread, metadata }: Snapshot): void {
+  cell.styleId = styleId;
+  const { links, notes, threads, cellMetadata } = cell.worksheet.content;
+  if (link) links.set(cell, link);
+  if (note) notes.cells.set(cell, note);
+  if (thread) threads.set(cell, thread);
+  if (metadata) cellMetadata.set(cell, metadata);
+}
 
 export class Table {
   displayName: string;
@@ -71,6 +89,7 @@ export class Table {
     const style = { theme: 'TableStyleMedium2', showFirstColumn: false, showLastColumn: false, showRowStripes: false, showColumnStripes: false, ...options.style };
     const range = { top: row, left: col, bottom: row, right: col + columns.length - 1 };
     const table = new Table(worksheet, options.name, range, columns.map((column) => ({ ...column })), { ...options, style });
+    table.checkBounds(table.firstRow + Math.max(1, rows.length) - 1 + Number(table.hasTotals), range.right);
     // Excel can't open a table without a data row.
     table.store(rows.length ? rows.map((values) => columns.map((_, i) => values[i])) : [columns.map(() => null)]);
     return table;
@@ -97,10 +116,11 @@ export class Table {
   get totalsRow(): boolean { return this.hasTotals; }
   set totalsRow(on: boolean) {
     if (on === this.hasTotals) return;
-    const rows = this.snapshots();
-    this.clear();
-    this.hasTotals = on;
-    this.store(rows);
+    if (on) this.checkBounds(this.range.bottom + 1, this.range.right);
+    this.change(() => { this.hasTotals = on; });
+  }
+  private checkBounds(bottom: number, right: number): void {
+    if (bottom > MAX_ROW || right > MAX_COLUMN) throw new RangeError(`Table ${this.name} would extend beyond the sheet`);
   }
   private get firstRow(): number { return this.range.top + (this.headerRow ? 1 : 0); }
   private get lastRow(): number { return this.range.bottom - (this.hasTotals ? 1 : 0); }
@@ -110,21 +130,34 @@ export class Table {
     return this.snapshots().map((row) => row.map(({ row: r, col }) => this.worksheet.findCell(r, col)?.value ?? null));
   }
 
+  private snapshot(row: number, col: number): Snapshot {
+    const cell = this.worksheet.findCell(row, col);
+    if (!cell) return { stored: null, styleId: 0, row, col };
+    const { links, notes, threads, cellMetadata } = this.worksheet.content;
+    return {
+      stored: cell.stored, styleId: cell.styleId, row, col,
+      link: links.get(cell), note: notes.get(cell), thread: threads.get(cell), metadata: cellMetadata.get(cell),
+    };
+  }
   private snapshots(): Snapshot[][] {
     const out: Snapshot[][] = [];
     for (let row = this.firstRow; row <= this.lastRow; row++) {
-      out.push(this.columns.map((_, i) => {
-        const cell = this.worksheet.findCell(row, this.range.left + i);
-        return { stored: cell?.stored ?? null, styleId: cell?.styleId ?? 0, row, col: this.range.left + i };
-      }));
+      out.push(this.columns.map((_, i) => this.snapshot(row, this.range.left + i)));
     }
     return out;
   }
-  private clear(): void {
-    const { top, left, bottom, right } = this.range;
+  private clear(rowCount: number): void {
+    const { top, left } = this.range;
+    // Clear the old cells and any the table is growing over.
+    const bottom = Math.max(this.range.bottom, this.firstRow + rowCount - 1 + Number(this.hasTotals));
+    const right = Math.max(this.range.right, left + this.columns.length - 1);
     for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) {
       const cell = this.worksheet.findCell(row, col);
-      if (cell) cell.value = null;
+      if (cell) {
+        cell.value = null;
+        cell.note = undefined;
+        cell.styleId = cell.owner.defaultStyleIdAt(col);
+      }
     }
   }
 
@@ -144,9 +177,9 @@ export class Table {
         if (value && typeof value === 'object' && 'stored' in value) {
           const { stored } = value;
           cell.value = null;
-          cell.stored = stored instanceof FormulaValue && typeof stored.source === 'string'
-            ? stored.with({ source: translateFormula(stored.source, row - value.row, left + i - value.col) }) : stored;
-          cell.styleId = value.styleId;
+          const moved = row !== value.row || cell.col !== value.col;
+          cell.stored = moved && stored instanceof FormulaValue ? stored.copyTo(value, cell) : stored;
+          restoreStyleAndAnnotations(cell, value);
         } else style(cell, column.style).value = value;
       });
       row++;
@@ -166,20 +199,34 @@ export class Table {
 
   private change(edit: (rows: Array<Array<CellInput | Snapshot>>) => void): void {
     const rows: Array<Array<CellInput | Snapshot>> = this.snapshots();
-    this.clear();
+    // Headers and totals are regenerated from the same column objects after the edit.
+    const { top, bottom, left } = this.range;
+    const labels = new Map(this.columns.map((column, i) => [column, {
+      header: this.headerRow && this.snapshot(top, left + i),
+      total: this.hasTotals && this.snapshot(bottom, left + i),
+    }]));
     edit(rows);
-    this.store(rows.length ? rows : [this.columns.map(() => null)]);
+    if (!rows.length) rows.push(this.columns.map(() => null));
+    this.clear(rows.length);
+    this.store(rows);
+    this.columns.forEach((column, i) => {
+      const saved = labels.get(column);
+      if (saved?.header) restoreStyleAndAnnotations(this.worksheet.getCell(top, left + i), saved.header);
+      if (this.hasTotals && saved?.total) restoreStyleAndAnnotations(this.worksheet.getCell(this.range.bottom, left + i), saved.total);
+    });
     this.worksheet.workbook.followTables([this]);
   }
 
   /** Add a data row at the end, or before a zero-based index. The table grows down over what is below it. */
   addRow(values: readonly CellInput[], index?: number): void {
+    this.checkBounds(this.range.bottom + 1, this.range.right);
     this.change((rows) => { rows.splice(index ?? rows.length, 0, [...values]); });
   }
   removeRows(index: number, count = 1): void {
     this.change((rows) => { rows.splice(index, count); });
   }
   addColumn(column: TableColumn, values: readonly CellInput[], index = this.columns.length): void {
+    this.checkBounds(this.range.bottom, this.range.right + 1);
     if (this.columns.some(({ name }) => name.toLowerCase() === column.name.toLowerCase())) throw new Error(`Table ${this.name} already has a column ${column.name}`);
     this.change((rows) => {
       this.columns.splice(index, 0, { ...column });

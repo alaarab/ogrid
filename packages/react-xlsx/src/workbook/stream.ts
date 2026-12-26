@@ -1,7 +1,8 @@
 // Files too large to hold: reading and writing them a stretch of rows at a
 // time. Rows and cells are the same objects as everywhere else.
 
-import type { Row } from './cells';
+import { FormulaValue, type Row } from './cells';
+import { placeKey } from './references';
 import { SourcePackage } from './package';
 import { SheetStream, type SheetContext } from './readSheet';
 import { workbookFrom, type ReadXlsxOptions, type WorkbookFile } from './readWorkbook';
@@ -152,6 +153,13 @@ export class XlsxStreamWriter {
     const { current, output } = this;
     if (!current || !output) return;
     const batch = rows.take();
+    for (const row of batch) for (const cell of row.cells) {
+      if (!(cell?.stored instanceof FormulaValue)) continue;
+      const { source } = cell.stored;
+      if (typeof source !== 'string' && source.row === row.number && source.col === cell.col) {
+        (sheet.flushedMasters ??= new Map()).set(placeKey(source.row, source.col), source);
+      }
+    }
     const survey = output.survey(sheet.content, batch, current.nextId);
     current.nextId = survey.nextId;
     let text = '';
@@ -212,6 +220,7 @@ export class XlsxStreamWriter {
     current.entry.write(current.xml.tail());
     current.entry.close();
     current.xml.finish(null);
+    current.sheet.flushedMasters = undefined;
     this.done.add(current.sheet);
     this.current = undefined;
   }

@@ -40,6 +40,18 @@ async function roundTrip(wb: ReturnType<typeof workbookFromGridData>) {
 }
 
 describe('exportToXlsx round-trip', () => {
+  test('adding a header shifts local references with or without a sheet name', async () => {
+    for (const prefix of ['', 'Sales!', "'Sales'!"]) {
+      const wb = workbookFromGridData(
+        [[4, 8]], [{ columnId: '0', name: 'Qty' }, { columnId: '1', name: 'Double' }],
+        (row, id) => row[Number(id)],
+        { sheetName: 'Sales', formulas: [{ col: 1, row: 0, formula: `=${prefix}A1*2` }] },
+      );
+      const parsed = await workbookFromBlob(await saveXlsx(wb));
+      expect(parsed.worksheets[0].getCell('B2').formula).toBe(`${prefix}A2*2`);
+    }
+  });
+
   test('an invalid date exports as an empty cell', async () => {
     const wb = workbookFromGridData(people.map((p) => (p.id === 1 ? { ...p, joined: new Date(Number.NaN) } : p)), personColumns, getPersonValue);
     const { rows } = await roundTrip(wb);

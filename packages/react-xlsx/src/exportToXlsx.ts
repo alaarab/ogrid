@@ -54,7 +54,7 @@ export function workbookFromGridData<T>(
     const spill = spillRanges?.find((range) => range.anchorCol === col && range.anchorRow === row);
     const [top, left] = [row + 1 + down, col + 1];
     sheet.getCell(top, left).value = {
-      ...formulasInFile.write(down ? shiftReferences(formula.replace(/^=/, ''), '', '', 'row', 1, down) : formula, top, left),
+      ...formulasInFile.write(down ? shiftReferences(formula.replace(/^=/, ''), sheet.name, sheet.name, 'row', 1, down) : formula, top, left),
       result: shownResult(getValue(item, column.columnId)),
       ...(spill ? { shareType: 'array', dynamic: true, ref: encodeRange({ top, left, bottom: spill.endRow + 1 + down, right: spill.endCol + 1 }) } : {}),
     };

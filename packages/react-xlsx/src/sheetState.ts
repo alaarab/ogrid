@@ -2,7 +2,7 @@
 // formulas and everything about them count the sheet's own rows from zero, so
 // that `offset` lies between the two.
 
-import { columnLetterToIndex, indexToColumnLetter, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId } from '@alaarab/ogrid-core';
+import { columnLetterToIndex, indexToColumnLetter, replaceDataValidationRange, type ICellNote, type IColumnDef, type IDataValidationRule, type RowId } from '@alaarab/ogrid-core';
 import { arrayBlock, isCalculated } from './calculator';
 import { readSheetNotes } from './cellNotes';
 import type { XlsxCellStyle } from './cellStyles';
@@ -267,6 +267,15 @@ export class SheetState implements XlsxSheetState {
     }
     for (const [key, style] of styles) setOrDelete(this.styles, key, style);
   }
+  /** An edit replaces only the rules in the rectangle that was displayed at the time. */
+  validationsForSize(rules: SheetState['dataValidations'] | undefined, { rowCount, columnCount }: SheetSize): SheetState['dataValidations'] {
+    const original = this.source.dataValidations;
+    if (!rules) return original;
+    if (!original.length || (rowCount >= this.lastRow && columnCount >= this.columns.length)) return rules;
+    const columns = this.columns.slice(0, columnCount).map(({ columnId }) => columnId);
+    const added = replaceDataValidationRange(original, columns, { start: this.offset, end: rowCount - 1 });
+    return [...added, ...rules];
+  }
   /** Go on from the same sheet with fewer blank rows and columns. Lists that nobody edited have more in them now. */
   extend(from: SheetState): void {
     const { opened, whole, ...edits } = from.edits();
@@ -274,7 +283,8 @@ export class SheetState implements XlsxSheetState {
     this.redo({ ...edits, opened: { merges, dataValidations }, whole: {
       ...whole,
       ...(whole.merges === opened.merges ? { merges } : {}),
-      ...(whole.dataValidations === opened.dataValidations ? { dataValidations } : {}),
+      dataValidations: whole.dataValidations === opened.dataValidations ? dataValidations
+        : this.validationsForSize(whole.dataValidations, { rowCount: from.lastRow, columnCount: from.columns.length }),
       ...(whole.notes === whole.initialNotes ? { notes, initialNotes } : {}),
     } });
     this.layout = from.layout;

@@ -201,7 +201,7 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
   }
 
   /** Serialize current grid state for the bridge. */
-  function buildState(): Record<string, unknown> {
+  function buildState() {
     // With only an IOGridApi, read everything the app did not supply from it.
     const columnState = api?.getColumnState?.();
     const data = displayedRows() ?? [];
@@ -217,11 +217,13 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
     const sortModel = getSort?.() ?? sortLevels.map(({ field, direction }) => ({ columnId: field, direction }));
     const filterModel = getFilters?.() ?? columnState?.filters ?? {};
     const selectedRowIds = api?.getSelectedRows?.() ?? [];
+    const rows = data.slice(0, 200);
 
     return {
       gridId,
       rowCount: data.length,
-      data: data.slice(0, 200), // cap at 200 rows to keep payload small
+      data: rows,
+      rowIds: getRowId ? rows.map((row) => getRowId(row)) : undefined,
       columns,
       sortModel,
       filterModel,
@@ -234,11 +236,12 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
   function serializeState(): string {
     const state = buildState();
     let json = toJson(state);
-    let rows = state.data as unknown[];
+    let rows = state.data;
     const all = rows.length;
     while (json.length > MAX_STATE_CHARS && rows.length > 0) {
       rows = rows.slice(0, Math.floor(rows.length / 2));
       state.data = rows;
+      state.rowIds = state.rowIds?.slice(0, rows.length);
       json = toJson(state);
     }
     if (rows.length < all) warn(`its rows are too large to send, so the editor sees ${rows.length} of ${all}.`);
@@ -283,7 +286,7 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
   }
 
   /** Run update_cell. Returns the result to report; throws when nothing was written. */
-  async function updateCell(rowIndex: number, columnId: string, value: unknown): Promise<Record<string, unknown>> {
+  async function updateCell(rowIndex: number, columnId: string, value: unknown, expectedRowId?: unknown): Promise<Record<string, unknown>> {
     const rows = displayedRows();
     if (rows && rowIndex >= rows.length) {
       throw new Error(`The grid has no row ${rowIndex}. It displays ${rows.length} row(s), counted from 0`);
@@ -291,6 +294,10 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
     const missing = unknownColumn(columnId);
     if (missing) throw new Error(missing);
     const row = rows?.[rowIndex];
+    const rowId = row === undefined ? undefined : getRowId?.(row);
+    if (expectedRowId !== undefined && rowId !== expectedRowId) {
+      throw new Error(`The record at row ${rowIndex} changed. Read the grid again.`);
+    }
     if (onCellUpdate) {
       onCellUpdate(rowIndex, columnId, value, row);
       return { ok: true, rowIndex, columnId, value };
@@ -298,8 +305,7 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
     if (!api?.setCellValue || !getRowId) {
       throw new Error('update_cell needs getRowId next to the grid api, or an onCellUpdate handler');
     }
-    if (row === undefined) throw new Error(`The grid has no loaded row ${rowIndex}`);
-    const rowId = getRowId(row);
+    if (rowId === undefined) throw new Error(`The grid has no loaded row ${rowIndex}`);
     const before = api.getCellValue?.(rowId, columnId);
     api.setCellValue(rowId, columnId, value);
     const result = { ok: true, rowIndex, rowId, columnId, value };
@@ -333,7 +339,7 @@ export function connectGridToBridge<T = unknown>(options: ConnectGridOptions<T>)
           if (typeof rowIndex !== 'number' || !Number.isInteger(rowIndex) || rowIndex < 0 || typeof columnId !== 'string') {
             error = 'update_cell needs { rowIndex: integer >= 0, columnId: string, value }';
           } else {
-            result = await updateCell(rowIndex, columnId, value);
+            result = await updateCell(rowIndex, columnId, value, payload.expectedRowId);
           }
           break;
         }
