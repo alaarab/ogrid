@@ -326,7 +326,8 @@ export function applyPastedValues<T>(
   },
   isCoveredCell?: (row: number, col: number) => boolean,
   copiedCells?: (ICopiedCell | undefined)[][],
-  pendingCut?: { cut: ICutSource; text: string },
+  /** `rowOffsets` names each pasted row's place in the cut block when unloaded rows were left out. */
+  pendingCut?: { cut: ICutSource; text: string; rowOffsets?: readonly number[] },
 ): ICellValueChangedEvent<T>[] {
   const events: ICellValueChangedEvent<T>[] = [];
   const inputs = pendingCut && isSameClipboardText(pendingCut.text, pendingCut.cut.text) ? cutInputs.get(pendingCut.cut) : undefined;
@@ -336,9 +337,9 @@ export function applyPastedValues<T>(
     const { rowKeys, columnIds } = pendingCut.cut;
     const rows = new Map<unknown, number>();
     const cols = new Map<string, number>();
-    rowKeys.forEach((_, r) => {
+    (pendingCut.rowOffsets ?? rowKeys.map((_, r) => r)).forEach((offset, r) => {
       const item = items[anchorRow + r];
-      if (item !== undefined) rows.set(inputs.rowKeyOf(item), r);
+      if (item !== undefined) rows.set(inputs.rowKeyOf(item), offset);
     });
     columnIds.forEach((_, c) => {
       const col = visibleCols[anchorCol + c];
@@ -363,8 +364,9 @@ export function applyPastedValues<T>(
     const targetRow = anchorRow + r;
     const item = items[targetRow];
     if (item === undefined) continue;
+    const blockRow = pendingCut?.rowOffsets?.[r] ?? r;
     for (let c = 0; c < cells.length; c++) {
-      if (blocked?.has(r * width + c)) continue;
+      if (blocked?.has(blockRow * width + c)) continue;
       const targetCol = anchorCol + c;
       if (targetCol >= visibleCols.length) continue;
       if (isCoveredCell?.(targetRow, targetCol)) continue;
