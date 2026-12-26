@@ -711,8 +711,8 @@ export interface IOGridServerProps<T> extends IOGridBaseProps<T> {
    * replaced (refetches, drops cached rows and filter options) only when this
    * key changes, so `dataSource` can be an inline object rebuilt every render.
    * The grid always calls the latest object's methods. When omitted, a new
-   * object whose own properties are all identical to the previous one's is the
-   * same source; any other new object is treated as a swap.
+   * plain object with identical own properties is the same source. Class
+   * instances are compared by identity.
    */
   dataSourceKey?: string | number;
 }
@@ -740,6 +740,8 @@ export interface WindowedDataState<T> {
   requestWindow: (start: number, end: number) => void;
   /** Retry a previously failed block covering `index`. */
   retryRow: (index: number) => void;
+  /** Keep the edited row cached until the editor closes. */
+  pinRow?: (index: number | null) => void;
   /**
    * Sparse array of length `rowCount` holding each loaded row at its absolute
    * index (holes where rows are not loaded). When present, keyboard
@@ -751,7 +753,18 @@ export interface WindowedDataState<T> {
   loadedRowIndexes?: readonly number[];
 }
 
+/** Shared with structural undo so a restored row returns to its dropped position. */
+export interface SheetRowOrder {
+  current: RowId[];
+  dropped?: RowId[] | null;
+  setDropped?: (order: RowId[] | null) => void;
+}
+
 export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
+  /** @internal Sheet and displayed order for row dragging. */
+  preservedRowOrder?: SheetRowOrder;
+  /** @internal A previous server page is visible while its replacement loads. */
+  staleServerRows?: boolean;
   /** Full sheet data and evaluator supplied by OGrid. */
   validationContext?: IDataValidationContext<T>;
   /** @internal Connects the table's scroll implementation to the grid API. */
@@ -922,6 +935,8 @@ export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
   sheetKey?: string;
   /** @internal Changes when the backend is replaced, independent of the sheet. */
   sourceGeneration?: number;
+  /** @internal Scope for pending edits, dialogs and clipboard reads. */
+  requestKey?: string;
   /** The name by which formulas refer to the sheet that the rows are of. */
   sheetName?: string;
   /** @internal Changes when rows were added, removed or moved from outside, for the selection to stay on its records. */

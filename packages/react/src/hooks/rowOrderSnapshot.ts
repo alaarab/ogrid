@@ -205,7 +205,7 @@ export function applySnapshot<T>(
   getRowId: ((row: T) => unknown) | undefined,
   filterRows: (rows: T[]) => T[],
   order: SnapshotOrder = 'keep',
-  place?: InsertPlace | null,
+  place?: InsertPlace | 'resort' | null,
   needsWholeColumn = false,
 ): { rows: T[]; snapshot: RowOrderSnapshot<T> } | null {
   if (snapshot.data === data) return { rows: snapshot.rows, snapshot };
@@ -254,6 +254,7 @@ export function applySnapshot<T>(
     return { rows: sourceRows, snapshot: { kind: 'ids', data, ids: inOrder.map(([id]) => id), knownIds: new Set(byId.keys()), rows: sourceRows } };
   }
   if (added.length > 0 && order === 'insert') {
+    if (place === 'resort') return null;
     return placeAdded(data, ids, rows, filterRows(added), getRowId, byId, place);
   }
   if (added.length > 0) {

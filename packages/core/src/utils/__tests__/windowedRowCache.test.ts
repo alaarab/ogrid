@@ -231,6 +231,24 @@ describe('WindowedRowCache', () => {
     expect(cache.hasRow(0)).toBe(false);
   });
 
+  it('protects only the edited block until release and still enforces the cache limit', async () => {
+    const { source } = makeSource(1000);
+    const cache = new WindowedRowCache({ dataSource: source, blockSize: 100, maxCachedRows: 200 });
+    cache.ensureRange(0, 200);
+    await flush();
+    cache.pinRow(42);
+    cache.ensureRange(500, 600);
+    await flush();
+    expect(cache.hasRow(0)).toBe(true);
+    expect(cache.hasRow(100)).toBe(false);
+    expect(cache.hasRow(500)).toBe(true);
+    cache.pinRow(null);
+    cache.ensureRange(600, 700);
+    await flush();
+    expect(cache.hasRow(42)).toBe(false);
+    expect(cache.hasRow(500)).toBe(true);
+  });
+
   it('does not evict when maxCachedRows is 0 (unbounded)', async () => {
     const { source } = makeSource(10_000);
     const cache = new WindowedRowCache({ dataSource: source, blockSize: 100, maxCachedRows: 0 });

@@ -120,6 +120,16 @@ All notable changes to OGrid will be documented in this file.
 
 ### Fixed
 
+- An editor that commits late, a menu paste and a validation dialog no longer reach another record, page, sheet or data source than the one they were opened on.
+- Undoing a deleted row puts it back where it was, also after rows were dragged or sorted again. Each sheet keeps its own row order.
+- While the next server page loads, the old rows keep their own formulas. Changing the source and the page together loads once.
+- **While another server page loads**, the previous rows stay visible and read-only. You can still select them with the keyboard or grid API and copy them. Pointer selection resumes when loading finishes.
+- **Data source classes** (`dataSource={new MySource(url)}`) are told apart by the object. Two instances with the same visible fields counted as one, and the grid kept the rows of the first.
+- An editor that answers late, after it was closed or opened again, no longer writes into the cell.
+- With row dragging on, inserting and deleting rows moves formulas and validation with the right rows, also on undo.
+- Dragging or double-clicking the fill handle leaves the hidden cells of a merge alone, as Ctrl+D did.
+- Lazy sources keep the row being edited while you scroll far away, and formulas keep their rows when row or cell dragging is on.
+- Enter in an empty rich select list does nothing instead of choosing an undefined value.
 - **Another data source**: switching sources clears the grid's undo history, unfinished edits, pending cuts, selected rows and formulas typed into it, on every sheet. An undo could write a value of the previous source into the next one when both use the same row ids. Changing pages or refreshing keeps them.
 - **Another sheet**: a paste that waits for the clipboard or for more rows, and a validation prompt, end when you leave the sheet. They could write into the next one.
 - Notes and validation rules that the grid keeps itself stay on their own sheet.
