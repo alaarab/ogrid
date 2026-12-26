@@ -440,7 +440,10 @@ export class Calculator {
       const spill = engine.getSpillRange(col, row, sheet);
       if (spill) this.writeArray(target, cell, sheet, boxOf(spill));
       // It stays an array formula, but has no claim on other cells any more.
-      else if (cell.stored.array !== undefined) cell.stored = cell.stored.with({ array: cell.address });
+      else if (cell.stored.array !== undefined) {
+        cell.stored = cell.stored.with({ array: cell.address });
+        target.content.arrayRanges = undefined;
+      }
     }
   }
 
@@ -498,12 +501,15 @@ export class Calculator {
     const stored = anchor.stored as FormulaValue;
     const array = encodeRange(block);
     // An array formula of the file that nobody edited stays of the kind it was.
-    if (stored.array !== array) anchor.stored = stored.with({ array, dynamic: stored.array === undefined || stored.dynamic });
+    if (stored.array !== array) {
+      anchor.stored = stored.with({ array, dynamic: stored.array === undefined || stored.dynamic });
+      target.content.arrayRanges = undefined;
+    }
     for (let row = block.top; row <= block.bottom; row++) for (let col = block.left; col <= block.right; col++) {
       if (row === anchor.row && col === anchor.col) continue;
       const value = this.engine.getValue(col - 1, row - 1, sheet);
       const cell = target.getCell(row, col);
-      if (!this.isSame(value, cellValueOf(cell.stored))) cell.value = typeof value === 'string' ? value : cellInput(value);
+      if (cell.master === cell && !this.isSame(value, cellValueOf(cell.stored))) cell.setCachedValue(typeof value === 'string' ? value : cellInput(value));
     }
   }
 
@@ -517,7 +523,7 @@ export class Calculator {
           if (isBlank(stored) || stored instanceof FormulaValue || (number === top && col === left)) continue;
           if (this.engine.getSpillRange(col - 1, number - 1, name) || this.engine.hasFormula(col - 1, number - 1, name) || !isBlank(accessor.getCellValue(col - 1, number - 1))) continue;
           const cell = this.target(workbook, name)?.findCell(number, col);
-          if (cell && cell.master === cell) cell.value = null;
+          if (cell && cell.master === cell) cell.setCachedValue(null);
         }
       }
     }

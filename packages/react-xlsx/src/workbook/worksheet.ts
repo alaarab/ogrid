@@ -2,9 +2,9 @@
 // settings; then it is read, and from then on saved from here.
 
 import { absoluteReference } from './definedNames';
-import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseAddress, toRange, type Range, type RangeInput } from './address';
+import { columnNumber, contains, decodeRange, encodeRange, MAX_ROW, parseAddress, toRange, type Range, type RangeInput } from './address';
 import { Column, FormulaValue, setOwnValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
-import { placeKey, translateFormula } from './references';
+import { placeKey } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
 import { runInTurns, runThrough, type Steps } from './steps';
 import { applyMove, hasRoom, type Move } from './structure';
@@ -33,11 +33,14 @@ export class Worksheet {
   fullSize: { rowCount: number; columnCount: number } | undefined;
   /** @internal Fill the part omitted by CSV load limits. */
   restoreCsv?: (copy: Worksheet) => void;
+  /** @internal Explicit assignments, including clears, made before the rest of a CSV is read. */
+  csvEdits?: Set<string>;
   /** @internal Omitted fields still have their original coordinates until the first edit that moves them. */
   materializeCsv(): void {
     if (!this.restoreCsv) return;
     this.restoreCsv(this);
     this.restoreCsv = undefined;
+    this.csvEdits = undefined;
     this.fullSize = undefined;
   }
   /** @internal Print areas and the like that Excel keeps as names of the sheet, as the file has them. */ builtInNames: DefinedName[] = [];
@@ -249,6 +252,10 @@ export class Worksheet {
 
   /** Copy a row `count` times below itself, over what is there or (with `insert`) in new rows. */
   duplicateRow(number: number, count = 1, insert = false): void {
+    if (!Number.isInteger(number) || number < 1 || !Number.isInteger(count) || count < 0 || number + count > MAX_ROW) {
+      throw new RangeError('Invalid row duplication range');
+    }
+    if (!count) return;
     this.materializeCsv();
     if (insert) this.shift('row', number + 1, count);
     const source = this.getRow(number);
@@ -262,12 +269,7 @@ export class Worksheet {
         const to = row.getCell(from.col);
         if (to.master !== to) continue;
         const { stored } = from;
-        // Relative references move along, as when copying in Excel.
-        to.stored = stored instanceof FormulaValue ? stored.with({
-          source: translateFormula(stored.textAt(from.row, from.col), i, 0),
-          result: null,
-          ...(stored.array ? { array: encodeAddress(to.row, to.col) } : {}),
-        }) : stored;
+        to.stored = stored instanceof FormulaValue ? stored.copyTo(from, to) : stored;
         to.styleId = from.styleId;
       }
       for (const range of merges) if (!this.content.merges.crosses({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
@@ -378,6 +380,7 @@ export class Worksheet {
   fillFormula(range: RangeInput, formula: string, results?: readonly FormulaResult[] | ReadonlyArray<readonly FormulaResult[]> | ((row: number, column: number) => FormulaResult | undefined), shareType: 'shared' | 'array' = 'shared'): void {
     const area = toRange([range]);
     const { top, left, bottom, right } = area;
+    if (shareType === 'array') this.materializeCsv();
     const text = toFileFormula(formula);
     const source: SharedFormula = { row: top, col: left, text };
     const resultAt = (row: number, col: number): FormulaResult | undefined => {
@@ -390,7 +393,8 @@ export class Worksheet {
       const cell = this.getCell(row, col);
       const result = resultAt(row, col);
       if (shareType === 'array') {
-        cell.value = row === top && col === left ? { formula, shareType, ref: encodeRange(area), ...(result === undefined ? {} : { result }) } : result;
+        if (row === top && col === left) cell.value = { formula, shareType, ref: encodeRange(area), ...(result === undefined ? {} : { result }) };
+        else if (cell.master === cell) cell.setCachedValue(result);
         continue;
       }
       // Set through the cell, so that dates and errors are stored as they should be.
@@ -410,6 +414,7 @@ export class Worksheet {
     const { merges } = this.content;
     if (area.top === area.bottom && area.left === area.right) return;
     if (merges.crosses(area)) throw new Error(`Cannot merge ${encodeRange(area)}: part of it is already merged`);
+    this.materializeCsv();
     const master = this.getCell(area.top, area.left);
     // Borders are drawn from the cells of the block, so each has the look. A block can also be a whole sheet, with billions of them.
     if (master.styleId && (area.bottom - area.top + 1) * (area.right - area.left + 1) <= STYLED_BLOCK) {

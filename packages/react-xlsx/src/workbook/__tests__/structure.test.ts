@@ -87,6 +87,31 @@ describe('formulas follow', () => {
  * A shared formula is an economy: whatever happens to the sheet, its cells
  * have to end up with the same formulas as if each had been typed.
  */
+test('invalid duplication leaves the source, destinations and references untouched', () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('S');
+  sheet.addRow(['old', { formula: 'A1', result: 'old' }]);
+  expect(() => sheet.duplicateRow(0, 1, true)).toThrow(RangeError);
+  expect(() => sheet.duplicateRow(1_048_575, 2)).toThrow(RangeError);
+  expect(() => sheet.duplicateRow(1, 1.5)).toThrow(RangeError);
+  expect(sheet.rowCount).toBe(1);
+  expect(sheet.getCell('A1').value).toBe('old');
+  expect(sheet.getCell('B1').formula).toBe('A1');
+});
+
+test('duplicating a what-if anchor copies its displayed value without duplicating the table', () => {
+  const book = new Workbook();
+  book.addWorksheet('S').getCell('D2').value = 17;
+  const imported = readXlsx(patch(writeXlsx(book), {
+    'xl/worksheets/sheet1.xml': xml => xml.replace('<v>17</v>', '<f t="dataTable" ref="D2:D4" r1="B1"/><v>17</v>'),
+  }));
+  imported.getWorksheet('S')!.duplicateRow(2);
+  const out = readXlsx(writeXlsx(imported)).getWorksheet('S')!;
+  expect(out.getCell('D2').stored).toMatchObject({ attrs: { t: 'dataTable', ref: 'D2:D4' } });
+  expect(out.getCell('D3').value).toBe(17);
+  expect(out.getCell('D3').formula).toBeUndefined();
+});
+
 test('duplicating a row discards the old result of a translated formula', () => {
   const book = new Workbook();
   const sheet = book.addWorksheet('S');
@@ -105,9 +130,9 @@ for (const dynamic of [true, false]) for (const vertical of [true, false]) {
     const sheet = book.addWorksheet('S');
     const ref = vertical ? 'A1:A3' : 'A1:C1';
     const formula = dynamic ? (vertical ? 'SEQUENCE(3)' : 'SEQUENCE(1,3)') : '1+1';
-    sheet.getCell('A1').value = { formula, shareType: 'array', ref, dynamic, result: dynamic ? 1 : 2 };
     sheet.getCell(vertical ? 'A2' : 'B1').value = 2;
     sheet.getCell(vertical ? 'A3' : 'C1').value = dynamic ? 3 : 2;
+    sheet.getCell('A1').value = { formula, shareType: 'array', ref, dynamic, result: dynamic ? 1 : 2 };
     sheet.getCell(vertical ? 'A4' : 'D1').value = 'end';
     const doc = new XlsxWorkbookDocument(readXlsx(writeXlsx(book)), { headerRow: 'none' });
     const saved = async () => readXlsx(new Uint8Array(await (await doc.toBlob()).arrayBuffer())).getWorksheet('S')!;
@@ -130,6 +155,95 @@ for (const dynamic of [true, false]) for (const vertical of [true, false]) {
     await checkDeleted();
   });
 }
+
+test('initial spill results stay with their formula through recalculation, undo and redo', () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('S');
+  sheet.getCell('A1').value = 10;
+  sheet.getCell('B1').value = { formula: 'SEQUENCE(1,3,A1)', shareType: 'array', dynamic: true, ref: 'B1:D1', result: 10 };
+  sheet.getCell('C1').value = 11;
+  sheet.getCell('D1').value = 12;
+  const doc = new XlsxWorkbookDocument(readXlsx(writeXlsx(book)), { headerRow: 'none' });
+  const check = (start: number) => {
+    const out = readXlsx(writeXlsx(doc.toWorkbook())).getWorksheet('S')!;
+    expect(out.getCell('B1').value).toMatchObject({ ref: 'B1:D1', result: start, dynamic: true });
+    expect([out.getCell('C1').value, out.getCell('D1').value]).toEqual([start + 1, start + 2]);
+  };
+  check(10);
+  doc.setCellValues('S', [{ rowId: 0, columnId: 'A', value: 20 }]);
+  check(20);
+  doc.undo('S');
+  check(10);
+  doc.redo('S');
+  check(20);
+  doc.setCellValues('S', [{ rowId: 0, columnId: 'B', value: '' }]);
+  const children = () => {
+    const out = doc.toWorkbook().getWorksheet('S')!;
+    return [out.getCell('C1').value, out.getCell('D1').value];
+  };
+  expect(children()).toEqual([null, null]);
+  doc.undo('S');
+  check(20);
+  doc.redo('S');
+  expect(children()).toEqual([null, null]);
+  sheet.getCell('C1').value = 99;
+  expect(sheet.getCell('B1').value).toMatchObject({ ref: 'B1' });
+  expect(sheet.getCell('D1').value).toBeNull();
+});
+
+test('overwriting an array child releases the block before its anchor is deleted', () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('S');
+  sheet.fillFormula('A1:A3', 'SEQUENCE(3)', [1, 2, 3], 'array');
+  for (const copy of [readXlsx(writeXlsx(book)), book]) {
+    const data = copy.getWorksheet('S')!;
+    data.getCell('A2').value = 99;
+    expect(data.getCell('A1').value).toMatchObject({ ref: 'A1' });
+    expect(data.getCell('A3').value).toBeNull();
+    data.deleteRows(1);
+    expect(readXlsx(writeXlsx(copy)).getWorksheet('S')!.getCell('A1').value).toBe(99);
+  }
+});
+
+test('an explicit value inside an uncached array also survives deleting its anchor', () => {
+  const sheet = new Workbook().addWorksheet('S');
+  sheet.getCell('A1').value = { formula: 'SEQUENCE(1,3)', shareType: 'array', ref: 'A1:C1', dynamic: true };
+  sheet.getCell('B1').value = 99;
+  sheet.deleteColumns(1);
+  expect(sheet.getCell('A1').value).toBe(99);
+});
+
+test('table growth at the last row and column fails before changing records', () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('S');
+  const table = sheet.addTable({ name: 'Records', ref: 'XFD1048575', columns: [{ name: 'Name' }], rows: [['old']] });
+  expect(() => table.addRow(['new'], 0)).toThrow(RangeError);
+  expect(() => table.addColumn({ name: 'Extra' }, ['new'], 0)).toThrow(RangeError);
+  expect(() => { table.totalsRow = true; }).toThrow(RangeError);
+  expect(table.totalsRow).toBe(false);
+  expect(table.columns.map(column => column.name)).toEqual(['Name']);
+  expect(table.rows).toEqual([['old']]);
+  const saved = readXlsx(writeXlsx(book)).getWorksheet('S')!;
+  expect(saved.getCell('XFD1048576').value).toBe('old');
+  expect(saved.getTable('Records')!.ref).toBe('XFD1048575:XFD1048576');
+});
+
+test('a row splice moves horizontal merges and rejects a partial merge before writing', () => {
+  const book = new Workbook();
+  const sheet = book.addWorksheet('S');
+  const row = sheet.addRow(['x', 'Title']);
+  sheet.mergeCells('B1:C1');
+  row.splice(1, 0, 'new');
+  expect(sheet.merges).toEqual(['C1:D1']);
+  expect(() => row.splice(4, 0, 'inside')).toThrow();
+  sheet.mergeCells('E1:E2');
+  expect(() => row.splice(1, 1)).toThrow();
+  expect(row.getCell(1).value).toBe('new');
+  row.splice(1, 1, 'replacement');
+  const saved = readXlsx(writeXlsx(book)).getWorksheet('S')!;
+  expect(saved.merges).toEqual(['C1:D1', 'E1:E2']);
+  expect(['A1', 'B1', 'C1', 'D1'].map(at => saved.getCell(at).value)).toEqual(['replacement', 'x', 'Title', 'Title']);
+});
 
 test('what-if tables follow rows and columns and mark deleted inputs', () => {
   const book = new Workbook();

@@ -1,9 +1,8 @@
 // Excel tables: a named range with columns, filter buttons and a total row.
 // The rows are the sheet's own cells, so a table never disagrees with them.
 
-import { decodeAddress, encodeRange, type Range } from './address';
+import { decodeAddress, encodeRange, MAX_COLUMN, MAX_ROW, type Range } from './address';
 import { FormulaValue, type Cell, type Stored } from './cells';
-import { translateFormula } from './references';
 import type { Link } from './sheetContent';
 import { moveFilter, moveRange, type ShiftMove } from './structure';
 import { columnReference, type TableMove } from './tableReferences';
@@ -44,7 +43,8 @@ interface Snapshot {
   metadata?: Record<string, string>;
 }
 
-function restoreAnnotations(cell: Cell, { link, note, thread, metadata }: Snapshot): void {
+function restoreStyleAndAnnotations(cell: Cell, { styleId, link, note, thread, metadata }: Snapshot): void {
+  cell.styleId = styleId;
   const { links, notes, threads, cellMetadata } = cell.worksheet.content;
   if (link) links.set(cell, link);
   if (note) notes.cells.set(cell, note);
@@ -89,6 +89,7 @@ export class Table {
     const style = { theme: 'TableStyleMedium2', showFirstColumn: false, showLastColumn: false, showRowStripes: false, showColumnStripes: false, ...options.style };
     const range = { top: row, left: col, bottom: row, right: col + columns.length - 1 };
     const table = new Table(worksheet, options.name, range, columns.map((column) => ({ ...column })), { ...options, style });
+    table.checkBounds(table.firstRow + Math.max(1, rows.length) - 1 + Number(table.hasTotals), range.right);
     // Excel can't open a table without a data row.
     table.store(rows.length ? rows.map((values) => columns.map((_, i) => values[i])) : [columns.map(() => null)]);
     return table;
@@ -115,7 +116,11 @@ export class Table {
   get totalsRow(): boolean { return this.hasTotals; }
   set totalsRow(on: boolean) {
     if (on === this.hasTotals) return;
+    if (on) this.checkBounds(this.range.bottom + 1, this.range.right);
     this.change(() => { this.hasTotals = on; });
+  }
+  private checkBounds(bottom: number, right: number): void {
+    if (bottom > MAX_ROW || right > MAX_COLUMN) throw new RangeError(`Table ${this.name} would extend beyond the sheet`);
   }
   private get firstRow(): number { return this.range.top + (this.headerRow ? 1 : 0); }
   private get lastRow(): number { return this.range.bottom - (this.hasTotals ? 1 : 0); }
@@ -151,6 +156,7 @@ export class Table {
       if (cell) {
         cell.value = null;
         cell.note = undefined;
+        cell.styleId = cell.owner.defaultStyleIdAt(col);
       }
     }
   }
@@ -171,10 +177,9 @@ export class Table {
         if (value && typeof value === 'object' && 'stored' in value) {
           const { stored } = value;
           cell.value = null;
-          cell.stored = stored instanceof FormulaValue && typeof stored.source === 'string'
-            ? stored.with({ source: translateFormula(stored.source, row - value.row, left + i - value.col) }) : stored;
-          cell.styleId = value.styleId;
-          restoreAnnotations(cell, value);
+          const moved = row !== value.row || cell.col !== value.col;
+          cell.stored = moved && stored instanceof FormulaValue ? stored.copyTo(value, cell) : stored;
+          restoreStyleAndAnnotations(cell, value);
         } else style(cell, column.style).value = value;
       });
       row++;
@@ -206,20 +211,22 @@ export class Table {
     this.store(rows);
     this.columns.forEach((column, i) => {
       const saved = labels.get(column);
-      if (saved?.header) restoreAnnotations(this.worksheet.getCell(top, left + i), saved.header);
-      if (this.hasTotals && saved?.total) restoreAnnotations(this.worksheet.getCell(this.range.bottom, left + i), saved.total);
+      if (saved?.header) restoreStyleAndAnnotations(this.worksheet.getCell(top, left + i), saved.header);
+      if (this.hasTotals && saved?.total) restoreStyleAndAnnotations(this.worksheet.getCell(this.range.bottom, left + i), saved.total);
     });
     this.worksheet.workbook.followTables([this]);
   }
 
   /** Add a data row at the end, or before a zero-based index. The table grows down over what is below it. */
   addRow(values: readonly CellInput[], index?: number): void {
+    this.checkBounds(this.range.bottom + 1, this.range.right);
     this.change((rows) => { rows.splice(index ?? rows.length, 0, [...values]); });
   }
   removeRows(index: number, count = 1): void {
     this.change((rows) => { rows.splice(index, count); });
   }
   addColumn(column: TableColumn, values: readonly CellInput[], index = this.columns.length): void {
+    this.checkBounds(this.range.bottom, this.range.right + 1);
     if (this.columns.some(({ name }) => name.toLowerCase() === column.name.toLowerCase())) throw new Error(`Table ${this.name} already has a column ${column.name}`);
     this.change((rows) => {
       this.columns.splice(index, 0, { ...column });

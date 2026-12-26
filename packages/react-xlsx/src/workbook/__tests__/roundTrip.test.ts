@@ -84,6 +84,37 @@ describe('cell values', () => {
 });
 
 describe('looks', () => {
+  test('table header and total styles follow their columns and new cells start with their own style', () => {
+    const book = new Workbook();
+    const sheet = book.addWorksheet('Data');
+    sheet.addTable({ name: 'Names', ref: 'A1', columns: [{ name: 'Name' }], rows: [['Ada']], totalsRow: true });
+    sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFF0000' } };
+    sheet.getCell('A2').numFmt = '0.000';
+    sheet.getCell('A3').font = { bold: true };
+    const imported = again(book);
+    const data = first(imported);
+    data.getTable('Names')!.addColumn({ name: 'Index', style: { numFmt: '0.00' } }, [1], 0);
+    const out = first(again(imported));
+    expect(out.getCell('B1').fill).toMatchObject({ fgColor: { argb: 'FFFF0000' } });
+    expect(out.getCell('B2').numFmt).toBe('0.000');
+    expect(out.getCell('B3').font?.bold).toBe(true);
+    expect(out.getCell('A1').fill ?? {}).not.toMatchObject({ fgColor: { argb: 'FFFF0000' } });
+    expect(out.getCell('A2').numFmt).toBe('0.00');
+    expect(out.getCell('A3').font?.bold).not.toBe(true);
+  });
+
+  test('moved table formulas do not keep a result from another row', () => {
+    const book = new Workbook();
+    const sheet = book.addWorksheet('Data');
+    sheet.getCell('C2').value = 10;
+    sheet.getCell('C3').value = 20;
+    const table = sheet.addTable({ name: 'Amounts', ref: 'A1', columns: [{ name: 'Value' }], rows: [[{ formula: 'C2', result: 10 }]] });
+    table.addRow(['new'], 0);
+    const moved = first(again(book)).getCell('A3');
+    expect(moved.formula).toBe('C3');
+    expect([20, undefined]).toContain(moved.result);
+  });
+
   const style: CellStyle = {
     numFmt: '#,##0.00 "kg"',
     font: { name: 'Arial', size: 9, bold: true, italic: true, underline: 'double', strike: true, color: { argb: 'FF112233' }, family: 2 },

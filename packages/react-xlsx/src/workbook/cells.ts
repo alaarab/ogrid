@@ -43,6 +43,16 @@ export class FormulaValue {
     const { source } = this;
     return typeof source === 'string' ? source : translateFormula(source.text, row - source.row, col - source.col);
   }
+  /** Copy a single cell, without carrying over a result or a claim on other cells. */
+  copyTo(from: { row: number; col: number }, to: Cell): Stored {
+    // A what-if table has no formula that can be copied independently.
+    if (this.attrs?.t === 'dataTable') return this.result;
+    return this.with({
+      source: translateFormula(this.textAt(from.row, from.col), to.row - from.row, to.col - from.col),
+      result: null,
+      ...(this.array ? { array: to.address } : {}),
+    });
+  }
   with(changes: Partial<Pick<FormulaValue, 'source' | 'result' | 'array' | 'dynamic' | 'attrs'>>): FormulaValue {
     const next = { source: this.source, result: this.result, array: this.array, dynamic: this.dynamic, attrs: this.attrs, ...changes };
     return new FormulaValue(next.source, next.result, next.array, next.dynamic, next.attrs);
@@ -130,6 +140,13 @@ export class Cell {
   set value(input: CellInput) {
     const { master } = this;
     if (master !== this) { master.value = input; return; }
+    this.worksheet.content.releaseArrayAt(this, input);
+    if (this.worksheet.restoreCsv) (this.worksheet.csvEdits ??= new Set()).add(this.address);
+    this.setCachedValue(input);
+  }
+
+  /** @internal Populate an imported field or formula result without recording a user edit. */
+  setCachedValue(input: CellInput): void {
     const { content, workbook } = this.worksheet;
     if (input && typeof input === 'object' && 'hyperlink' in input) {
       content.links.set(this, { target: input.hyperlink, ...(input.tooltip ? { tooltip: input.tooltip } : {}) });
@@ -138,6 +155,7 @@ export class Cell {
     content.cellMetadata.delete(this);
     content.edited = true;
     this.stored = this.store(input, workbook.properties.date1904 === true);
+    if (this.stored instanceof FormulaValue && this.stored.array) content.trackArray(this.stored.array, this.stored.result !== null);
   }
 
   private store(input: Exclude<CellInput, { hyperlink: string }>, date1904: boolean): Stored {
@@ -327,8 +345,10 @@ export class Row {
   }
   /** @internal The look of a cell, or the one it would get from the row and the column. */
   styleIdAt(col: number): number {
-    const cell = this.cells[col - 1];
-    if (cell) return cell.styleId;
+    return this.cells[col - 1]?.styleId ?? this.defaultStyleIdAt(col);
+  }
+  /** @internal The style inherited from this row and column. */
+  defaultStyleIdAt(col: number): number {
     const { content, workbook: { styles } } = this.worksheet;
     const columnStyle = content.columns.at(col)?.styleId ?? 0;
     return this.styleId && columnStyle && this.styleId !== columnStyle ? styles.add({ ...styles.get(columnStyle), ...styles.get(this.styleId) }) : this.styleId || columnStyle;
@@ -371,11 +391,18 @@ export class Row {
   }
   /** Takes a list from column A on, a list whose index 0 is empty, or an object by column key. */
   set values(values: RowValues | undefined | null) {
+    // A new row may supply the initial results of an array started in a previous row.
+    const initial = !this.cells.length && !this.worksheet.part && !this.worksheet.restoreCsv;
     for (const cell of this.cells) setOwnValue(cell, null);
     if (!values) return;
     if (Array.isArray(values)) {
       const from = 0 in values ? 1 : 0;
-      values.forEach((value, i) => { if (value !== undefined) setOwnValue(this.getCell(i + from), value); });
+      values.forEach((value, i) => {
+        if (value === undefined) return;
+        const cell = this.getCell(i + from);
+        if (initial && cell.master === cell) cell.setCachedValue(value);
+        else setOwnValue(cell, value);
+      });
       return;
     }
     const keyed = values as { readonly [key: string]: CellInput };
@@ -384,9 +411,22 @@ export class Row {
 
   /** Remove cells from a column on, closing the gap, and put values in their place. Only this row moves. */
   splice(start: number, count: number, ...insert: CellInput[]): void {
+    if (!count && !insert.length) return;
+    const { links, notes, threads, cellMetadata, merges } = this.worksheet.content;
+    const delta = insert.length - count;
+    const ranges = merges.list.flatMap(range => {
+      if (range.top > this.number || range.bottom < this.number || range.right < start || (!delta && range.left >= start + count)) return [range];
+      if (range.top !== range.bottom || range.left < start || (range.left < start + count && range.right >= start + count)) {
+        throw new Error('Cannot splice part of a merged block');
+      }
+      if (range.right < start + count) return [];
+      if (range.right + delta > MAX_COLUMN) throw new RangeError('Splice would push a merge off the sheet');
+      return [{ ...range, left: range.left + delta, right: range.right + delta }];
+    });
     this.worksheet.materializeCsv();
-    const { links, notes, threads } = this.worksheet.content;
-    const besides = [links, notes.cells, threads] as const;
+    if (Math.max(start + insert.length - 1, this.cells.length + delta) > MAX_COLUMN) throw new RangeError('Splice would push cells off the sheet');
+    if (merges.size) merges.replace(ranges);
+    const besides = [links, notes.cells, threads, cellMetadata] as const;
     const moved = this.cells.slice(start - 1);
     const kept = moved.slice(count).map((cell) => cell && { cell, stored: cell.stored, styleId: cell.styleId, besides: besides.map((map) => map.get(cell)) });
     for (const cell of moved) if (cell) for (const map of besides) map.delete(cell);

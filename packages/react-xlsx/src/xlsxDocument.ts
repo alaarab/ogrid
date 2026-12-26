@@ -20,7 +20,6 @@ import { cellKey, mapSheet, sheetToGridData, sizeWithRoom, usedExtent, type Shee
 import { sameValue, setOrDelete, SheetState, type SheetEdits, type SheetView, type XlsxSheetState } from './sheetState';
 import { saveXlsx, type Cell, type Workbook, type Worksheet, type WorksheetView } from './workbook';
 import { encodeAddress, intersects, MAX_COLUMN, MAX_ROW, type Range } from './workbook/address';
-import { FormulaValue } from './workbook/cells';
 import { moveIndex, moveSpan } from './workbook/references';
 import { runInTurns, runThrough, type Steps } from './workbook/steps';
 import { pxToColumnWidth } from './workbook/units';
@@ -906,7 +905,7 @@ export class XlsxWorkbookDocument {
     // What an array formula filled goes with it. It comes first, as somebody can have put something there.
     for (const { cell } of changes) {
       const block = isCalculated(cell.stored) ? arrayBlock(cell.stored) : undefined;
-      if (block) clearCells(sheet, block);
+      if (block) sheet.content.clearArrayChildren(block);
     }
     // An array formula gives up its block when somebody put something in there. Nothing is to fill the block again.
     const isInside = ({ row, col }: Cell, { anchorRow, anchorCol, endRow, endCol }: ISpillRange) => row > anchorRow && row <= endRow + 1 && col > anchorCol && col <= endCol + 1;
@@ -914,7 +913,7 @@ export class XlsxWorkbookDocument {
       const anchor = sheet.findCell(range.anchorRow + 1, range.anchorCol + 1);
       const inside = changes.filter(({ cell }) => isInside(cell, range));
       if (!anchor || !isCalculated(anchor.stored) || inside.some(({ cell }) => cell === anchor) || inside.every(({ value }) => isBlank(value))) continue;
-      clearCells(sheet, { top: range.anchorRow + 1, left: range.anchorCol + 1, bottom: range.endRow + 1, right: range.endCol + 1 });
+      sheet.content.clearArrayChildren({ top: range.anchorRow + 1, left: range.anchorCol + 1, bottom: range.endRow + 1, right: range.endCol + 1 });
       anchor.stored = anchor.stored.with({ array: anchor.address });
     }
     const formulas = new FileFormulas(sheet);
@@ -927,14 +926,15 @@ export class XlsxWorkbookDocument {
       }
       // The grid shows a link's text only, so nobody would see that new text still leads to the old address.
       cell.hyperlink = undefined;
+      // The block changes above already account for edits, including those replayed by undo and redo.
       // Excel can't open a file with a formula it can't parse, such as one somebody didn't finish.
-      if (formula !== undefined) cell.value = formulas.write(formula, cell.row, cell.col);
-      else cell.value = isKeptText(value) ? value.slice(1) : cellInput(value);
+      if (formula !== undefined) cell.setCachedValue(formulas.write(formula, cell.row, cell.col));
+      else cell.setCachedValue(isKeptText(value) ? value.slice(1) : cellInput(value));
     }
     for (const range of changedMerges(mergesNow, mergesBefore)) {
       // One the grid can't show, such as a block that starts in the header row.
       merges.removeCrossing(range);
-      clearCells(sheet, range, true);
+      clearCells(sheet, range);
       merges.add(range);
     }
     return changes.map(({ cell, value }) => ({ cell, isKept: isKeptText(value) }));
@@ -994,10 +994,10 @@ function moveView({ widths, heights, frozen }: SheetView, axis: StructureAxis, a
 }
 
 /** Empty a block except for its first cell. */
-function clearCells(sheet: Worksheet, { top, left, bottom, right }: Range, withFormulas = false): void {
+function clearCells(sheet: Worksheet, { top, left, bottom, right }: Range): void {
   for (const { cells, number } of sheet.content.rows.within(top, bottom)) {
     for (const cell of cells.slice(left - 1, right)) {
-      if (cell && cell.stored !== null && (number > top || cell.col > left) && (withFormulas || !(cell.stored instanceof FormulaValue))) cell.value = null;
+      if (cell && cell.stored !== null && (number > top || cell.col > left)) cell.setCachedValue(null);
     }
   }
 }

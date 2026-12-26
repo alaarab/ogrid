@@ -4,7 +4,7 @@
 // they are read or saved.
 
 import { encodeRange, MAX_COLUMN, MAX_ROW, parseRange, parseRanges, type Range } from './address';
-import { FormulaValue, setOwnValue, type Cell, type SharedFormula, type Stored } from './cells';
+import { FormulaValue, type Cell, type SharedFormula, type Stored } from './cells';
 import { shiftDrawing } from './drawing';
 import { followCells, mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type CellPlaces, type ReferenceEnd } from './references';
 import type { SheetContent } from './sheetContent';
@@ -133,11 +133,7 @@ function followFormulas(content: SheetContent, move: Move): void {
       const range = parseRange(array);
       if (range && moveIndex(cell[shift.axis], shift.at, shift.count) === undefined) {
         // The owner is going away. Its cached children still have their original addresses.
-        for (const { cells } of content.rows.within(range.top, range.bottom)) {
-          for (const child of cells.slice(range.left - 1, range.right)) {
-            if (child && child.stored !== null && !(child.stored instanceof FormulaValue)) setOwnValue(child, null);
-          }
-        }
+        content.clearArrayChildren(range);
         continue;
       }
       if (range) array = encodeRange(moveRange(range, shift) ?? range);
@@ -246,6 +242,7 @@ function moveCells(content: SheetContent, { axis, at, count }: ShiftMove): void 
 
 function moveSheet(content: SheetContent, move: ShiftMove): void {
   const { axis, at, count } = move;
+  content.arrayRanges = undefined;
   moveCells(content, move);
   content.merges.replace(content.merges.list.flatMap((range) => {
     const next = moveRange(range, move);
