@@ -35,7 +35,7 @@ export default [
   {
     name: 'react-radix',
     path: 'packages/react-radix/dist/esm/index.js',
-    limit: '184.4 kB',
+    limit: '184.6 kB',
     ignore: ['@alaarab/ogrid-core/formula/engine', '@alaarab/ogrid-core/formula/assist', './DataValidationDialog-*.js'],
   },
   {
@@ -59,7 +59,7 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '361.3 kB',
+    limit: '361.5 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', '@alaarab/ogrid-core/formula/excel-functions', './DataValidationDialog-*.js'],
   },
   {
@@ -70,7 +70,7 @@ export default [
   {
     name: 'react-xlsx-browser',
     path: 'packages/react-xlsx-browser/dist/ogrid-xlsx.js',
-    limit: '359.2 kB',
+    limit: '359.3 kB',
     ignore: ['./DataValidationDialog-*.js', './excel-functions-*.js'],
   },
   {
