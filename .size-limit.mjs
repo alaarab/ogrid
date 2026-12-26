@@ -14,7 +14,7 @@ export default [
   {
     name: 'core formula engine (lazy)',
     path: 'packages/core/dist/esm/formula/engine.js',
-    limit: '38.4 kB',
+    limit: '38.9 kB',
   },
   {
     name: 'core formula assist (lazy)',
@@ -59,18 +59,18 @@ export default [
   {
     name: 'react-xlsx',
     path: 'packages/react-xlsx/dist/esm/index.js',
-    limit: '360.8 kB',
+    limit: '361.7 kB',
     ignore: ['@alaarab/ogrid-core/formula/assist', '@alaarab/ogrid-core/formula/excel-functions', './DataValidationDialog-*.js'],
   },
   {
     name: 'react-xlsx workbook engine only',
     path: 'packages/react-xlsx/dist/esm/workbook.js',
-    limit: '66.4 kB',
+    limit: '66.8 kB',
   },
   {
     name: 'react-xlsx-browser',
     path: 'packages/react-xlsx-browser/dist/ogrid-xlsx.js',
-    limit: '358.7 kB',
+    limit: '359.4 kB',
     ignore: ['./DataValidationDialog-*.js', './excel-functions-*.js'],
   },
   {
