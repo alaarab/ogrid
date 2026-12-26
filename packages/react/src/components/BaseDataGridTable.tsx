@@ -14,6 +14,7 @@ import { useHidingContextMenu } from '../hooks/useHidingContextMenu';
 import { useFreezeContextMenu } from '../hooks/useFreezeContextMenu';
 import { useCellNotes } from '../hooks/useCellNotes';
 import { useInstanceId } from '../hooks/useInstanceId';
+import { useLatestRef } from '../hooks/useLatestRef';
 import type { useGridDragDrop, UseGridDragDropParams, UseGridDragDropResult } from '../hooks/useGridDragDrop';
 import { CellErrorBoundary } from './CellErrorBoundary';
 import { ValidationDialogBoundary } from './ValidationDialogBoundary';
@@ -180,7 +181,10 @@ export function BaseDataGridTableContent<T>(
     addStickyPosition: primitives.addStickyPosition,
   });
 
-  const [validationEditor, setValidationEditor] = React.useState<{ columnIds: string[]; rows: number[]; formulaOffset?: { col: number; row: number }; rule?: import('@alaarab/ogrid-core').IDataValidationRule } | null>(null);
+  const context = o.validation.editKey;
+  const [validationEditor, setValidationEditor] = React.useState<{ context?: string; columnIds: string[]; rows: number[]; formulaOffset?: { col: number; row: number }; rule?: import('@alaarab/ogrid-core').IDataValidationRule } | null>(null);
+  if (validationEditor && validationEditor.context !== context) setValidationEditor(null);
+  const currentEditor = useLatestRef(validationEditor);
   const openValidationEditor = () => {
     const active = o.interaction.activeCell;
     const range = o.interaction.selectionRange ?? (active ? { startRow: active.rowIndex, endRow: active.rowIndex, startCol: active.columnIndex - colOffset, endCol: active.columnIndex - colOffset } : null);
@@ -196,11 +200,11 @@ export function BaseDataGridTableContent<T>(
     const rule = item !== undefined ? o.validation.validator.ruleFor(item, columnIds[0] ?? '', rows[0] ?? 0) : undefined;
     const originCol = rule?.anchor?.columnId ?? rule?.columnIds[0];
     const formulaOffset = { col: o.layout.flatColumns.findIndex((c) => c.columnId === columnIds[0]) - Math.max(0, o.layout.flatColumns.findIndex((c) => c.columnId === originCol)), row: rows.reduce((min, row) => Math.min(min, row), Infinity) - (rule?.anchor?.row ?? rule?.rows?.start ?? 0) };
-    setValidationEditor({ columnIds, rows, formulaOffset, rule: rule as import('@alaarab/ogrid-core').IDataValidationRule | undefined });
+    setValidationEditor({ context, columnIds, rows, formulaOffset, rule: rule as import('@alaarab/ogrid-core').IDataValidationRule | undefined });
   };
   const closeValidation = () => validationEditor ? setValidationEditor(null) : o.validation.respond(false);
   const applyValidation = (rule: import('@alaarab/ogrid-core').IDataValidationRule | undefined) => {
-    if (!validationEditor) return;
+    if (!validationEditor || validationEditor !== currentEditor.current) return;
     let rules = o.validation.rules;
     const rows = [...validationEditor.rows].sort((a, b) => a - b);
     const anchor = { columnId: validationEditor.columnIds[0] ?? '', row: rows[0] ?? 0 };
@@ -241,18 +245,18 @@ export function BaseDataGridTableContent<T>(
     colOffset,
     wrapperRef,
     containerRef: tableContainerRef,
-    rowDragging: gridProps.rowDragging && !windowed,
+    rowDragging: gridProps.rowDragging && !windowed && !gridProps.staleServerRows,
     onRowOrderChange: gridProps.onRowOrderChange,
     sorted,
-    rangeMove: gridProps.rangeMove,
+    rangeMove: !gridProps.staleServerRows && gridProps.rangeMove,
     selectionRange,
     selectedRowIds,
     activeCell: interaction.activeCell,
     setActiveCell: interaction.setActiveCell,
     setSelectionRange: interaction.setSelectionRange,
     moveRangeTo: interaction.moveRangeTo,
-    cellDrop: gridProps.cellDrop,
-    onCellDrop: gridProps.onCellDrop,
+    cellDrop: !gridProps.staleServerRows && gridProps.cellDrop,
+    onCellDrop: gridProps.staleServerRows ? undefined : gridProps.onCellDrop,
     dropTextAt: interaction.dropTextAt,
     recordAction: o.recordAction,
   });
@@ -564,7 +568,7 @@ export function BaseDataGridTableContent<T>(
                     popoverAnchorEl={o.editing.popoverAnchorEl}
                     pendingEditorValue={o.editing.pendingEditorValue}
                     onRowHeaderPointerDown={o.handleRowHeaderPointerDown}
-                    rowDragging={!!gridProps.rowDragging && useDragDrop !== useDisabledDragDrop && !sorted && !windowed}
+                    rowDragging={!!gridProps.rowDragging && useDragDrop !== useDisabledDragDrop && !sorted && !windowed && !gridProps.staleServerRows}
                     onRowDragStart={dragDrop.handleRowDragStart}
                     formulaVersion={gridProps.formulaVersion}
                     conditionalFormat={gridProps.conditionalFormat}
@@ -690,7 +694,7 @@ export function BaseDataGridTableContent<T>(
               hiding={hidingMenu}
               freeze={freezeMenu}
               notes={cellNotes.menu}
-              onDataValidation={gridProps.allowValidationEditing ? openValidationEditor : undefined}
+              onDataValidation={gridProps.allowValidationEditing && !gridProps.staleServerRows ? openValidationEditor : undefined}
             />
             </div>,
             (getContextMenuPortalTarget ?? getOverlayContainer)(wrapperRef.current)

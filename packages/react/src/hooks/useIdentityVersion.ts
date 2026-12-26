@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 /**
  * Returns a number that increments when `value` is swapped for a different
@@ -13,21 +13,14 @@ import { useEffect, useRef, useState } from 'react';
  * whose properties are all identical to the previous one's).
  */
 export function useIdentityVersion<V>(value: V, isSame?: (prev: V, next: V) => boolean): number {
-  const [version, setVersion] = useState(0);
-  const lastRef = useRef(value);
-  const stableRef = useRef(true);
-
-  // Runs after every render on purpose: it compares identities across renders.
-  useEffect(() => {
-    if (value === lastRef.current || isSame?.(lastRef.current, value)) {
-      lastRef.current = value;
-      stableRef.current = true;
-      return;
-    }
-    const wasStable = stableRef.current;
-    lastRef.current = value;
-    stableRef.current = false;
-    if (wasStable) setVersion((v) => v + 1);
+  // Derive the version now, but compare only with committed renders. A
+  // render restarted to drop old rows must see the same version again.
+  const last = useRef({ value, stable: true, version: 0 });
+  const before = last.current;
+  const stable = value === before.value || !!isSame?.(before.value, value);
+  const version = before.version + (before.stable && !stable ? 1 : 0);
+  useLayoutEffect(() => {
+    last.current = { value, stable, version };
   });
 
   return version;

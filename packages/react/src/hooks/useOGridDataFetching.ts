@@ -64,6 +64,7 @@ export type { WindowedDataState } from '../types';
 
 export interface UseOGridDataFetchingParams<T> {
   isServerSide: boolean;
+  activeSheet?: string;
   dataSource?: IDataSource<T>;
   /**
    * When set, the data source counts as replaced (refetch, new windowed cache)
@@ -97,7 +98,7 @@ export interface UseOGridDataFetchingParams<T> {
    */
   structureVersionRef?: { readonly current: number };
   /** The row that those rows were inserted next to, when it was picked in the grid. */
-  insertPlaceRef?: { readonly current: InsertPlace | null };
+  insertPlaceRef?: { readonly current: InsertPlace | 'resort' | null };
   columns: ICoreColumnDef<T>[];
   stableFilters: IFilters;
   sort: { field: string; direction: 'asc' | 'desc' };
@@ -149,6 +150,10 @@ export interface UseOGridDataFetchingParams<T> {
 export interface UseOGridDataFetchingState<T> {
   /** Changes only on backend switches, including a return to a previous key. */
   sourceGeneration?: number;
+  /** Identity shared by the fetch and operations awaiting a response. */
+  requestKey?: string;
+  /** Page that supplied the visible rows, even during the next fetch. */
+  displayedPage?: { page: number; pageSize: PageSize };
   /**
    * Client-side only: every filtered + sorted row, before the page slice.
    * Empty in server-side mode (the full set isn't loaded).
@@ -157,6 +162,8 @@ export interface UseOGridDataFetchingState<T> {
   displayItems: T[];
   displayTotalCount: number;
   serverLoading: boolean;
+  /** The visible rows belong to a different server request and are read-only. */
+  staleServerRows?: boolean;
   /** True while worker-sort mode is waiting for its first result (no rows to show yet). */
   workerPending: boolean;
   refreshData: () => void;
@@ -389,13 +396,24 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds, needsWholeColumn]);
 
   // --- Server-side data fetching ---
-  const [serverItems, setServerItems] = useState<T[]>([]);
-  const [serverTotalCount, setServerTotalCount] = useState(0);
-  const [serverLoading, setServerLoading] = useState(true);
-  const fetchIdRef = useRef(0);
   const [refreshCounter, setRefreshCounter] = useState(0);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshCounter and dataSourceVersion are deliberate re-fetch triggers (bumped by the imperative refresh API); it is not read inside the effect
+  const isWindowed = isServerSide && isWindowedDataSource(dataSource);
+  // Client-side sorting moves the same records. A server sort requests
+  // different rows. Use filter contents so inline filters don't cause a loop.
+  const requestKey = JSON.stringify([dataSourceVersion, params.activeSheet, refreshCounter,
+    isServerSide && [!isWindowed && page, !isWindowed && pageSize, sort.field, sort.direction, sortKey, stableFilters, quickFilter]]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: requestKey covers the server inputs by content
+  const request = useMemo(() => ({
+    page, pageSize,
+    sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
+    sortModel: sortLevels.slice(),
+    filters: stableFilters,
+    ...(quickFilter ? { quickFilter } : {}),
+  }), [requestKey]);
+  const [serverPage, setServerPage] = useState<{ request: typeof request; items: T[]; totalCount: number } | null>(null);
+  const serverItems = serverPage?.items ?? EMPTY_ROWS as T[];
+  const serverTotalCount = serverPage?.totalCount ?? 0;
+  const [serverLoading, setServerLoading] = useState(true);
   useEffect(() => {
     const ds = dataSourceRef.current;
     // A windowed data source (getRowCount + getRows) is driven by the
@@ -409,37 +427,28 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       setServerLoading(false);
       return;
     }
-    const id = ++fetchIdRef.current;
     const controller = new AbortController();
     setServerLoading(true);
     // Inside a promise, a `fetchPage` that throws before returning one is reported like a rejection.
     new Promise<Awaited<ReturnType<typeof fetchPage>>>((resolve) => resolve(fetchPage({
-        // IFetchParams is numeric; 'all' asks the source for everything.
-        page, pageSize: pageSize === 'all' ? Number.MAX_SAFE_INTEGER : pageSize,
-        sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
-        sortModel: sortLevels.slice(),
-        filters: stableFilters,
-        ...(quickFilter ? { quickFilter } : {}),
-        signal: controller.signal,
-      })))
+      ...request, pageSize: request.pageSize === 'all' ? Number.MAX_SAFE_INTEGER : request.pageSize, signal: controller.signal,
+    })))
       .then((res) => {
-        if (id !== fetchIdRef.current || controller.signal.aborted) return;
-        setServerItems(res.items);
-        setServerTotalCount(res.totalCount);
+        if (controller.signal.aborted) return;
+        setServerPage({ request, items: res.items, totalCount: res.totalCount });
       })
       .catch((err) => {
-        if (id !== fetchIdRef.current || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
         onErrorRef.current?.(err);
-        setServerItems([]);
-        setServerTotalCount(0);
+        setServerPage(null);
       })
       .finally(() => {
-        if (id === fetchIdRef.current && !controller.signal.aborted) setServerLoading(false);
+        if (!controller.signal.aborted) setServerLoading(false);
       });
     return () => {
       controller.abort();
     };
-  }, [isServerSide, page, pageSize, sort.field, sort.direction, sortLevels, stableFilters, quickFilter, refreshCounter, dataSourceVersion, dataSourceRef, onErrorRef]);
+  }, [isServerSide, request, dataSourceRef, onErrorRef]);
 
   // --- Windowed (lazy) data source ---
   // When the data source implements the windowed contract (getRowCount +
@@ -447,7 +456,6 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // of whole pages. A WindowedRowCache holds fetched rows, dedupes in-flight
   // fetches, and serves loading placeholders; `windowedTick` forces a re-render
   // when the cache changes so the virtualized render path re-reads its rows.
-  const isWindowed = isServerSide && isWindowedDataSource(dataSource);
   const [windowedTick, setWindowedTick] = useState(0);
   const [windowedRowCount, setWindowedRowCount] = useState(0);
   const [windowedCountPending, setWindowedCountPending] = useState(true);
@@ -458,8 +466,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const [source, setSource] = useState({ version: dataSourceVersion, generation: 0 });
   if (source.version !== dataSourceVersion) {
     setSource({ version: dataSourceVersion, generation: source.generation + 1 });
-    setServerItems([]);
-    setServerTotalCount(0);
+    setServerPage(null);
     setServerLoading(true);
     setWindowedRowCount(0);
     setWindowedCountPending(true);
@@ -510,31 +517,14 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   // for a freshly created cache (dataSource swap), then re-request the window
   // the grid last asked for: setContext drops every cached row, and the
   // grid's own requestWindow effect only re-runs when the visible range moves.
-  //
-  // Depend on a content key, not `stableFilters` identity. Not every caller
-  // guarantees a referentially stable filters object across renders; keying the
-  // effect on identity would re-run it every render, and each run calls
-  // `cache.setContext` -> `invalidate` -> `onChange` -> `setWindowedTick`,
-  // producing an infinite render loop. A content string only changes when the
-  // filters actually change.
-  const windowedFiltersKey = JSON.stringify(stableFilters);
   const lastWindowRef = useRef<{ start: number; end: number } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stableFilters is intentionally tracked via its content key windowedFiltersKey (see note above) to avoid an identity-driven render loop; isWindowed, refreshCounter and dataSourceVersion are deliberate re-run triggers (this effect runs after the cache-creation effect above, so a swapped source gets the current context)
   useEffect(() => {
     const cache = windowedCacheRef.current;
     if (!cache) return;
-    cache.setContext({
-      sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
-      sortModel: sortLevels.slice(),
-      filters: stableFilters,
-      quickFilter,
-    });
+    cache.setContext(request);
     const last = lastWindowRef.current;
     if (last) cache.ensureRange(last.start, last.end);
-    // stableFilters is read but intentionally excluded from deps in favour of
-    // windowedFiltersKey (its content-stable string form).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWindowed, sort.field, sort.direction, sortKey, windowedFiltersKey, quickFilter, refreshCounter, dataSourceVersion]);
+  }, [request]);
 
   const requestWindow = useCallback((start: number, end: number) => {
     lastWindowRef.current = { start, end };
@@ -547,6 +537,9 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   );
   const retryWindowedRow = useCallback((index: number) => {
     windowedCacheRef.current?.retry(index);
+  }, []);
+  const pinWindowedRow = useCallback((index: number | null) => {
+    windowedCacheRef.current?.pinRow(index);
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: windowedTick is a deliberate invalidation trigger so consumers re-read cached rows after a fetch resolves; it is not read inside the memo
@@ -569,12 +562,13 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       getRow: getWindowedRow,
       requestWindow,
       retryRow: retryWindowedRow,
+      pinRow: pinWindowedRow,
       loadedRows,
       loadedRowIndexes: loadedRowIndexes.sort((a, b) => a - b),
     };
     // windowedTick is a dependency so consumers re-read rows after a fetch resolves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWindowed, windowedRowCount, windowedTick, getWindowedRow, requestWindow, retryWindowedRow]);
+  }, [isWindowed, windowedRowCount, windowedTick, getWindowedRow, requestWindow, retryWindowedRow, pinWindowedRow]);
 
   // Server-side: hidden rows drop out of the fetched page (the source's total stays as reported).
   const serverShown = useMemo(
@@ -610,6 +604,9 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
 
   return {
     sourceGeneration: source.generation,
+    requestKey,
+    displayedPage: isServerSide && !isWindowed ? serverPage?.request : undefined,
+    staleServerRows: isServerSide && !isWindowed && serverPage !== null && serverPage.request !== request,
     displayItems,
     allFilteredItems,
     displayTotalCount,

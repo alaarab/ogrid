@@ -24,7 +24,14 @@ export type DragDataGridTableProps<T> = BaseDataGridTableProps<T> & {
 export default function DragDataGridTable<T>(props: DragDataGridTableProps<T>): React.ReactElement {
   const { renderTable: Table, ...gridProps } = props;
   const { items, rowOrderRows = items, getRowId, onRowOrderChange, sheetKey } = props;
-  const [order, setOrder] = useDroppedOrder(sheetKey);
+  const [order, setOrder] = useDroppedOrder(JSON.stringify([props.sourceGeneration, sheetKey]));
+  const { preservedRowOrder } = props;
+  React.useLayoutEffect(() => {
+    if (!preservedRowOrder) return;
+    preservedRowOrder.dropped = order;
+    preservedRowOrder.setDropped = setOrder;
+    return () => { preservedRowOrder.setDropped = undefined; };
+  }, [preservedRowOrder, order, setOrder]);
   // Reconcile removed/added IDs while retaining order across immutable value updates.
   const sorted = !!props.sortBy || (props.sortModel?.length ?? 0) > 0;
   const hostReordered = useHostReordered(rowOrderRows, getRowId, !sorted, sheetKey);
@@ -68,6 +75,6 @@ export default function DragDataGridTable<T>(props: DragDataGridTableProps<T>): 
     onRowOrderChange?.({ ...event, data });
   }, [rowOrderRows, order, getRowId, onRowOrderChange, setOrder]);
 
-  return <Table {...gridProps} items={orderedItems} formulaRowMap={formulaRowMap}
+  return <Table {...gridProps} items={orderedItems} formulaRowMap={props.windowed ? props.formulaRowMap : formulaRowMap}
     onRowOrderChange={applyOrder} useDragDrop={useGridDragDrop} />;
 }

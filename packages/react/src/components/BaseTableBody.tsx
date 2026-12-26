@@ -183,6 +183,12 @@ export function BaseTableBody<T>(props: BaseTableBodyProps<T>) {
     if (!virtualRows || editedRowId === undefined) return -1;
     return (windowed ? windowed.loadedRows ?? [] : items).findIndex((item) => item !== undefined && getRowId(item) === editedRowId);
   }, [virtualRows, editedRowId, windowed, items, getRowId]);
+  const pinRow = windowed?.pinRow;
+  React.useLayoutEffect(() => {
+    if (!pinRow || editedRow < 0) return;
+    pinRow(editedRow);
+    return () => pinRow(null);
+  }, [pinRow, editedRow]);
   const editedAbove = editedRow >= frozenCount && editedRow < bodyStart;
   const editedBelow = editedRow > bodyEnd;
   const editedColumn = partition && editingCell
