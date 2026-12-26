@@ -3,7 +3,7 @@
 
 import { absoluteReference } from './definedNames';
 import { columnNumber, contains, decodeRange, encodeAddress, encodeRange, parseAddress, toRange, type Range, type RangeInput } from './address';
-import { Column, FormulaValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
+import { Column, FormulaValue, setOwnValue, type Cell, type ColumnDefinition, type Row, type SharedFormula } from './cells';
 import { placeKey, translateFormula } from './references';
 import { SheetContent, type DataValidations } from './sheetContent';
 import { runInTurns, runThrough, type Steps } from './steps';
@@ -31,8 +31,15 @@ export class Worksheet {
   state: WorksheetState = 'visible';
   /** Size of the CSV file this sheet has only a part of, because of the limits given to `readCsv`. */
   fullSize: { rowCount: number; columnCount: number } | undefined;
-  /** @internal Fill the part omitted by CSV load limits on a copy for export. */
+  /** @internal Fill the part omitted by CSV load limits. */
   restoreCsv?: (copy: Worksheet) => void;
+  /** @internal Omitted fields still have their original coordinates until the first edit that moves them. */
+  materializeCsv(): void {
+    if (!this.restoreCsv) return;
+    this.restoreCsv(this);
+    this.restoreCsv = undefined;
+    this.fullSize = undefined;
+  }
   /** @internal Print areas and the like that Excel keeps as names of the sheet, as the file has them. */ builtInNames: DefinedName[] = [];
   /** @internal How many of the workbook's moves the sheet knew when it was made or last read. */ movesSeen = 0;
   /** @internal */ opened: SheetContent | undefined;
@@ -200,6 +207,7 @@ export class Worksheet {
 
   /** Add a row below the last one. */
   addRow(values: RowInput, style: RowStyleSource = 'none'): Row {
+    this.materializeCsv();
     const row = this.getRow(this.rowCount + 1);
     row.values = values;
     this.takeStyle(row, style);
@@ -233,6 +241,7 @@ export class Worksheet {
   /** Replace `count` rows by others. What is below moves up or down to fit. */
   spliceRows(start: number, count: number, ...insert: RowInput[]): void {
     const reused = Math.min(count, insert.length);
+    if (reused) this.materializeCsv();
     if (count > reused) this.shift('row', start + reused, reused - count);
     else if (insert.length > reused) this.shift('row', start + reused, insert.length - reused);
     insert.forEach((values, i) => { this.getRow(start + i).values = values; });
@@ -240,19 +249,25 @@ export class Worksheet {
 
   /** Copy a row `count` times below itself, over what is there or (with `insert`) in new rows. */
   duplicateRow(number: number, count = 1, insert = false): void {
+    this.materializeCsv();
     if (insert) this.shift('row', number + 1, count);
     const source = this.getRow(number);
     const merges = this.content.merges.list.filter((range) => range.top === number && range.bottom === number);
     for (let i = 1; i <= count; i++) {
       const row = this.getRow(number + i);
-      for (const cell of row.cells) if (cell) cell.value = null;
+      row.values = [];
       copyLook(source, row);
       for (const from of source.cells) {
         if (!from) continue;
         const to = row.getCell(from.col);
+        if (to.master !== to) continue;
         const { stored } = from;
         // Relative references move along, as when copying in Excel.
-        to.stored = stored instanceof FormulaValue ? stored.with({ source: translateFormula(stored.textAt(from.row, from.col), i, 0), ...(stored.array ? { array: encodeAddress(to.row, to.col) } : {}) }) : stored;
+        to.stored = stored instanceof FormulaValue ? stored.with({
+          source: translateFormula(stored.textAt(from.row, from.col), i, 0),
+          result: null,
+          ...(stored.array ? { array: encodeAddress(to.row, to.col) } : {}),
+        }) : stored;
         to.styleId = from.styleId;
       }
       for (const range of merges) if (!this.content.merges.crosses({ ...range, top: number + i, bottom: number + i })) this.content.merges.add({ ...range, top: number + i, bottom: number + i });
@@ -294,11 +309,12 @@ export class Worksheet {
   /** Replace `count` columns by others, each a list of values from row 1 on. */
   spliceColumns(start: number, count: number, ...insert: Array<readonly CellInput[]>): void {
     const reused = Math.min(count, insert.length);
+    if (reused) this.materializeCsv();
     if (count > reused) this.shift('col', start + reused, reused - count);
     else if (insert.length > reused) this.shift('col', start + reused, insert.length - reused);
     insert.forEach((values, i) => {
-      for (const row of this.content.rows.list()) { const cell = row.findCell(start + i); if (cell) cell.value = null; }
-      values.forEach((value, r) => { this.getCell(r + 1, start + i).value = value; });
+      for (const row of this.content.rows.list()) setOwnValue(row.findCell(start + i), null);
+      values.forEach((value, r) => { setOwnValue(this.getCell(r + 1, start + i), value); });
     });
   }
 
@@ -307,6 +323,7 @@ export class Worksheet {
   private shift(axis: 'row' | 'col', at: number, count: number): void {
     if (!count) return;
     if (!Number.isInteger(at) || !Number.isInteger(count) || at < 1) throw new RangeError(`Invalid position: ${at}`);
+    this.materializeCsv();
     if (count > 0 && !this.hasRoom(axis, count)) throw new RangeError(`Inserting ${count} would push cells off the sheet`);
     this.workbook.move({ kind: 'shift', sheetId: this.id, sheet: this.title, axis, at, count });
   }

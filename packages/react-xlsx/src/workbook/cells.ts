@@ -43,9 +43,9 @@ export class FormulaValue {
     const { source } = this;
     return typeof source === 'string' ? source : translateFormula(source.text, row - source.row, col - source.col);
   }
-  with(changes: Partial<Pick<FormulaValue, 'source' | 'result' | 'array' | 'dynamic'>>): FormulaValue {
-    const next = { source: this.source, result: this.result, array: this.array, dynamic: this.dynamic, ...changes };
-    return new FormulaValue(next.source, next.result, next.array, next.dynamic, this.attrs);
+  with(changes: Partial<Pick<FormulaValue, 'source' | 'result' | 'array' | 'dynamic' | 'attrs'>>): FormulaValue {
+    const next = { source: this.source, result: this.result, array: this.array, dynamic: this.dynamic, attrs: this.attrs, ...changes };
+    return new FormulaValue(next.source, next.result, next.array, next.dynamic, next.attrs);
   }
 }
 
@@ -272,6 +272,11 @@ function typeOf(stored: Stored): ValueType {
   return typeof stored === 'object' && 'error' in stored ? ValueType.Error : ValueType.RichText;
 }
 
+/** Bulk writes only change a merged block through its top-left cell. */
+export function setOwnValue(cell: Cell | undefined, value: CellInput): void {
+  if (cell && cell.master === cell) cell.value = value;
+}
+
 type RowValues = readonly CellInput[] | { readonly [key: string]: CellInput };
 
 export class Row {
@@ -366,29 +371,31 @@ export class Row {
   }
   /** Takes a list from column A on, a list whose index 0 is empty, or an object by column key. */
   set values(values: RowValues | undefined | null) {
-    for (const cell of this.cells) if (cell) cell.value = null;
+    for (const cell of this.cells) setOwnValue(cell, null);
     if (!values) return;
     if (Array.isArray(values)) {
       const from = 0 in values ? 1 : 0;
-      values.forEach((value, i) => { if (value !== undefined) this.getCell(i + from).value = value; });
+      values.forEach((value, i) => { if (value !== undefined) setOwnValue(this.getCell(i + from), value); });
       return;
     }
     const keyed = values as { readonly [key: string]: CellInput };
-    for (const [key, column] of this.worksheet.content.columnKeys) if (keyed[key] !== undefined) this.getCell(column).value = keyed[key];
+    for (const [key, column] of this.worksheet.content.columnKeys) if (keyed[key] !== undefined) setOwnValue(this.getCell(column), keyed[key]);
   }
 
   /** Remove cells from a column on, closing the gap, and put values in their place. Only this row moves. */
   splice(start: number, count: number, ...insert: CellInput[]): void {
+    this.worksheet.materializeCsv();
     const { links, notes, threads } = this.worksheet.content;
     const besides = [links, notes.cells, threads] as const;
     const moved = this.cells.slice(start - 1);
     const kept = moved.slice(count).map((cell) => cell && { cell, stored: cell.stored, styleId: cell.styleId, besides: besides.map((map) => map.get(cell)) });
     for (const cell of moved) if (cell) for (const map of besides) map.delete(cell);
     this.cells.length = Math.min(this.cells.length, start - 1);
-    insert.forEach((value, i) => { this.getCell(start + i).value = value; });
+    insert.forEach((value, i) => { setOwnValue(this.getCell(start + i), value); });
     kept.forEach((from, i) => {
       if (!from) return;
       const cell = this.getCell(start + insert.length + i);
+      if (cell.master !== cell) return;
       [cell.stored, cell.styleId] = [from.stored, from.styleId];
       besides.forEach((map, at) => { if (from.besides[at] !== undefined) (map as Map<Cell, unknown>).set(cell, from.besides[at]); });
     });
@@ -548,7 +555,7 @@ export class Column {
   }
   set values(values: readonly CellInput[]) {
     const from = 0 in values ? 1 : 0;
-    values.forEach((value, i) => { this.worksheet.getCell(i + from, this.number).value = value; });
+    values.forEach((value, i) => { setOwnValue(this.worksheet.getCell(i + from, this.number), value); });
   }
 
   get style(): CellStyle { return this.worksheet.workbook.styles.get(this.format?.styleId ?? 0); }

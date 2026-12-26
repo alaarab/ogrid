@@ -4,7 +4,7 @@
 // they are read or saved.
 
 import { encodeRange, MAX_COLUMN, MAX_ROW, parseRange, parseRanges, type Range } from './address';
-import { FormulaValue, type Cell, type SharedFormula, type Stored } from './cells';
+import { FormulaValue, setOwnValue, type Cell, type SharedFormula, type Stored } from './cells';
 import { shiftDrawing } from './drawing';
 import { followCells, mapReferences, moveIndex, moveSpan, retargetSheet, shiftReferences, translateFormula, type Axis, type CellPlaces, type ReferenceEnd } from './references';
 import type { SheetContent } from './sheetContent';
@@ -103,17 +103,47 @@ function followShared(owner: number, move: Move): Follow {
   };
 }
 
+/** Excel records a deleted what-if input with del1 or del2 instead of an address. */
+function moveDataTable(attrs: Readonly<Record<string, string>>, move: ShiftMove): Record<string, string> {
+  const next = { ...attrs };
+  if (attrs.ref) next.ref = moveAreas(attrs.ref, move);
+  for (const key of ['r1', 'r2'] as const) {
+    const input = attrs[key];
+    if (!input) continue;
+    const address = moveAreas(input, move);
+    if (address) next[key] = address;
+    else {
+      delete next[key];
+      next[key === 'r1' ? 'del1' : 'del2'] = '1';
+    }
+  }
+  return next;
+}
+
 function followFormulas(content: SheetContent, move: Move): void {
   const owner = content.worksheet.id;
-  const own = owner === move.sheetId;
+  const shift = owner === move.sheetId && move.kind === 'shift' ? move : undefined;
   const shared = followShared(owner, move);
   for (const row of content.rows.list()) for (const cell of row.cells) {
     const stored: Stored | undefined = cell?.stored;
     if (!cell || !(stored instanceof FormulaValue)) continue;
     const source = typeof stored.source === 'string' ? followMove(stored.source, owner, move, cell) : shared(cell, stored, stored.source);
-    const range = own && move.kind === 'shift' && stored.array !== undefined ? parseRange(stored.array) : undefined;
-    const array = range ? encodeRange(moveRange(range, move as ShiftMove) ?? range) : stored.array;
-    if (source !== stored.source || array !== stored.array) cell.stored = stored.with({ source, array });
+    let { array, attrs } = stored;
+    if (shift && array) {
+      const range = parseRange(array);
+      if (range && moveIndex(cell[shift.axis], shift.at, shift.count) === undefined) {
+        // The owner is going away. Its cached children still have their original addresses.
+        for (const { cells } of content.rows.within(range.top, range.bottom)) {
+          for (const child of cells.slice(range.left - 1, range.right)) {
+            if (child && child.stored !== null && !(child.stored instanceof FormulaValue)) setOwnValue(child, null);
+          }
+        }
+        continue;
+      }
+      if (range) array = encodeRange(moveRange(range, shift) ?? range);
+    }
+    if (shift && attrs?.t === 'dataTable') attrs = moveDataTable(attrs, shift);
+    if (source !== stored.source || array !== stored.array || attrs !== stored.attrs) cell.stored = stored.with({ source, array, attrs });
   }
 }
 

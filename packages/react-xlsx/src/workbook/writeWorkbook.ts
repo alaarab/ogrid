@@ -79,12 +79,7 @@ function* writing(workbook: Workbook, sink: (chunk: Uint8Array) => void, { compr
 /** Restore omitted CSV fields before applying edits or moving rows and columns. */
 export function copyForExport(source: Workbook): Workbook {
   const copy = source.clone();
-  for (const sheet of copy.worksheets) {
-    if (!sheet.restoreCsv) continue;
-    sheet.restoreCsv(sheet);
-    sheet.restoreCsv = undefined;
-    sheet.fullSize = undefined;
-  }
+  for (const sheet of copy.worksheets) sheet.materializeCsv();
   return copy;
 }
 

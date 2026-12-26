@@ -1,7 +1,7 @@
 // Everything on a sheet, apart from its name and place in the workbook. It is
 // read from the file the first time something asks for it.
 
-import { contains, encodeRange, joinRanges, parseRanges, subtract, type Address, type Range } from './address';
+import { contains, encodeRange, joinRanges, MAX_ROW, parseRanges, subtract, type Address, type Range } from './address';
 import { Cell, ColumnRuns, Row } from './cells';
 import type { Drawing } from './drawing';
 import { RangeIndex } from './rangeIndex';
@@ -325,6 +325,7 @@ export class SheetContent {
   constructor(readonly worksheet: Worksheet) {}
 
   row(number: number): Row {
+    if (!Number.isInteger(number) || number < 1 || number > MAX_ROW) throw new RangeError(`Row out of range: ${number}`);
     const existing = this.rows.get(number);
     if (existing) return existing;
     const row = this.rows.add(new Row(this.worksheet, number));

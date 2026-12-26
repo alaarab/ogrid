@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCsv, readCsv, Workbook, writeCsv } from '../index';
+import { parseCsv, readCsv, readXlsx, Workbook, writeCsv, writeXlsx, type Worksheet } from '../index';
 
 describe('parseCsv', () => {
   const cases: Array<[string, string, string[][]]> = [
@@ -14,6 +14,30 @@ describe('parseCsv', () => {
 });
 
 describe('readCsv', () => {
+  test('omitted fields follow standalone edits just like loaded fields', () => {
+    const csv = 'first,a,b\nsecond,c,d\nthird,e,f';
+    const edits: Array<(sheet: Worksheet) => void> = [
+      sheet => sheet.insertRow(1, ['new']),
+      sheet => sheet.deleteRows(1),
+      sheet => sheet.insertColumns(2),
+      sheet => sheet.deleteColumns(1),
+      sheet => sheet.addRow(['last']),
+      sheet => sheet.spliceColumns(1, 1, ['new']),
+    ];
+    for (const edit of edits) {
+      const saved = (limited: boolean) => {
+        const book = readCsv(csv, limited ? { maxRows: 2, maxColumns: 2 } : {});
+        const sheet = book.worksheets[0]!;
+        edit(sheet);
+        const values = readXlsx(writeXlsx(book)).worksheets[0]!.getSheetValues();
+        expect(sheet.restoreCsv).toBeUndefined();
+        expect(sheet.fullSize).toBeUndefined();
+        return values;
+      };
+      expect(saved(true)).toEqual(saved(false));
+    }
+  });
+
   const values = (text: string, options = {}) => readCsv(text, options).worksheets[0]?.getRow(1).values.slice(1);
   test('numbers, truth values, errors and dates', () => {
     expect(values('1.5,-2e3,TRUE,false,#N/A,2024-02-29,2024-02-29T10:30:00Z,2024-02-29T10:30:00+02:00')).toEqual([
