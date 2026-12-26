@@ -195,7 +195,8 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       // Tile the original selection over the extension. Series continue
       // (1, 2 -> 3, 4; Mon -> Tue); Ctrl/Cmd held at release flips copy and
       // series, as in Excel.
-      commitFill(() => computeFillDragEdits(source, end.endRow, end.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate: e.ctrlKey || e.metaKey }), source);
+      commitFill(() => computeFillDragEdits(source, end.endRow, end.endCol, itemsRef.current, visibleColsRef.current,
+        formulaOptionsRef.current, { alternate: e.ctrlKey || e.metaKey }, isCoveredCellRef.current), source);
       setFillDrag(null);
       liveFillRangeRef.current = null;
     };
@@ -238,6 +239,7 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
     wrapperRef,
     onCellValueChangedRef,
     formulaOptionsRef,
+    isCoveredCellRef,
   ]);
 
   // Ref mirror  -  keeps handleFillHandleMouseDown stable across selection changes
@@ -273,7 +275,8 @@ export function useFillHandleInternal<T>(params: UseFillHandleInternalParams<T>)
       if (endRow <= src.endRow) return;
       // The same commit as a drag down to `endRow`, so series and formulas fill alike.
       const alternate = e.ctrlKey || e.metaKey;
-      const filled = commitFill(() => computeFillDragEdits(src, endRow, src.endCol, itemsRef.current, visibleColsRef.current, formulaOptionsRef.current, { alternate }), src);
+      const filled = commitFill(() => computeFillDragEdits(src, endRow, src.endCol, itemsRef.current, visibleColsRef.current,
+        formulaOptionsRef.current, { alternate }, isCoveredCellRef.current), src);
       setSelectionRange(filled);
       setActiveCell({ rowIndex: src.startRow, columnIndex: src.startCol + colOffsetRef.current });
     },

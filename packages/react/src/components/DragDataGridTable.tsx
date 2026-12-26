@@ -68,6 +68,6 @@ export default function DragDataGridTable<T>(props: DragDataGridTableProps<T>): 
     onRowOrderChange?.({ ...event, data });
   }, [rowOrderRows, order, getRowId, onRowOrderChange, setOrder]);
 
-  return <Table {...gridProps} items={orderedItems} formulaRowMap={formulaRowMap}
+  return <Table {...gridProps} items={orderedItems} formulaRowMap={props.windowed ? props.formulaRowMap : formulaRowMap}
     onRowOrderChange={applyOrder} useDragDrop={useGridDragDrop} />;
 }

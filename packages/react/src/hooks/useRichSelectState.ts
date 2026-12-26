@@ -82,7 +82,7 @@ export function useRichSelectState(params: UseRichSelectStateParams): UseRichSel
       // Enter and Tab without a search or a move keep the value, also one that is not a choice.
       const commitHighlighted = () => {
         if (!searchText.trim() && highlightedIndex === currentIndex) selectValue(initialValue);
-        else if (highlightedIndex < filteredValues.length) selectValue(filteredValues[highlightedIndex]);
+        else if (highlightedIndex >= 0 && highlightedIndex < filteredValues.length) selectValue(filteredValues[highlightedIndex]);
       };
       switch (e.key) {
         case 'ArrowDown':

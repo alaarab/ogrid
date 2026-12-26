@@ -711,8 +711,8 @@ export interface IOGridServerProps<T> extends IOGridBaseProps<T> {
    * replaced (refetches, drops cached rows and filter options) only when this
    * key changes, so `dataSource` can be an inline object rebuilt every render.
    * The grid always calls the latest object's methods. When omitted, a new
-   * object whose own properties are all identical to the previous one's is the
-   * same source; any other new object is treated as a swap.
+   * plain object with identical own properties is the same source. Class
+   * instances are compared by identity.
    */
   dataSourceKey?: string | number;
 }
@@ -740,6 +740,8 @@ export interface WindowedDataState<T> {
   requestWindow: (start: number, end: number) => void;
   /** Retry a previously failed block covering `index`. */
   retryRow: (index: number) => void;
+  /** Keep the edited row cached until the editor closes. */
+  pinRow?: (index: number | null) => void;
   /**
    * Sparse array of length `rowCount` holding each loaded row at its absolute
    * index (holes where rows are not loaded). When present, keyboard
@@ -752,6 +754,8 @@ export interface WindowedDataState<T> {
 }
 
 export interface IOGridDataGridProps<T> extends IDataValidationProps<T> {
+  /** @internal A previous server page is visible while its replacement loads. */
+  staleServerRows?: boolean;
   /** Full sheet data and evaluator supplied by OGrid. */
   validationContext?: IDataValidationContext<T>;
   /** @internal Connects the table's scroll implementation to the grid API. */

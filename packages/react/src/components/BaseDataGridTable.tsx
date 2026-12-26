@@ -241,18 +241,18 @@ export function BaseDataGridTableContent<T>(
     colOffset,
     wrapperRef,
     containerRef: tableContainerRef,
-    rowDragging: gridProps.rowDragging && !windowed,
+    rowDragging: gridProps.rowDragging && !windowed && !gridProps.staleServerRows,
     onRowOrderChange: gridProps.onRowOrderChange,
     sorted,
-    rangeMove: gridProps.rangeMove,
+    rangeMove: !gridProps.staleServerRows && gridProps.rangeMove,
     selectionRange,
     selectedRowIds,
     activeCell: interaction.activeCell,
     setActiveCell: interaction.setActiveCell,
     setSelectionRange: interaction.setSelectionRange,
     moveRangeTo: interaction.moveRangeTo,
-    cellDrop: gridProps.cellDrop,
-    onCellDrop: gridProps.onCellDrop,
+    cellDrop: !gridProps.staleServerRows && gridProps.cellDrop,
+    onCellDrop: gridProps.staleServerRows ? undefined : gridProps.onCellDrop,
     dropTextAt: interaction.dropTextAt,
     recordAction: o.recordAction,
   });
@@ -564,7 +564,7 @@ export function BaseDataGridTableContent<T>(
                     popoverAnchorEl={o.editing.popoverAnchorEl}
                     pendingEditorValue={o.editing.pendingEditorValue}
                     onRowHeaderPointerDown={o.handleRowHeaderPointerDown}
-                    rowDragging={!!gridProps.rowDragging && useDragDrop !== useDisabledDragDrop && !sorted && !windowed}
+                    rowDragging={!!gridProps.rowDragging && useDragDrop !== useDisabledDragDrop && !sorted && !windowed && !gridProps.staleServerRows}
                     onRowDragStart={dragDrop.handleRowDragStart}
                     formulaVersion={gridProps.formulaVersion}
                     conditionalFormat={gridProps.conditionalFormat}

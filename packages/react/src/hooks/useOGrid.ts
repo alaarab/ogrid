@@ -203,7 +203,7 @@ export function useOGrid<T>(
     quickFilter: quickFilterState.quickFilter, quickFilterColumns,
     getQuickFilterText: quickFilterTextGetter,
   });
-  const { displayItems, windowed, displayTotalCount, sourceGeneration } = dataFetchingState;
+  const { displayItems, windowed, displayTotalCount, sourceGeneration, staleServerRows } = dataFetchingState;
   // A windowed (lazy) source virtual-scrolls all rows: no pages, no pager.
   const isWindowed = windowed != null;
   useRowIdValidation(displayItems, getRowId);
@@ -283,7 +283,7 @@ export function useOGrid<T>(
   const { showRowNumbers: showRowNumbersResolved, showColumnLetters: showColumnLettersResolved, showNameBox } = chrome;
   const showActiveCellChange = chrome.reportActiveCell;
   const rowsAbove = Math.max(0, Math.trunc(props.firstRowNumber ?? 1) - 1);
-  const { sheetItems, sheetRowById, formulaRowMap } = useOGridSheetCoordinates(
+  const { sheetItems, sheetRowById, formulaRowMap, preservedRowOrder } = useOGridSheetCoordinates(
     chrome.spreadsheetMode || rowsAbove > 0, isServerSide, displayData, dataFetchingState, paginationState, getRowId, !!rowDragging, rowsAbove,
   );
   const { allFilteredItems } = dataFetchingState;
@@ -370,7 +370,7 @@ export function useOGrid<T>(
     props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef,
     selection: { selectedRows: effectiveSelectedRows, commit: selection.commitSelection },
     columnOrder, effectiveColumnOrder, setInternalColumnOrder: columnLayout.setInternalColumnOrder, onColumnOrderChange,
-    formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef, rowsAbove,
+    formulaEngine, formulasFollowData, validationRules, bridgeRef: gridEditBridgeRef, rowsAbove, preservedRowOrder,
   });
   const { structureActions } = structure;
   const dgNoteProps = useOGridCellNotes(props);
@@ -494,8 +494,13 @@ export function useOGrid<T>(
     ...dgNoteProps,
     emptyState: dgEmptyState,
     ...dgFormulaProps,
+    // Keep selection, navigation and copy available while the old page is shown.
+    ...(staleServerRows && {
+      staleServerRows, editable: false, onCellValueChanged: undefined, setFormula: undefined,
+      gridEditBridgeRef: undefined, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
+    }),
   }), [
-    displayItems, windowed, getRowsBelow, columnsProp, getRowId, displayData, isServerSide,
+    displayItems, windowed, getRowsBelow, columnsProp, getRowId, displayData, isServerSide, staleServerRows,
     sortingState.sort.field, sortingState.sort.direction, sortingState.sortModel, sortingState.handleSort,
     visibleColumns, effectiveColumnOrder, handleColumnOrderChange, handleColumnResized,
     handleColumnPinned, columnWidthOverrides,

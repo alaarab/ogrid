@@ -313,13 +313,14 @@ export function computeFillDragEdits<T>(
   items: T[],
   visibleCols: IColumnDef<T>[],
   formulaOptions?: IFillFormulaOptions<T>,
-  seriesOptions: IFillSeriesOptions = {}
+  seriesOptions: IFillSeriesOptions = {},
+  isCoveredCell?: (row: number, col: number) => boolean,
 ): { range: ISelectionRange; events: ICellValueChangedEvent<T>[] } {
   const src = normalizeSelectionRange(source);
   const range = computeFillRange(src, row, col);
   // A range equal to the source has nothing outside it to tile over.
   if (rangesEqual(range, src)) return { range, events: [] };
-  return { range, events: applyFillValues(range, src.startRow, src.startCol, items, visibleCols, formulaOptions, src, seriesOptions) };
+  return { range, events: applyFillValues(range, src.startRow, src.startCol, items, visibleCols, formulaOptions, src, seriesOptions, isCoveredCell) };
 }
 
 /**

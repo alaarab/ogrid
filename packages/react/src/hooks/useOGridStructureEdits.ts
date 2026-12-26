@@ -30,14 +30,16 @@ import type {
 type ColumnTree<T> = (IColumnDef<T> | IColumnGroupDef<T>)[];
 type FormulaList = Array<{ col: number; row: number; formula: string }>;
 /** Formula snapshots taken around a structure edit, restored on undo/redo. */
-type EditSnapshot<T> = { formulas?: FormulaList; validations: IDataValidationRule<T>[] };
+type EditSnapshot<T> = { formulas?: FormulaList; validations: IDataValidationRule<T>[]; rowOrder?: RowId[] };
 type MetadataShift<T> = { before: EditSnapshot<T>; after: EditSnapshot<T> };
 
 export interface UseOGridStructureEditsParams<T> {
   props: Pick<IOGridProps<T>, 'data' | 'columns' | 'allowStructureEdits' | 'onRowsChange' | 'onColumnsChange' | 'createRow'>;
   isServerSide: boolean;
-  /** The client-side rows (`data`, or rows set through `setRowData`). Formula rows index this array. */
+  /** The client-side rows (`data`, or rows set through `setRowData`). */
   displayData: T[];
+  /** With row dragging, sheet positions can differ from positions in the data. */
+  preservedRowOrder?: { current: RowId[] };
   setInternalData: Dispatch<SetStateAction<T[]>>;
   getRowId: (item: T) => RowId;
   /** Bumped before rows change so the row-order snapshot treats the change as an edit, not a new dataset. */
@@ -87,7 +89,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
   const {
     props, isServerSide, displayData, setInternalData, getRowId, editVersionRef, structureVersionRef, insertPlaceRef, selection,
     columnOrder, effectiveColumnOrder, setInternalColumnOrder, onColumnOrderChange,
-    formulaEngine, formulasFollowData, bridgeRef, validationRules, rowsAbove = 0,
+    formulaEngine, formulasFollowData, bridgeRef, validationRules, rowsAbove = 0, preservedRowOrder,
   } = params;
   const { allowStructureEdits, createRow } = props;
   const dataControlled = props.data !== undefined;
@@ -126,9 +128,13 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
   const validationChangeRef = useLatestRef(validationRules.change);
   // --- Formulas and validation ---
   const shiftMetadata = useCallback(
-    (shifts: ReadonlyArray<{ axis: StructureAxis; at: number; count: number }>): MetadataShift<T> => {
+    (shifts: ReadonlyArray<{ axis: StructureAxis; at: number; count: number }>, rowOrder?: RowId[]): MetadataShift<T> => {
       const { formulaEngine: engine, formulasFollowData: followData } = latest.current;
       const before: EditSnapshot<T> = { formulas: engine.enabled && !followData ? engine.getAllFormulas() : undefined, validations: validationRef.current };
+      if (preservedRowOrder && rowOrder) {
+        before.rowOrder = preservedRowOrder.current;
+        preservedRowOrder.current = rowOrder;
+      }
       let rules = before.validations, formulas = before.formulas;
       const columns = flattenColumns(columnsRef.current).map(c => c.columnId);
       for (const shift of shifts) {
@@ -144,16 +150,17 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
       }
       if (formulas) engine.loadFormulas(formulas);
       if (rules !== before.validations) { validationRef.current = rules; validationChangeRef.current(rules); }
-      return { before, after: { formulas, validations: rules } };
-    }, [latest, validationRef, validationChangeRef, rowsAbove]
+      return { before, after: { formulas, validations: rules, rowOrder } };
+    }, [latest, validationRef, validationChangeRef, rowsAbove, preservedRowOrder]
   );
   const restoreMetadata = useCallback((snapshot: EditSnapshot<T>) => {
+    if (preservedRowOrder && snapshot.rowOrder) preservedRowOrder.current = snapshot.rowOrder;
     if (snapshot.formulas) latest.current.formulaEngine.loadFormulas(snapshot.formulas);
     if (snapshot.validations !== validationRef.current) {
       validationRef.current = snapshot.validations;
       validationChangeRef.current(snapshot.validations);
     }
-  }, [latest, validationRef, validationChangeRef]);
+  }, [latest, validationRef, validationChangeRef, preservedRowOrder]);
   const record = useCallback((undo: () => void, redo: () => void) => {
     bridgeRef.current?.recordUndoable({ undo, redo });
   }, [bridgeRef]);
@@ -188,7 +195,15 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
   const insertRowsInternal = useCallback((index: number, rows: T[], place: InsertPlace | null) => {
     const at = Math.max(0, Math.min(dataRef.current.length, Math.trunc(index) || 0));
     const ids = rows.map((r) => latest.current.getRowId(r));
-    const formulas = shiftMetadata([{ axis: 'row', at, count: rows.length }]);
+    const order = preservedRowOrder?.current;
+    // Anchor a menu insert on the chosen side of its row. The API inserts
+    // before the row at the given data index, or at the end.
+    const neighbor = dataRef.current[at];
+    const anchor = place?.rowId ?? (order && neighbor !== undefined ? latest.current.getRowId(neighbor) : undefined);
+    const position = anchor === undefined ? -1 : order?.findIndex(id => id === anchor) ?? -1;
+    const sheetAt = position < 0 ? at : position + (place?.position === 'below' ? 1 : 0);
+    const formulas = shiftMetadata([{ axis: 'row', at: sheetAt, count: rows.length }],
+      order && insertRowsAt(order, sheetAt, ids));
     insertPlaceRef.current = place;
     putRows(at, rows);
     // Undo removes the rows as they are then (edits included), so redo restores those.
@@ -204,7 +219,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
         restoreMetadata(formulas.after);
       },
     );
-  }, [latest, shiftMetadata, insertPlaceRef, putRows, record, takeRows, restoreRows, restoreMetadata]);
+  }, [latest, preservedRowOrder, shiftMetadata, insertPlaceRef, putRows, record, takeRows, restoreRows, restoreMetadata]);
 
   const insertRowsAtPlace = useCallback((index: number, rows: T[] | undefined, place: InsertPlace | null) => {
     const st = latest.current;
@@ -233,12 +248,13 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
     const ids = new Set(rowIds);
     const { getRowId: idOf } = latest.current;
     const indexes: number[] = [];
-    dataRef.current.forEach((row, i) => {
-      if (ids.has(idOf(row))) indexes.push(i);
-    });
+    const order = preservedRowOrder?.current;
+    if (order) order.forEach((id, i) => { if (ids.has(id)) indexes.push(i); });
+    else dataRef.current.forEach((row, i) => { if (ids.has(idOf(row))) indexes.push(i); });
     if (indexes.length === 0) return;
     // Delete from the bottom up so each shift sees the rows above it unmoved.
-    const formulas = shiftMetadata(indexes.slice().reverse().map((at) => ({ axis: 'row' as const, at, count: -1 })));
+    const formulas = shiftMetadata(indexes.slice().reverse().map((at) => ({ axis: 'row' as const, at, count: -1 })),
+      order?.filter(id => !ids.has(id)));
     const selected = [...selectionRef.current.selectedRows].filter((id) => ids.has(id));
     const setSelected = (isSelected: boolean) => {
       if (selected.length === 0) return;
@@ -260,7 +276,7 @@ export function useOGridStructureEdits<T>(params: UseOGridStructureEditsParams<T
         setSelected(false);
       },
     );
-  }, [latest, isServerSide, shiftMetadata, takeRows, record, restoreRows, restoreMetadata, insertPlaceRef, selectionRef]);
+  }, [latest, isServerSide, preservedRowOrder, shiftMetadata, takeRows, record, restoreRows, restoreMetadata, insertPlaceRef, selectionRef]);
 
   // --- Columns ---
   const setOrder = useCallback((next: string[]) => {

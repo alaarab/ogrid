@@ -19,6 +19,8 @@ export interface UseOGridSheetCoordinatesState<T> {
   sheetRowById: Map<RowId, number> | null;
   /** Displayed row to sheet row, or `undefined` outside spreadsheet mode. */
   formulaRowMap: IFormulaRowMap | undefined;
+  /** Sheet order before any display-only row moves, shared with structure edits. */
+  preservedRowOrder?: { current: RowId[] };
 }
 
 /**
@@ -67,5 +69,5 @@ export function useOGridSheetCoordinates<T>(
     () => selectFormulaRowMap(spreadsheetMode, windowedRowCount, sheetRowById, pageOffset, shownIds, idOfId, rowsAbove),
     [spreadsheetMode, windowedRowCount, sheetRowById, pageOffset, shownIds, rowsAbove]
   );
-  return { sheetItems, sheetRowById, formulaRowMap };
+  return { sheetItems, sheetRowById, formulaRowMap, preservedRowOrder: preserveRowOrder && !isServerSide ? rowOrder : undefined };
 }

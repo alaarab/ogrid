@@ -90,6 +90,7 @@ export class WindowedRowCache<T> {
   /** Most recently requested window `[start, end)`; its blocks are never evicted. */
   private lastRequestStart = 0;
   private lastRequestEnd = 0;
+  private pinnedBlock: number | null = null;
 
   constructor(opts: WindowedRowCacheOptions<T>) {
     this.dataSource = opts.dataSource;
@@ -134,6 +135,11 @@ export class WindowedRowCache<T> {
     return this.rows.has(index);
   }
 
+  /** Keep the active editor's block resident while the viewport moves. */
+  pinRow(index: number | null): void {
+    this.pinnedBlock = index === null ? null : floorTo(index, this.blockSize);
+  }
+
   /**
    * Update the sort/filter context. Invalidates all cached rows, cancels
    * in-flight fetches, and re-fetches the row count. Call this (not
@@ -153,6 +159,7 @@ export class WindowedRowCache<T> {
    */
   invalidate(): void {
     this.cancelAll();
+    this.pinnedBlock = null;
     this.rows.clear();
     this.failedBlocks.clear();
     this.shortBlocks.clear();
@@ -334,7 +341,7 @@ export class WindowedRowCache<T> {
     );
     for (const blockStart of ordered) {
       if (this.rows.size <= this.maxCachedRows) break;
-      if (this.inFlight.has(blockStart)) continue;
+      if (blockStart === this.pinnedBlock || this.inFlight.has(blockStart)) continue;
       if (blockStart < this.lastRequestEnd && blockStart + this.blockSize > this.lastRequestStart) continue;
       for (let i = blockStart; i < blockStart + this.blockSize; i++) {
         this.rows.delete(i);

@@ -157,6 +157,8 @@ export interface UseOGridDataFetchingState<T> {
   displayItems: T[];
   displayTotalCount: number;
   serverLoading: boolean;
+  /** The visible rows belong to a different server request and are read-only. */
+  staleServerRows?: boolean;
   /** True while worker-sort mode is waiting for its first result (no rows to show yet). */
   workerPending: boolean;
   refreshData: () => void;
@@ -389,8 +391,16 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   }, [isClientSide, useWorker, displayData, columns, stableFilters, sortVersion, sortKey, page, pageSize, paginate, onErrorRef, filterRows, hiddenRowIds, needsWholeColumn]);
 
   // --- Server-side data fetching ---
-  const [serverItems, setServerItems] = useState<T[]>([]);
-  const [serverTotalCount, setServerTotalCount] = useState(0);
+  const request = useMemo(() => ({
+    page, pageSize: pageSize === 'all' ? Number.MAX_SAFE_INTEGER : pageSize,
+    sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
+    sortModel: sortLevels.slice(),
+    filters: stableFilters,
+    ...(quickFilter ? { quickFilter } : {}),
+  }), [page, pageSize, sort.field, sort.direction, sortLevels, stableFilters, quickFilter]);
+  const [serverPage, setServerPage] = useState<{ request: typeof request; items: T[]; totalCount: number } | null>(null);
+  const serverItems = serverPage?.items ?? EMPTY_ROWS as T[];
+  const serverTotalCount = serverPage?.totalCount ?? 0;
   const [serverLoading, setServerLoading] = useState(true);
   const fetchIdRef = useRef(0);
   const [refreshCounter, setRefreshCounter] = useState(0);
@@ -413,25 +423,15 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     const controller = new AbortController();
     setServerLoading(true);
     // Inside a promise, a `fetchPage` that throws before returning one is reported like a rejection.
-    new Promise<Awaited<ReturnType<typeof fetchPage>>>((resolve) => resolve(fetchPage({
-        // IFetchParams is numeric; 'all' asks the source for everything.
-        page, pageSize: pageSize === 'all' ? Number.MAX_SAFE_INTEGER : pageSize,
-        sort: sort.field ? { field: sort.field, direction: sort.direction } : undefined,
-        sortModel: sortLevels.slice(),
-        filters: stableFilters,
-        ...(quickFilter ? { quickFilter } : {}),
-        signal: controller.signal,
-      })))
+    new Promise<Awaited<ReturnType<typeof fetchPage>>>((resolve) => resolve(fetchPage({ ...request, signal: controller.signal })))
       .then((res) => {
         if (id !== fetchIdRef.current || controller.signal.aborted) return;
-        setServerItems(res.items);
-        setServerTotalCount(res.totalCount);
+        setServerPage({ request, items: res.items, totalCount: res.totalCount });
       })
       .catch((err) => {
         if (id !== fetchIdRef.current || controller.signal.aborted) return;
         onErrorRef.current?.(err);
-        setServerItems([]);
-        setServerTotalCount(0);
+        setServerPage(null);
       })
       .finally(() => {
         if (id === fetchIdRef.current && !controller.signal.aborted) setServerLoading(false);
@@ -439,7 +439,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
     return () => {
       controller.abort();
     };
-  }, [isServerSide, page, pageSize, sort.field, sort.direction, sortLevels, stableFilters, quickFilter, refreshCounter, dataSourceVersion, dataSourceRef, onErrorRef]);
+  }, [isServerSide, request, refreshCounter, dataSourceVersion, dataSourceRef, onErrorRef]);
 
   // --- Windowed (lazy) data source ---
   // When the data source implements the windowed contract (getRowCount +
@@ -458,8 +458,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const [source, setSource] = useState({ version: dataSourceVersion, generation: 0 });
   if (source.version !== dataSourceVersion) {
     setSource({ version: dataSourceVersion, generation: source.generation + 1 });
-    setServerItems([]);
-    setServerTotalCount(0);
+    setServerPage(null);
     setServerLoading(true);
     setWindowedRowCount(0);
     setWindowedCountPending(true);
@@ -548,6 +547,9 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
   const retryWindowedRow = useCallback((index: number) => {
     windowedCacheRef.current?.retry(index);
   }, []);
+  const pinWindowedRow = useCallback((index: number | null) => {
+    windowedCacheRef.current?.pinRow(index);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: windowedTick is a deliberate invalidation trigger so consumers re-read cached rows after a fetch resolves; it is not read inside the memo
   const windowed = useMemo<WindowedDataState<T> | null>(() => {
@@ -569,12 +571,13 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
       getRow: getWindowedRow,
       requestWindow,
       retryRow: retryWindowedRow,
+      pinRow: pinWindowedRow,
       loadedRows,
       loadedRowIndexes: loadedRowIndexes.sort((a, b) => a - b),
     };
     // windowedTick is a dependency so consumers re-read rows after a fetch resolves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWindowed, windowedRowCount, windowedTick, getWindowedRow, requestWindow, retryWindowedRow]);
+  }, [isWindowed, windowedRowCount, windowedTick, getWindowedRow, requestWindow, retryWindowedRow, pinWindowedRow]);
 
   // Server-side: hidden rows drop out of the fetched page (the source's total stays as reported).
   const serverShown = useMemo(
@@ -610,6 +613,7 @@ export function useOGridDataFetching<T>(params: UseOGridDataFetchingParams<T>): 
 
   return {
     sourceGeneration: source.generation,
+    staleServerRows: isServerSide && !isWindowed && serverPage !== null && serverPage.request !== request,
     displayItems,
     allFilteredItems,
     displayTotalCount,

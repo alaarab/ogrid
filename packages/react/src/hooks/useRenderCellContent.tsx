@@ -2,6 +2,7 @@ import * as React from 'react';
 import { booleanParser, conditionalFormatTextStyle, getConditionalFormatIcon, isCellWrapped } from '@alaarab/ogrid-core';
 import type { ICellConditionalFormat, ICellIcon } from '@alaarab/ogrid-core';
 import { useCallback } from 'react';
+import { useLatestRef } from './useLatestRef';
 import {
   getCellRenderDescriptor,
   resolveCellDisplayContent,
@@ -61,7 +62,7 @@ export function useRenderCellContent<T>(
   const {
     getRowId, editCallbacks, interactionHandlers, delegatedCellHandlers,
     cellDescriptorInputRef, cellDescriptorCacheRef, pendingEditorValueRef, popoverAnchorElRef,
-    setPopoverAnchorEl, cancelPopoverEdit, setActiveCell, interaction, colOffset,
+    setPopoverAnchorEl, setActiveCell, interaction, colOffset,
     handleFillHandleMouseDown, onCellError, cellDescriptorInput,
   } = o;
   const { setSelectionRange, handleFillHandleDoubleClick } = interaction;
@@ -69,6 +70,30 @@ export function useRenderCellContent<T>(
   const { editable, getFormulaValue, hasFormula, getFormula, activeSpillRange } = cellDescriptorInput;
   const hasValueChangeHandler = !!cellDescriptorInput.onCellValueChanged;
   const { InlineCellEditor, renderPopoverEditor, renderBooleanCell } = primitives;
+  // Every open creates a new editingCell object, even when reopening the same ids.
+  const sessionRef = useLatestRef(o.editingCell);
+  React.useLayoutEffect(() => {
+    sessionRef.current = o.editingCell;
+    return () => { sessionRef.current = null; };
+  }, [o.editingCell, sessionRef]);
+  const editorCallbacks = useCallback(() => {
+    const session = sessionRef.current;
+    const settle = () => {
+      if (!session || sessionRef.current !== session) return false;
+      sessionRef.current = null;
+      return true;
+    };
+    return {
+      commitCellEdit: (...args: Parameters<typeof editCallbacks.commitCellEdit>) => {
+        if (settle()) editCallbacks.commitCellEdit(...args);
+      },
+      setPendingEditorValue: (value: unknown) => {
+        if (session && sessionRef.current === session) editCallbacks.setPendingEditorValue(value);
+      },
+      cancelPopoverEdit: () => { if (settle()) editCallbacks.cancelPopoverEdit(); },
+      setEditingCell: (cell: null) => { if (settle()) editCallbacks.setEditingCell(cell); },
+    };
+  }, [editCallbacks, sessionRef]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: editable, hasValueChangeHandler and the formula accessors are read through cellDescriptorInputRef; they are deps so the function identity (and so every row) changes with them
   return useCallback(
@@ -83,7 +108,7 @@ export function useRenderCellContent<T>(
       let content: React.ReactNode;
 
       if (descriptor.mode === 'editing-inline') {
-        const editorProps = buildInlineEditorProps(item, col, descriptor, editCallbacks) as InlineCellEditorProps<T>;
+        const editorProps = buildInlineEditorProps(item, col, descriptor, editorCallbacks()) as InlineCellEditorProps<T>;
         // Type-to-replace: the keyboard layer seeds the editor through the pending value.
         const seed = pendingEditorValueRef.current;
         content = (
@@ -92,11 +117,12 @@ export function useRenderCellContent<T>(
           </div>
         );
       } else if (descriptor.mode === 'editing-popover' && typeof col.cellEditor === 'function') {
+        const callbacks = editorCallbacks();
         const editorProps = buildPopoverEditorProps(item, col, descriptor, pendingEditorValueRef.current, {
-          ...editCallbacks,
+          ...callbacks,
           // The column's parser would write the value the cell already has in its own way (a date without its time).
           commitCellEdit: (row, columnId, before, after, r, c) =>
-            editCallbacks.commitCellEdit(row, columnId, before, after, r, c, Object.is(before, after) ? { unchanged: true } : undefined),
+            callbacks.commitCellEdit(row, columnId, before, after, r, c, Object.is(before, after) ? { unchanged: true } : undefined),
         }) as ICellEditorProps<T>;
         const CustomEditor = col.cellEditor as React.ComponentType<ICellEditorProps<T>>;
         const popoverDisplayContent = resolveCellDisplayContent(col, item, descriptor.displayValue) as React.ReactNode;
@@ -105,8 +131,8 @@ export function useRenderCellContent<T>(
           open: !!popoverAnchorElRef.current,
           onClose: (reason) => {
             const pending = pendingEditorValueRef.current;
-            if (reason === 'escape' || pending === undefined || Object.is(pending, descriptor.value)) cancelPopoverEdit();
-            else editCallbacks.commitCellEdit(item, col.columnId, descriptor.value, pending, descriptor.rowIndex, descriptor.globalColIndex, { skipAdvance: true });
+            if (reason === 'escape' || pending === undefined || Object.is(pending, descriptor.value)) callbacks.cancelPopoverEdit();
+            else callbacks.commitCellEdit(item, col.columnId, descriptor.value, pending, descriptor.rowIndex, descriptor.globalColIndex, { skipAdvance: true });
           },
           setAnchorEl: setPopoverAnchorEl,
           anchorEl: popoverAnchorElRef.current,
@@ -220,6 +246,6 @@ export function useRenderCellContent<T>(
         </CellErrorBoundary>
       );
     },
-    [editCallbacks, interactionHandlers, delegatedCellHandlers, handleFillHandleMouseDown, handleFillHandleDoubleClick, setPopoverAnchorEl, cancelPopoverEdit, getRowId, onCellError, cellDescriptorInputRef, cellDescriptorCacheRef, pendingEditorValueRef, popoverAnchorElRef, colOffset, setSelectionRange, setActiveCell, styles, primitives, InlineCellEditor, renderPopoverEditor, renderBooleanCell, activeSpillRange, editable, hasValueChangeHandler, getFormulaValue, hasFormula, getFormula, validator, validationRow, circleInvalidData, o.editing.setEditingCell]
+    [editCallbacks, editorCallbacks, interactionHandlers, delegatedCellHandlers, handleFillHandleMouseDown, handleFillHandleDoubleClick, setPopoverAnchorEl, getRowId, onCellError, cellDescriptorInputRef, cellDescriptorCacheRef, pendingEditorValueRef, popoverAnchorElRef, colOffset, setSelectionRange, setActiveCell, styles, primitives, InlineCellEditor, renderPopoverEditor, renderBooleanCell, activeSpillRange, editable, hasValueChangeHandler, getFormulaValue, hasFormula, getFormula, validator, validationRow, circleInvalidData, o.editing.setEditingCell]
   );
 }

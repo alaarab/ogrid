@@ -310,13 +310,16 @@ export function useDataGridState<T>(
   // Page and sort changes keep the same editing context. A different
   // backend or sheet may have matching row ids with unrelated values.
   const editKey = JSON.stringify([props.sourceGeneration, props.sheetKey]);
+  // A pending editor or validation must not outlive its server page. Keep
+  // the regular sheet key for history, selection and the clipboard.
+  const pendingEditKey = props.staleServerRows ? undefined : editKey;
   // --- Shared state hooks (called at orchestrator level to break circular deps) ---
   const {
     editingCell,
     setEditingCell,
     pendingEditorValue,
     setPendingEditorValue,
-  } = useCellEditing(editKey);
+  } = useCellEditing(pendingEditKey);
 
   const { activeCell, setActiveCell: setActiveCellRaw } = useActiveCell(wrapperRef, editingCell, scrollToIndexRef, ACTIVE_CELL_OPTIONS);
 
@@ -513,7 +516,7 @@ export function useDataGridState<T>(
   const sheetIndex = useMemo(() => buildSheetRowIndex(validationIds, idOfId), [validationIds]);
   const sheetIndexRef = useLatestRef(sheetIndex);
   const validationSheetRow = useCallback((item: T, displayRow: number) => sheetIndexRef.current.get(getRowId(item)) ?? formulaRow(displayRow), [sheetIndexRef, getRowId, formulaRow]);
-  const validation = useDataValidation({ editKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
+  const validation = useDataValidation({ editKey: pendingEditKey, rules: validationRules.rules, context: validationContext, sheetRow: validationSheetRow, onValidationFail: props.onValidationFail });
 
   // --- 2. Row selection ---
   const rowSelectionResult = useRowSelection({
