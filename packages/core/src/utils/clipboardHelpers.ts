@@ -349,7 +349,7 @@ export function applyPastedValues<T>(
     blocked = new Set(inputs.hidden);
     for (const index of blocked) {
       const r = rows.get(rowKeys[Math.floor(index / width)]);
-      const c = cols.get(columnIds[index % width]!);
+      const c = cols.get(columnIds[index % width] ?? '');
       if (r !== undefined && c !== undefined) blocked.add(r * width + c);
     }
   }
