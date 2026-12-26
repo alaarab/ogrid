@@ -1,4 +1,5 @@
 import { toDateTimestamp } from '../workers/sortFilterPrimitives';
+import { SHEET_COLS, SHEET_ROWS } from '../formula/wholeReferences';
 import type { IDataValidationRule, IListDataValidationRule, IColumnDef } from '../types';
 import { getCellValue } from './cellValue';
 export interface IDataValidationChange { col: number; row: number; value: unknown }
@@ -100,7 +101,8 @@ export function createDataValidator<T>(rules: readonly IDataValidationRule<T>[],
       };
       const start = shifted(refs[0] ?? ''), end = shifted(refs[1] ?? refs[0] ?? '');
       const c0 = start.col, c1 = end.col, r0 = start.row, r1 = end.row;
-      if (Math.min(c0, c1, r0, r1) < 0) return [];
+      if (![start, end].every(({ col, row }) => Number.isSafeInteger(col) && col >= 0 && col < SHEET_COLS
+        && Number.isSafeInteger(row) && row >= 0 && row < SHEET_ROWS)) return [];
       // Bound source work for untrusted ranges; a list this large isn't usable as a dropdown.
       if ((Math.abs(c1 - c0) + 1) * (Math.abs(r1 - r0) + 1) > 100000) return [];
       const values: unknown[] = [];

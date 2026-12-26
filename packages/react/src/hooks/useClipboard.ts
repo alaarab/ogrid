@@ -294,12 +294,13 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
     for (let r = norm.startRow; r <= norm.endRow; r++) sheetRows.push(toSheetRow ? toSheetRow(absolute(r)) : absolute(r));
     const flatColOf = (columnId: string | undefined) => (flatColumns ?? visibleCols).findIndex((column) => column.columnId === columnId);
     const flatCols = visibleCols.slice(norm.startCol, norm.endCol + 1).map((column) => flatColOf(column.columnId));
+    const formulaAt = (row: number, id: string) => cutFormula(absolute(row), id);
     const cells = copyCells(items, visibleCols, norm, formulaOptions && ((row, column) => {
       const col = flatColOf(column.columnId);
       return formulaOptions.hasFormula?.(col, row) ? formulaOptions.getFormulaValue?.(col, row) ?? null : undefined;
-    }), isCoveredCellRef.current);
+    }), isCoveredCellRef.current, formulaAt);
     rememberCopy({ text: tsv, valuesText, cells, source: { sheetRows, flatCols }, owner: originRef.current.owner, sheetName: originRef.current.sheetName });
-    if (cut) markCut(selection, captureCutSource(norm, items, visibleCols, rowKeyOf, tsv, (row, id) => cutFormula(absolute(row), id)));
+    if (cut) markCut(selection, captureCutSource(norm, items, visibleCols, rowKeyOf, tsv, formulaAt));
     else markCopied(selection);
     return { tsv, html: formatTsvAsHtmlTable(valuesText) };
   }, [getEffectiveRange, itemsRef, indexesRef, markCut, rowKeyOf, cutFormula, visibleColsRef, formulasRef, flatColumnsRef, getFormulaRef, hasFormulaRef, getFormulaValueRef, formulaRowRef, colOffset, markCopied, isCoveredCellRef, originRef]);
@@ -424,7 +425,9 @@ export function useClipboard<T>(params: UseClipboardParams<T>): UseClipboardResu
       : undefined;
     beginBatch?.();
     try {
-      const pasteEvents = applyPastedValues(parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells);
+      const pasteEvents = applyPastedValues(
+        parsedRows, anchorRow, anchorCol, items, visibleCols, formulaOptions, isCoveredCellRef.current, copy?.cells, cut ? { cut, text } : undefined,
+      );
       const acceptedPasteEvents: ICellValueChangedEvent<T>[] = [];
       for (const evt of pasteEvents) {
         if (valuesOnly && typeof evt.newValue === 'string' && evt.newValue.startsWith('=')) evt.literalText = true;

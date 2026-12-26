@@ -59,7 +59,7 @@ export class UndoRedoStack<T> {
       // Not spread: a batch can have more events than a call takes arguments.
       for (const event of events) this.batch.push(event);
     } else {
-      this.history.push(events);
+      this.history.push(events.slice());
       if (this.history.length > this.maxDepth) {
         this.history.splice(0, this.history.length - this.maxDepth);
       }
@@ -112,7 +112,7 @@ export class UndoRedoStack<T> {
     const lastBatch = this.history.pop();
     if (!lastBatch) return null;
     this.redoStack.push(lastBatch);
-    return lastBatch;
+    return lastBatch.slice();
   }
 
   /**
@@ -124,7 +124,7 @@ export class UndoRedoStack<T> {
     const nextBatch = this.redoStack.pop();
     if (!nextBatch) return null;
     this.history.push(nextBatch);
-    return nextBatch;
+    return nextBatch.slice();
   }
 
   /**

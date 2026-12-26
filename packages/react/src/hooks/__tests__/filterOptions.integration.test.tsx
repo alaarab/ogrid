@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { getHeaderFilterConfig } from '@alaarab/ogrid-core';
 import { useOGrid } from '../useOGrid';
+import { useConditionFilterState } from '../useConditionFilterState';
 import { SideBar } from '../../components/SideBar';
 import type { IColumnDef, IDataSource, IFetchParams } from '../../types';
 
@@ -12,6 +13,19 @@ const columns: IColumnDef<Row>[] = [{
   filterable: { type: 'multiSelect', filterField: 'is_active', options },
 }];
 const getRowId = (row: Row) => row.id;
+
+it('keeps large decimal integers exact in both number filter fields', () => {
+  const onConditionChange = jest.fn();
+  const { result } = renderHook(() => useConditionFilterState({ isFilterOpen: true, conditionKind: 'number', onConditionChange }));
+  const value = '9007199254740993';
+  const valueTo = '9007199254740995';
+  act(() => result.current.setConditionDraft(0, { operator: 'equals', value }));
+  act(() => result.current.handleConditionApply());
+  expect(onConditionChange).toHaveBeenLastCalledWith({ kind: 'number', conditions: [{ operator: 'equals', value }] });
+  act(() => result.current.setConditionDraft(0, { operator: 'between', valueTo }));
+  act(() => result.current.handleConditionApply());
+  expect(onConditionChange).toHaveBeenLastCalledWith({ kind: 'number', conditions: [{ operator: 'between', value, valueTo }] });
+});
 
 it('uses static labels in header and sidebar, and filters boolean client data by value', () => {
   const { result } = renderHook(() => useOGrid({ columns, data, getRowId, sideBar: { panels: ['filters'], defaultPanel: 'filters' } }, null));
