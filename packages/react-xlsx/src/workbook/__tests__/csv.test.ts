@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCsv, readCsv, Workbook, writeCsv } from '../index';
+import { parseCsv, readCsv, readXlsx, Workbook, writeCsv, writeXlsx, type Worksheet } from '../index';
 
 describe('parseCsv', () => {
   const cases: Array<[string, string, string[][]]> = [
@@ -14,6 +14,76 @@ describe('parseCsv', () => {
 });
 
 describe('readCsv', () => {
+  test('CSV export restores only the selected sheet and leaves the import limited', () => {
+    const book = readCsv('other\nhidden', { sheetName: 'Other', maxRows: 1, map: (text, _col, row) => {
+      if (row) throw new Error('Unexpected read of Other');
+      return text;
+    } });
+    readCsv('a,1\nb,2\nc,3', { workbook: book, sheetName: 'Data', maxRows: 1, maxColumns: 1 });
+    const sheet = book.getWorksheet('Data')!;
+    sheet.getCell('A1').value = 'edited';
+    for (const from of [book, sheet]) expect(writeCsv(from, { sheet: 'Data' })).toBe('edited,1\r\nb,2\r\nc,3\r\n');
+    expect(sheet.rowCount).toBe(1);
+    expect(sheet.columnCount).toBe(1);
+  });
+
+  test('reading an omitted cell preserves it while an explicit clear or replacement wins', () => {
+    const book = readCsv('a\nb\nc\nd', { maxRows: 1 });
+    const sheet = book.worksheets[0]!;
+    expect(sheet.getCell('A2').value).toBeNull();
+    sheet.getCell('A3').value = null;
+    sheet.getCell('A4').value = 'changed';
+    const check = (copy: Workbook, start: number) => {
+      const out = readXlsx(writeXlsx(copy)).worksheets[0]!;
+      expect([0, 1, 2].map(i => out.getCell(start + i, 1).value)).toEqual(['b', null, 'changed']);
+    };
+    check(book, 2);
+    sheet.insertRow(1, ['new']);
+    check(book, 3);
+  });
+
+  test('a merge discards covered CSV fields before they can replace the master', () => {
+    const book = readCsv('first,second', { maxColumns: 1 });
+    book.worksheets[0]!.mergeCells('A1:B1');
+    const sheet = readXlsx(writeXlsx(book)).worksheets[0]!;
+    expect(sheet.getCell('A1').value).toBe('first');
+    sheet.unMergeCells('A1:B1');
+    expect(sheet.getCell('B1').value).toBeNull();
+  });
+
+  test('omitted formulas on other sheets follow workbook moves', () => {
+    const book = new Workbook();
+    const data = book.addWorksheet('Data');
+    data.getCell('A1').value = 10;
+    readCsv('header\n=Data!A1', { workbook: book, sheetName: 'Other', maxRows: 1 });
+    data.insertRow(1, []);
+    expect(readXlsx(writeXlsx(book)).getWorksheet('Other')!.getCell('A2').formula).toBe('Data!A2');
+  });
+
+  test('omitted fields follow standalone edits just like loaded fields', () => {
+    const csv = 'first,a,b\nsecond,c,d\nthird,e,f';
+    const edits: Array<(sheet: Worksheet) => void> = [
+      sheet => sheet.insertRow(1, ['new']),
+      sheet => sheet.deleteRows(1),
+      sheet => sheet.insertColumns(2),
+      sheet => sheet.deleteColumns(1),
+      sheet => sheet.addRow(['last']),
+      sheet => sheet.spliceColumns(1, 1, ['new']),
+    ];
+    for (const edit of edits) {
+      const saved = (limited: boolean) => {
+        const book = readCsv(csv, limited ? { maxRows: 2, maxColumns: 2 } : {});
+        const sheet = book.worksheets[0]!;
+        edit(sheet);
+        const values = readXlsx(writeXlsx(book)).worksheets[0]!.getSheetValues();
+        expect(sheet.restoreCsv).toBeUndefined();
+        expect(sheet.fullSize).toBeUndefined();
+        return values;
+      };
+      expect(saved(true)).toEqual(saved(false));
+    }
+  });
+
   const values = (text: string, options = {}) => readCsv(text, options).worksheets[0]?.getRow(1).values.slice(1);
   test('numbers, truth values, errors and dates', () => {
     expect(values('1.5,-2e3,TRUE,false,#N/A,2024-02-29,2024-02-29T10:30:00Z,2024-02-29T10:30:00+02:00')).toEqual([
