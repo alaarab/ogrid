@@ -31,6 +31,55 @@ const tableData: Record<string, unknown> = {
 };
 
 describe('Lookup functions', () => {
+  it.each([
+    '=LOOKUP(2,1/(A1:A10>0),B1:B10)',
+    '=LOOKUP(2,--(ABS(A1:A10)>0),B1:B10)',
+    '=LOOKUP(2,1/({1,2,3}>0),A2:C2)',
+  ])('ignores unrelated edits when the computed vector fits in %s', formula => {
+    const engine = new FormulaEngine();
+    const accessor = createAccessor({ '0,9': 1, '1,9': 30, '2,1': 30 });
+    engine.setFormula(3, 0, formula, accessor);
+    expect(engine.getValue(3, 0)).toBe(30);
+    expect(engine.onCellChanged(4, 0, accessor).updatedCells).toEqual([]);
+  });
+
+  it.each<[string, number, number]>([
+    ['=LOOKUP(3,A1:A3,B1:B2)', 1, 2],
+    ['=LOOKUP(3,A1:C1,A2:B2)', 2, 1],
+    ['=LOOKUP(3,A1:A3,A2:B2)', 2, 1],
+    ['=LOOKUP(3,A1:C1,A2)', 2, 1],
+    ['=LOOKUP(3,{1;2;3},B2:B1)', 1, 2],
+    ['=LOOKUP(2,1/(A1:A3>0),B1:B2)', 1, 2],
+    ['=LOOKUP(3,SEQUENCE(3)+0,B1:B2)', 1, 2],
+    ['=LOOKUP(3,SEQUENCE(3),B1:B2)', 1, 2],
+  ])('tracks the extended result cell for %s', (formula, col, row) => {
+    const data: Record<string, unknown> = { '0,0': 1, '0,1': 2, '0,2': 3, '1,0': 2, '2,0': 3, '1,1': 20, '1,2': 30, '2,1': 30 };
+    const accessor = createAccessor(data);
+    const engine = new FormulaEngine();
+    engine.setFormula(3, 0, formula, accessor);
+    expect(engine.getValue(3, 0)).toBe(30);
+    data[`${col},${row}`] = 99;
+    engine.onCellChanged(col, row, accessor);
+    const incremental = engine.getValue(3, 0);
+    engine.recalcAll(accessor);
+    expect([incremental, engine.getValue(3, 0)]).toEqual([99, 99]);
+  });
+
+  it('rejects mismatched bounded XLOOKUP arrays and ranges on either axis', () => {
+    const data = { '1,0': 10, '1,1': 20, '1,2': 999, '0,1': 10, '2,1': 999 };
+    for (const formula of ['=XLOOKUP(3,{1;2;3},B1:B2)', '=XLOOKUP(3,{1,2,3},A2:B2)', '=XLOOKUP(1,A1:A3,{10;20})', '=XLOOKUP(1,A1:C1,{10,20})']) {
+      expect(evalFormula(formula, data)).toMatchObject({ type: '#VALUE!' });
+    }
+  });
+
+  it('allows computed XLOOKUP inputs paired with whole columns or rows on the same axis', () => {
+    expect(evalFormula('=XLOOKUP(3,A:A*1,C:C)', tableData)).toBe(30);
+    expect(evalFormula('=XLOOKUP(3,A:A,C:C*1)', tableData)).toBe(30);
+    expect(evalFormula('=XLOOKUP(3,{1,2,3},2:2)', tableData)).toBe(20);
+    expect(evalFormula('=XLOOKUP(3,{1;2;3},2:2)', tableData)).toMatchObject({ type: '#VALUE!' });
+    expect(evalFormula('=XLOOKUP(3,A:A,{10;20})', tableData)).toMatchObject({ type: '#VALUE!' });
+  });
+
   // --- VLOOKUP ---
   describe('VLOOKUP', () => {
     it('should find an exact match (FALSE)', () => {

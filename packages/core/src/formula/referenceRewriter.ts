@@ -209,18 +209,29 @@ export function shiftFormulaCells(
  * Rewrites the references to cells that were cut and pasted elsewhere, which
  * formulas follow: `$A$1` and `A1` alike. `move` gives the new place of a cell,
  * or undefined when it stayed; `sheet` is the one the reference names, if any.
- * A range follows when all of it moved.
+ * A range follows when all of it moved. With the number of moves known,
+ * larger ranges can be ruled out without visiting their cells.
  */
 export function moveFormulaReferences(
   formula: string,
   move: (cell: { col: number; row: number }, sheet: string | undefined) => { col: number; row: number } | undefined,
-  options?: IReferenceOptions,
+  options?: IReferenceOptions & { moveCount?: number },
 ): string {
   return replaceReferences(formula, (reference) => {
     const { kind, sheet, start, end } = reference;
-    const first = kind === 'cell' || kind === 'range' ? move(start, sheet) : undefined;
-    const last = first && move(end, sheet);
-    if (!first || !last || first.col - start.col !== last.col - end.col || first.row - start.row !== last.row - end.row) return reference;
-    return { ...reference, start: { ...start, ...first }, end: { ...end, ...last } };
+    if (kind !== 'cell' && kind !== 'range') return reference;
+    const first = move(start, sheet);
+    if (!first) return reference;
+    if (kind === 'cell') return { ...reference, start: { ...start, ...first } };
+    const left = Math.min(start.col, end.col), right = Math.max(start.col, end.col);
+    const top = Math.min(start.row, end.row), bottom = Math.max(start.row, end.row);
+    if (options?.moveCount !== undefined && (right - left + 1) * (bottom - top + 1) > options.moveCount) return reference;
+    const dx = first.col - start.col, dy = first.row - start.row;
+    for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) {
+      if (col === start.col && row === start.row) continue;
+      const target = move({ col, row }, sheet);
+      if (!target || target.col !== col + dx || target.row !== row + dy) return reference;
+    }
+    return { ...reference, start: { ...start, ...first }, end: { ...end, col: end.col + dx, row: end.row + dy } };
   }, options);
 }
